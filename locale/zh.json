@@ -1,12 +1,12 @@
 {
   "meta": {
     "title": "接口台",
-    "description": "可视化 HTTP 接口测试台：按工作区自动分项目，命名保存请求、环境变量、声明式断言，并给 agent 三个共用同一发送链路的工具。"
+    "description": "可视化 HTTP 接口测试台：按工作区分空间、按环境取变量、命名保存请求与断言，把接口串成可回放的流程，并在业务图上展示顺序与变量依赖；给 agent 五个共用同一发送链路的工具。"
   },
   "nav": "接口台",
   "panelTitle": "接口台",
   "panelSubtitle": "可视化 HTTP 接口测试",
-  "project": "项目",
+  "project": "空间",
   "environments": "环境",
   "environment": "环境",
   "globalEnvironment": "全局变量",
