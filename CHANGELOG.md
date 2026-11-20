@@ -9,6 +9,8 @@
 - Sequential flow runner with persisted run records and a panel timeline showing
   each step's request, response, assertions, extracted values and errors.
 - Fourth agent tool: `http_visual_flow` (list / save / run).
+- Fifth agent tool: `http_visual_graph`, a read-only view of step order,
+  variable dependencies, unplanned requests, annotations and muted edges.
 - Store schema v3 with v2 auto-migration (`flows`, `flowRuns`).
 - New flow routes: `/flows`, `/flows/:id`, `/flows/:id/run`, `/flows/:id/runs`, `/runs/:id`.
 - Flow tests (12 cases), schema v2→v3 migration tests and docs for flows.

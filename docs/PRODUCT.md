@@ -76,7 +76,7 @@ http_visual_flow { action: "run", flow: "登录后创建订单" }
 
 ```text
 DSH host
-├── src/host/index.js     插件入口：4 个工具 + web 路由
+├── src/host/index.js     插件入口：5 个工具 + web 路由
 ├── src/host/store.js     schema v4、原子写、串行 mutate、v1/v2/v3 迁移、订阅
 ├── src/host/service.js   业务用例（空间/请求/环境/发送/历史）
 ├── src/host/flows.js     流程编排、跨步骤提取、顺序执行与运行记录
@@ -91,4 +91,4 @@ DSH host
 
 ## 与参考插件的关系
 
-发送引擎、store 形态、web 路由与客户端插槽契约参考了 dsh-postman-desktop 1.0.1（MIT，作者 zhounian6688-like）。本插件重写了数据模型（项目/环境分层、rev 并发、v1/v2 迁移）、工具契约（4 个结构化工具）、断言、流程编排与客户端界面，并在 NOTICE 中保留署名。
+发送引擎、store 形态、web 路由与客户端插槽契约参考了 dsh-postman-desktop 1.0.1（MIT，作者 zhounian6688-like）。本插件重写了数据模型（项目/环境分层、rev 并发、v1/v2 迁移）、工具契约（5 个结构化工具）、断言、流程编排与客户端界面，并在 NOTICE 中保留署名。

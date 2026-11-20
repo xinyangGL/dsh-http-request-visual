@@ -66,8 +66,9 @@ dsh plugin --profile desktop add dsh-http-request-visual-0.2.0.tgz
 | `http_visual_save` | 把一次调用沉淀为命名请求（name / purpose / expectation），默认仅当前会话可见。 |
 | `http_visual_list` | 列出项目、集合、已保存请求、环境（值掩码）与最近历史。 |
 | `http_visual_flow` | 列出 / 保存 / 运行流程；运行返回逐步结果、提取变量与失败原因。 |
+| `http_visual_graph` | 只读查看业务图：步骤顺序、变量依赖、未编排接口、人工标注与静音边。 |
 
-典型用法：agent 先 `http_visual_list` 找已有接口；没有就 `http_visual_send` 调通；值得复跑时 `http_visual_save`。多个接口有先后依赖时，用 `http_visual_flow` 保存并运行流程，提取的变量会注入后续步骤。项目由调用会话的工作区自动决定，无需传 `project`。
+典型用法：agent 先 `http_visual_list` 找已有接口；没有就 `http_visual_send` 调通；值得复跑时 `http_visual_save`。多个接口有先后依赖时，用 `http_visual_flow` 保存并运行流程，提取的变量会注入后续步骤；需要确认执行顺序或变量从哪来，用 `http_visual_graph` 只读查看。项目由调用会话的工作区自动决定，无需传 `project`。
 
 断言示例：
 

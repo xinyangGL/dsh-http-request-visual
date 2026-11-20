@@ -1,10 +1,10 @@
 // dsh-http-request-visual — host half.
 //
-// Three agent tools and the panel share the same operation layer (service.js),
+// Five agent tools and the panel share the same operation layer (service.js),
 // so a request sent by an agent and one sent from the UI produce identical
 // history records, assertions and store commits.
 
-import { loadStore, StoreError } from './store.js'
+import { loadStore, publicFlow, publicRequest, StoreError } from './store.js'
 import {
   createRequest,
   ensureProjectByCwd,
@@ -22,6 +22,7 @@ import {
 } from './flows.js'
 import { CLIENT_ID, ROUTE_PREFIX, VERSION } from './version.js'
 import { findProject } from './projects.js'
+import { buildGraph } from '../client/graph/model.js'
 
 export const name = CLIENT_ID
 export const inject = ['tools']
@@ -585,6 +586,146 @@ function makeFlowTool(ctx) {
   }
 }
 
+function formatGraph(value) {
+  const project = value.project || {}
+  const flow = value.flow
+  const lines = []
+  lines.push('项目 ' + project.name + ' (' + project.id + ')' + (flow ? ' · 流程「' + flow.name + '」 ' + value.stepCount + ' 步' : ' · 未选择流程'))
+  if (value.lastRun) lines.push('最近运行: ' + (value.lastRun.status === 'passed' ? '通过' : '失败') + ' · ' + String(value.lastRun.ms || 0) + 'ms · ' + String(value.lastRun.startedAt || ''))
+  const ordered = value.nodes.filter((node) => node.stepIndex > 0).sort((a, b) => a.stepIndex - b.stepIndex)
+  if (ordered.length > 0) {
+    lines.push('执行顺序:')
+    for (const node of ordered) {
+      const parts = [String(node.stepIndex) + '.', node.method || '?', node.name || '(接口已删除)']
+      if (node.url) parts.push('— ' + node.url)
+      if (node.disabled) parts.push('(已禁用)')
+      if (node.duplicates > 0) parts.push('×' + String(node.duplicates + 1))
+      lines.push(parts.join(' '))
+      if (node.extract.length > 0) lines.push('   提取: ' + node.extract.map((item) => item.variable + '(' + item.from + (item.path ? ' ' + item.path : item.header ? ' ' + item.header : '') + ')').join(', '))
+      if (node.usedVariables.length > 0) lines.push('   使用变量: ' + node.usedVariables.join(', '))
+    }
+  }
+  const orphans = value.nodes.filter((node) => node.orphan)
+  lines.push('未编排接口: ' + String(orphans.length) + (orphans.length > 0 ? ' — ' + orphans.map((node) => node.name || node.requestId).join(', ') : ''))
+  if (value.variableEdges.length > 0) {
+    lines.push('变量依赖:')
+    for (const edge of value.variableEdges) lines.push('- #' + String(edge.fromStep) + ' → #' + String(edge.toStep) + ': ' + edge.label)
+  }
+  lines.push('人工标注边: ' + String(value.annotationCount) + '（不参与执行） · 静音边: ' + String(value.muteCount))
+  lines.push('（只读视图；执行顺序来自流程步骤，图不驱动执行）')
+  return lines.join('\n')
+}
+
+function makeGraphTool(ctx) {
+  return {
+    name: 'http_visual_graph',
+    description:
+      '只读查看「接口台」的空间业务图：流程步骤顺序、接口、变量依赖、未编排接口、人工标注与静音边。不执行、不修改；需要运行请用 http_visual_flow。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        project: { type: 'string', description: '项目 id、项目名或工作区路径；省略时使用当前会话工作区' },
+        flow: { type: 'string', description: '流程 id 或名称；省略时使用空间内第一个流程' },
+      },
+      required: [],
+    },
+    output: { schema: outputObject(), render: renderSummary },
+    async execute(args, exec) {
+      try {
+        const cwd = await sessionCwd(ctx, exec)
+        const store = loadStore()
+        const explicitProject = typeof args.project === 'string' ? args.project.trim() : ''
+        const project = explicitProject !== '' ? findProject(store, explicitProject) : (cwd !== '' ? findProject(store, cwd) : null)
+        if (project === null) {
+          if (explicitProject !== '') return failure(new StoreError('project_not_found', '项目不存在: ' + explicitProject, 404))
+          return failure(new StoreError('project_required', '请提供 project（项目 id、名称或工作区路径）', 400))
+        }
+        const requests = (store.requests || []).filter((request) => request.projectId === project.id).map(publicRequest)
+        const flows = listFlows(project.id)
+        let flow = null
+        if (typeof args.flow === 'string' && args.flow.trim() !== '') {
+          flow = resolveFlow(store, args.flow.trim(), project.id)
+          if (flow === null) return failure(new StoreError('flow_not_found', '流程不存在: ' + args.flow.trim(), 404))
+        } else if (flows.length > 0) {
+          flow = resolveFlow(store, flows[0].id, project.id)
+        }
+        const graph = store.graphs && store.graphs[project.id] ? store.graphs[project.id] : null
+        const derived = buildGraph({ requests, flow: flow === null ? null : publicFlow(flow), graph })
+        const nodeById = new Map(derived.nodes.map((node) => [node.id, node]))
+        const nodes = derived.nodes.map((node) => {
+          const step = node.data.step || null
+          const request = node.data.request || null
+          return {
+            id: node.id,
+            requestId: node.data.requestId,
+            name: request ? request.name : '',
+            method: request ? request.method : '',
+            url: request ? request.url : '',
+            stepIndex: node.data.stepIndex,
+            orphan: node.data.orphan === true,
+            disabled: step ? step.enabled === false : false,
+            duplicates: node.duplicates || 0,
+            extract: step && Array.isArray(step.extract)
+              ? step.extract.map((item) => ({
+                  variable: item.variable,
+                  from: item.from,
+                  path: item.path,
+                  header: item.header,
+                  regex: item.regex,
+                  required: item.required,
+                  defaultValue: item.defaultValue,
+                }))
+              : [],
+            usedVariables: [],
+          }
+        })
+        const summaryById = new Map(nodes.map((node) => [node.id, node]))
+        const variableEdges = []
+        for (const edge of derived.edges) {
+          if (!edge.data || edge.data.kind !== 'variable') continue
+          const target = summaryById.get(edge.target)
+          if (target) for (const variable of edge.data.variables || []) if (!target.usedVariables.includes(variable)) target.usedVariables.push(variable)
+          variableEdges.push({
+            from: edge.source,
+            to: edge.target,
+            fromStep: nodeById.get(edge.source) ? nodeById.get(edge.source).data.stepIndex : 0,
+            toStep: nodeById.get(edge.target) ? nodeById.get(edge.target).data.stepIndex : 0,
+            label: edge.label || '',
+            variables: edge.data.variables || [],
+          })
+        }
+        const listed = flows.find((item) => item.id === (flow ? flow.id : '')) || null
+        const value = {
+          ok: true,
+          project: { id: project.id, name: project.name, path: project.path, kind: project.kind, status: project.status },
+          flow: flow === null ? null : { id: flow.id, name: flow.name, description: flow.description, stopOnFailure: flow.stopOnFailure, stepCount: flow.steps.length },
+          lastRun: listed ? listed.lastRun : null,
+          stepCount: derived.stepCount,
+          requestCount: derived.requestCount,
+          orphanCount: derived.orphanCount,
+          annotationCount: graph && graph.annotations && Array.isArray(graph.annotations.edges) ? graph.annotations.edges.length : 0,
+          muteCount: graph && Array.isArray(graph.mutes) ? graph.mutes.length : 0,
+          nodes,
+          variableEdges,
+          edges: derived.edges.map((edge) => ({
+            kind: edge.data ? edge.data.kind : 'edge',
+            from: edge.source,
+            to: edge.target,
+            label: edge.label || '',
+            steps: edge.data && edge.data.steps ? edge.data.steps : null,
+            variables: edge.data && edge.data.variables ? edge.data.variables : null,
+          })),
+        }
+        value.summary = formatGraph(value)
+        return value
+      } catch (error) {
+        return failure(error)
+      }
+    },
+  }
+}
+
 export function apply(ctx) {
   try {
     loadStore()
@@ -597,8 +738,9 @@ export function apply(ctx) {
     const disposeSave = ctx.tools.register(makeSaveTool(ctx))
     const disposeList = ctx.tools.register(makeListTool(ctx))
     const disposeFlow = ctx.tools.register(makeFlowTool(ctx))
+    const disposeGraph = ctx.tools.register(makeGraphTool(ctx))
     return () => {
-      for (const dispose of [disposeSend, disposeSave, disposeList, disposeFlow]) {
+      for (const dispose of [disposeSend, disposeSave, disposeList, disposeFlow, disposeGraph]) {
         if (typeof dispose === 'function') dispose()
       }
     }

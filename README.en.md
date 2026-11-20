@@ -59,6 +59,7 @@ The graph is not a low-code workflow platform: no conditions, branches, parallel
 | `http_visual_save` | Save a named request into a project |
 | `http_visual_list` | List requests with optional search |
 | `http_visual_flow` | List, save or run a flow; returns per-step results, extracted variables and failure reasons |
+| `http_visual_graph` | Read-only business graph: step order, variable dependencies, unplanned requests, annotations and muted edges |
 
 See [docs/TOOLS.md](docs/TOOLS.md) for the full contract and error codes.
 

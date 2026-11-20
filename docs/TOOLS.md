@@ -1,6 +1,6 @@
 # Agent 工具契约
 
-四个工具都在插件 `apply()` 时注册；每个工具声明 `parameters`（JSON Schema）与 `output.schema`，`render` 返回一段文本摘要供模型直接阅读。
+五个工具都在插件 `apply()` 时注册；每个工具声明 `parameters`（JSON Schema）与 `output.schema`，`render` 返回一段文本摘要供模型直接阅读。
 
 ## http_visual_send
 
@@ -100,6 +100,39 @@
 - `run.status`：`passed | failed`；任一步失败即 failed。
 - `run.steps[].error.code`：`assertion_failed | extract_failed | request_not_found | aborted` 或发送引擎错误码。
 - `save` 时 `steps` 为空返回 400 `steps_required`；`run` 找不到流程返回 404 `flow_not_found`。
+
+## http_visual_graph
+
+只读查看项目业务图，不执行、不修改。执行顺序始终来自流程步骤；人工标注边不参与执行。
+
+| 参数 | 类型 | 说明 |
+| --- | --- | --- |
+| project | string | 项目 id、名称或工作区路径；缺省按会话工作区解析 |
+| flow | string | 流程 id 或名称；缺省用项目内第一个流程 |
+
+返回：
+
+```json
+{
+  "ok": true,
+  "project": { "id": "p_...", "name": "demo", "kind": "workspace", "status": "active" },
+  "flow": { "id": "f_...", "name": "登录态串联", "stepCount": 2 },
+  "stepCount": 2,
+  "orphanCount": 1,
+  "annotationCount": 1,
+  "muteCount": 0,
+  "nodes": [
+    { "id": "r_a", "stepIndex": 1, "name": "登录取 token", "method": "POST", "url": "…", "extract": [{ "variable": "token", "from": "json", "path": "$.token" }], "usedVariables": [] },
+    { "id": "r_b", "stepIndex": 2, "name": "下单", "method": "POST", "url": "…", "extract": [], "usedVariables": ["token"] }
+  ],
+  "variableEdges": [{ "from": "r_a", "to": "r_b", "fromStep": 1, "toStep": 2, "label": "token" }],
+  "summary": "项目 demo (p_...) · 流程「登录态串联」 2 步…"
+}
+```
+
+- 找不到项目：404 `project_not_found`；既没有 `project` 又无法从会话工作区解析：400 `project_required`。
+- 指定了 `flow` 但不存在：404 `flow_not_found`。
+- 没有流程时仍返回全部请求，均标为 `orphan: true`。
 
 ## 示例
 
