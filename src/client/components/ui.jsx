@@ -140,7 +140,11 @@ export function RowsEditor({ rows, columns, onChange, emptyText, addLabel }) {
   const list = Array.isArray(rows) ? rows : []
   const empty = {}
   for (const column of columns) {
-    empty[column.key] = column.type === 'checkbox' ? column.default !== false : ''
+    empty[column.key] = column.type === 'checkbox'
+      ? column.default !== false
+      : column.default !== undefined
+        ? column.default
+        : (Array.isArray(column.options) && column.options.length > 0 ? column.options[0].value : '')
   }
   const patch = (index, key, value) => {
     const next = list.map((row, position) => (position === index ? { ...row, [key]: value } : row))
@@ -167,13 +171,15 @@ export function RowsEditor({ rows, columns, onChange, emptyText, addLabel }) {
           column.type === 'checkbox'
             ? h('input', {
               type: 'checkbox',
-              checked: row[column.key] !== false,
+              checked: row[column.key] === undefined ? column.default !== false : row[column.key] !== false,
               onChange: (event) => patch(index, column.key, event.target.checked),
               'aria-label': column.header,
             })
             : column.type === 'select'
               ? h(Select, {
-                value: row[column.key] === undefined ? column.options[0].value : row[column.key],
+                value: row[column.key] === undefined || row[column.key] === ''
+                  ? (column.default !== undefined ? column.default : column.options[0].value)
+                  : row[column.key],
                 options: column.options,
                 onChange: (event) => patch(index, column.key, event.target.value),
               })

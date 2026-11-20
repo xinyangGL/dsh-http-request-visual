@@ -11,7 +11,9 @@
 - Fourth agent tool: `http_visual_flow` (list / save / run).
 - Store schema v3 with v2 auto-migration (`flows`, `flowRuns`).
 - New flow routes: `/flows`, `/flows/:id`, `/flows/:id/run`, `/flows/:id/runs`, `/runs/:id`.
-- Flow tests (11 cases) and docs for flows.
+- Flow tests (12 cases), schema v2→v3 migration tests and docs for flows.
+- Fixed flow editor labels/defaults, kept agent flow saves scoped to the given
+  project path, and record a cancelled step when aborted during its delay.
 
 ## 0.1.0
 

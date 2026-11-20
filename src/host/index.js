@@ -7,6 +7,7 @@
 import { loadStore, StoreError } from './store.js'
 import {
   createRequest,
+  ensureProjectByCwd,
   listRequests,
   performSend,
   resolveSessionCwd,
@@ -505,9 +506,20 @@ function makeFlowTool(ctx) {
         const action = args.action === 'save' || args.action === 'list' ? args.action : 'run'
         const cwd = await sessionCwd(ctx, exec)
         const store = loadStore()
-        const project = typeof args.project === 'string' && args.project !== ''
-          ? findProject(store, args.project)
+        const explicitProject = typeof args.project === 'string' && args.project.trim() !== '' ? args.project.trim() : ''
+        let project = explicitProject !== ''
+          ? findProject(store, explicitProject)
           : (cwd !== '' ? findProject(store, cwd) : null)
+        if (action === 'save' && project === null && explicitProject !== '') {
+          // A workspace path that has no project yet is created here, matching
+          // http_visual_save, so steps are resolved against the intended project
+          // instead of silently falling back to the session workspace.
+          const ensured = await ensureProjectByCwd(explicitProject)
+          project = ensured.project
+        }
+        if (action !== 'save' && project === null && explicitProject !== '') {
+          return failure(new StoreError('project_not_found', '项目不存在: ' + explicitProject, 404))
+        }
         const projectId = project === null ? '' : project.id
         if (action === 'list') {
           const flows = listFlows(projectId)
@@ -533,7 +545,7 @@ function makeFlowTool(ctx) {
           }
           const out = existing === null
             ? await createFlow({
-                projectRef: projectId || (cwd !== '' ? cwd : undefined),
+                projectRef: project === null ? (cwd !== '' ? cwd : undefined) : project.id,
                 input: payload,
                 sessionId: sessionIdOf(exec),
               })

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -149,4 +149,70 @@ test('legacy v1 store migrates into an unpinned project with backup', () => {
   assert.equal(second.migrated, true)
   assert.equal(second.store.requests.length, 1)
   assert.equal(second.store.projects.length, 1)
+})
+
+test('schema v2 store upgrades to v3 with empty flow arrays', async () => {
+  const v2Root = mkdtempSync(join(tmpdir(), 'hrv-v2-'))
+  process.env.DSH_HOME = join(v2Root, 'dsh')
+  process.env.DSH_HTTP_VISUAL_DIR = join(v2Root, 'data')
+  mkdirSync(process.env.DSH_HTTP_VISUAL_DIR, { recursive: true })
+
+  const legacy = store.emptyStore()
+  legacy.schemaVersion = 2
+  delete legacy.flows
+  delete legacy.flowRuns
+  legacy.revision = 9
+  legacy.projects = [{
+    id: 'p-old',
+    key: null,
+    path: null,
+    name: '旧项目',
+    alias: null,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    lastSeenAt: '2026-01-01T00:00:00.000Z',
+    rev: 1,
+  }]
+  legacy.requests = [{
+    id: 'r-old',
+    projectId: 'p-old',
+    collectionId: null,
+    name: '旧接口',
+    method: 'GET',
+    url: 'https://example.com/old',
+    params: [],
+    headers: [],
+    body: {},
+    auth: {},
+    variables: [],
+    assertions: [],
+    description: '',
+    purpose: '',
+    expectation: '',
+    visibility: 'shared',
+    ownerSessionId: '',
+    order: 0,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    rev: 1,
+  }]
+  writeFileSync(store.storeFile(), JSON.stringify(legacy), 'utf8')
+
+  store.resetStoreForTests()
+  const migrated = store.loadStore()
+  assert.equal(migrated.schemaVersion, 3)
+  assert.equal(migrated.revision, 9)
+  assert.deepEqual(migrated.flows, [])
+  assert.deepEqual(migrated.flowRuns, [])
+  assert.equal(migrated.requests.length, 1)
+  assert.equal(migrated.requests[0].name, '旧接口')
+  assert.equal(store.takeNotices().some((notice) => notice.code === 'migrated_v2'), true)
+
+  await store.mutate((draft) => {
+    draft.settings.historyLimit = 50
+    return { ok: true }
+  })
+  const persisted = JSON.parse(readFileSync(store.storeFile(), 'utf8'))
+  assert.equal(persisted.schemaVersion, 3)
+  assert.deepEqual(persisted.flows, [])
+  assert.deepEqual(persisted.flowRuns, [])
 })

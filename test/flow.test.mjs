@@ -407,3 +407,53 @@ test('flow routes validate project and flow ids', async () => {
   const wrongMethod = await call('/flows', { method: 'PATCH' })
   assert.equal(wrongMethod.status, 405)
 })
+
+test('http_visual_flow tool saves, lists and runs a flow by project path', async () => {
+  const { apply } = await import('../src/host/index.js')
+  const registry = new Map()
+  apply({
+    get: () => null,
+    effect: (fn) => {
+      fn()
+      return () => {}
+    },
+    inject: () => {},
+    tools: {
+      register: (tool) => {
+        registry.set(tool.name, tool)
+        return () => registry.delete(tool.name)
+      },
+    },
+  })
+  const tool = registry.get('http_visual_flow')
+  assert.ok(tool)
+
+  const exec = { agent: { session: { header: { id: 'sess-flow-tool', cwd: workspace } } } }
+  const saved = await tool.execute({
+    action: 'save',
+    project: workspace,
+    name: '工具流程',
+    steps: [
+      { request: 'token', extract: [{ variable: 'token', from: 'json', path: 'token' }] },
+      { request: 'secure' },
+    ],
+  }, exec)
+  assert.equal(saved.ok, true)
+  assert.equal(saved.flow.steps.length, 2)
+  assert.equal(saved.flow.steps[0].requestId, tokenRequest.id)
+  assert.equal(saved.flow.steps[1].requestId, secureRequest.id)
+
+  const listed = await tool.execute({ action: 'list', project: workspace }, exec)
+  assert.equal(listed.ok, true)
+  assert.match(listed.summary, /工具流程/)
+
+  const ran = await tool.execute({ action: 'run', project: workspace, flow: saved.flow.id }, exec)
+  assert.equal(ran.ok, true)
+  assert.equal(ran.run.status, 'passed')
+  assert.equal(ran.run.source, 'agent')
+  assert.match(ran.summary, /通过/)
+
+  const missing = await tool.execute({ action: 'run', project: 'no-such-project-xyz', flow: 'x' }, exec)
+  assert.equal(missing.ok, false)
+  assert.equal(missing.code, 'project_not_found')
+})

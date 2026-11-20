@@ -142,9 +142,9 @@ export function FlowEditor({ app }) {
                 h('button', { type: 'button', className: 'hv-ghost-btn', onClick: () => toggle(index) }, open ? t('close') : t('extractVars')),
                 h('button', { type: 'button', className: 'hv-iconbtn hv-iconbtn-danger', title: t('removeStep'), onClick: () => removeStep(index) }, h(Icon, { name: 'trash', size: 13 }))),
             ),
-            extract.length > 0
+            extract.length > 0 || variables.length > 0 || assertions.length > 0
               ? h('div', { className: 'hv-step-summary' },
-                h('span', { className: 'hv-badge hv-badge-soft' }, t('extractVars') + ': ' + extract.map((item) => item.variable).filter(Boolean).join(', ')),
+                extract.length > 0 ? h('span', { className: 'hv-badge hv-badge-soft' }, t('extractVars') + ': ' + extract.map((item) => item.variable).filter(Boolean).join(', ')) : null,
                 variables.length > 0 ? h('span', { className: 'hv-badge hv-badge-soft' }, t('stepVars') + ': ' + String(variables.length)) : null,
                 assertions.length > 0 ? h('span', { className: 'hv-badge hv-badge-soft' }, t('stepAssertions') + ': ' + String(assertions.length)) : null)
               : null,
@@ -180,7 +180,7 @@ export function FlowEditor({ app }) {
                     columns: [
                       { key: 'key', header: t('key'), width: '1.2fr' },
                       { key: 'value', header: t('value'), width: '2fr' },
-                      { key: 'secret', header: t('secret'), type: 'checkbox' },
+                      { key: 'secret', header: t('secret'), type: 'checkbox', default: false },
                       { key: 'enabled', header: t('stepEnabled'), type: 'checkbox' },
                     ],
                     onChange: (rows) => patchStep(index, { variables: rows }),
@@ -193,7 +193,7 @@ export function FlowEditor({ app }) {
                     addLabel: t('add'),
                     columns: [
                       { key: 'type', header: t('type'), type: 'select', options: assertionTypeOptions(), width: '1fr' },
-                      { key: 'op', header: t('type'), type: 'select', options: assertionOpOptions(), width: '0.9fr' },
+                      { key: 'op', header: t('op'), type: 'select', options: assertionOpOptions(), width: '0.9fr' },
                       { key: 'path', header: t('assertionJson'), placeholder: '$.data.id', width: '1.4fr' },
                       { key: 'header', header: t('assertionHeader'), width: '1fr' },
                       { key: 'expected', header: t('expected'), width: '1.2fr' },

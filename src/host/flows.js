@@ -204,6 +204,30 @@ function extractValue(extractor, result) {
   return { ok: true, value: typeof value === 'string' ? value : JSON.stringify(value) }
 }
 
+function abortedStep(step, index, request, label) {
+  return {
+    index,
+    stepId: step.id,
+    requestId: step.requestId,
+    name: label,
+    method: request === null ? 'GET' : request.method,
+    url: request === null ? '' : request.url,
+    skipped: true,
+    ok: false,
+    status: null,
+    ms: 0,
+    size: 0,
+    assertions: { passed: 0, total: 0, results: [] },
+    extract: {},
+    error: { code: 'aborted', message: '运行已取消' },
+    warnings: [],
+    request: null,
+    response: null,
+    startedAt: nowIso(),
+    finishedAt: nowIso(),
+  }
+}
+
 function delay(ms, signal) {
   if (ms <= 0) return Promise.resolve()
   return new Promise((resolve) => {
@@ -249,15 +273,7 @@ export async function runFlow(options) {
     if (signal && signal.aborted) {
       aborted = true
       failed = true
-      steps.push({
-        index, stepId: step.id, requestId: step.requestId, name: label,
-        method: request === null ? 'GET' : request.method,
-        url: request === null ? '' : request.url,
-        skipped: true, ok: false, status: null, ms: 0, size: 0,
-        assertions: { passed: 0, total: 0, results: [] }, extract: {},
-        error: { code: 'aborted', message: '运行已取消' }, warnings: [],
-        request: null, response: null, startedAt: nowIso(), finishedAt: nowIso(),
-      })
+      steps.push(abortedStep(step, index, request, label))
       break
     }
     if (step.enabled === false) {
@@ -285,6 +301,14 @@ export async function runFlow(options) {
       continue
     }
     if (step.delayMs > 0) await delay(step.delayMs, signal)
+    if (signal && signal.aborted) {
+      // Aborted during the step delay: record the step as cancelled instead of
+      // sending a request whose signal is already aborted.
+      aborted = true
+      failed = true
+      steps.push(abortedStep(step, index, request, label))
+      break
+    }
     const stepStarted = Date.now()
     const stepStartedAt = nowIso()
     const stepVariables = variablesToObject(step.variables)

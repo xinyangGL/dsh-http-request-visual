@@ -1539,7 +1539,7 @@ function RowsEditor({ rows, columns, onChange, emptyText, addLabel }) {
   const list = Array.isArray(rows) ? rows : [];
   const empty = {};
   for (const column of columns) {
-    empty[column.key] = column.type === "checkbox" ? column.default !== false : "";
+    empty[column.key] = column.type === "checkbox" ? column.default !== false : column.default !== void 0 ? column.default : Array.isArray(column.options) && column.options.length > 0 ? column.options[0].value : "";
   }
   const patch = (index, key, value) => {
     const next = list.map((row, position) => position === index ? { ...row, [key]: value } : row);
@@ -1563,11 +1563,11 @@ function RowsEditor({ rows, columns, onChange, emptyText, addLabel }) {
         { key: column.key, className: "hv-rows-cell" + (column.wide ? " hv-rows-cell-wide" : "") },
         column.type === "checkbox" ? h("input", {
           type: "checkbox",
-          checked: row[column.key] !== false,
+          checked: row[column.key] === void 0 ? column.default !== false : row[column.key] !== false,
           onChange: (event) => patch(index, column.key, event.target.checked),
           "aria-label": column.header
         }) : column.type === "select" ? h(Select, {
-          value: row[column.key] === void 0 ? column.options[0].value : row[column.key],
+          value: row[column.key] === void 0 || row[column.key] === "" ? column.default !== void 0 ? column.default : column.options[0].value : row[column.key],
           options: column.options,
           onChange: (event) => patch(index, column.key, event.target.value)
         }) : h(TextInput, {
@@ -2331,10 +2331,10 @@ function FlowEditor({ app }) {
               h5("button", { type: "button", className: "hv-iconbtn hv-iconbtn-danger", title: t("removeStep"), onClick: () => removeStep(index) }, h5(Icon, { name: "trash", size: 13 }))
             )
           ),
-          extract.length > 0 ? h5(
+          extract.length > 0 || variables.length > 0 || assertions.length > 0 ? h5(
             "div",
             { className: "hv-step-summary" },
-            h5("span", { className: "hv-badge hv-badge-soft" }, t("extractVars") + ": " + extract.map((item) => item.variable).filter(Boolean).join(", ")),
+            extract.length > 0 ? h5("span", { className: "hv-badge hv-badge-soft" }, t("extractVars") + ": " + extract.map((item) => item.variable).filter(Boolean).join(", ")) : null,
             variables.length > 0 ? h5("span", { className: "hv-badge hv-badge-soft" }, t("stepVars") + ": " + String(variables.length)) : null,
             assertions.length > 0 ? h5("span", { className: "hv-badge hv-badge-soft" }, t("stepAssertions") + ": " + String(assertions.length)) : null
           ) : null,
@@ -2376,7 +2376,7 @@ function FlowEditor({ app }) {
                 columns: [
                   { key: "key", header: t("key"), width: "1.2fr" },
                   { key: "value", header: t("value"), width: "2fr" },
-                  { key: "secret", header: t("secret"), type: "checkbox" },
+                  { key: "secret", header: t("secret"), type: "checkbox", default: false },
                   { key: "enabled", header: t("stepEnabled"), type: "checkbox" }
                 ],
                 onChange: (rows) => patchStep(index, { variables: rows })
@@ -2392,7 +2392,7 @@ function FlowEditor({ app }) {
                 addLabel: t("add"),
                 columns: [
                   { key: "type", header: t("type"), type: "select", options: assertionTypeOptions(), width: "1fr" },
-                  { key: "op", header: t("type"), type: "select", options: assertionOpOptions(), width: "0.9fr" },
+                  { key: "op", header: t("op"), type: "select", options: assertionOpOptions(), width: "0.9fr" },
                   { key: "path", header: t("assertionJson"), placeholder: "$.data.id", width: "1.4fr" },
                   { key: "header", header: t("assertionHeader"), width: "1fr" },
                   { key: "expected", header: t("expected"), width: "1.2fr" },
