@@ -4,5 +4,6 @@ node_modules/
 *.tmp
 .codegraph/
 .install-backup/
+.tmp-*/
 %SystemDrive%/
 .DS_Store
