@@ -727,6 +727,19 @@ export function useApp() {
     return task
   }, [refresh, notify])
 
+  const restoreGraphMutes = useCallback(async () => {
+    const pid = projectRef.current
+    if (!pid || !graphMeta || !Array.isArray(graphMeta.mutes) || graphMeta.mutes.length === 0) return
+    const keys = graphMeta.mutes.slice()
+    try {
+      for (const key of keys) await api.removeGraphMute(key, pid)
+      await refresh()
+      notify(t('mutesRestored'))
+    } catch (err) {
+      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+    }
+  }, [graphMeta, refresh, notify])
+
   const addGraphAnnotation = useCallback(async (annotation) => {
     if (!projectRef.current) return null
     try {
@@ -859,6 +872,7 @@ export function useApp() {
       selectGraphRequest,
       focusGraphRequest,
       saveGraphLayout,
+      restoreGraphMutes,
       addGraphAnnotation,
       updateGraphAnnotation,
       deleteGraphAnnotation,

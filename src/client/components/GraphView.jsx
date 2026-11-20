@@ -195,6 +195,13 @@ function GraphCanvas({ app }) {
             className: 'hv-ghost-btn',
             onClick: () => app.actions.selectFlow(app.flowId),
           }, h(Icon, { name: 'layers', size: 13 }), t('openFlow')) : null,
+          app.graphMeta && Array.isArray(app.graphMeta.mutes) && app.graphMeta.mutes.length > 0
+            ? h('button', {
+              type: 'button',
+              className: 'hv-ghost-btn',
+              onClick: () => app.actions.restoreGraphMutes(),
+            }, h(Icon, { name: 'history', size: 13 }), t('restoreMuted', { n: app.graphMeta.mutes.length }))
+            : null,
         ),
         h('div', { className: 'hv-graph-toolbar-row hv-graph-meta' },
           h('span', { className: 'hv-graph-stat' }, t('graphRequests', { n: app.requests.length })),

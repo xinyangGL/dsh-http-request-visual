@@ -30,6 +30,7 @@
   timeline scrolls, instead of clipping request/response details.
 - Fixed graph node selection highlight, defaulted the canvas to the space's first
   flow, and serialized layout saves so rapid drags no longer conflict.
+- Added a toolbar action to restore muted graph edges.
 
 ## 0.1.0
 
