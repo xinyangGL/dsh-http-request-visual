@@ -1,0 +1,61 @@
+{
+  "name": "dsh-http-request-visual",
+  "version": "0.1.0",
+  "description": "Visual HTTP API testing workbench for DeepSeek Harness: named requests, projects, environments, assertions, and agent-callable tools.",
+  "type": "module",
+  "license": "MIT",
+  "main": "src/host/index.js",
+  "exports": {
+    ".": "./src/host/index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src/",
+    "client.js",
+    "locale/",
+    "icon.svg",
+    "cordis.patch.yml",
+    "LICENSE",
+    "NOTICE",
+    "README.md",
+    "README.en.md",
+    "CHANGELOG.md",
+    "docs/"
+  ],
+  "engines": {
+    "dsh": ">=0.2.2-rc.5"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-layout"
+      ]
+    }
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test/store.test.mjs test/engine.test.mjs test/routes.test.mjs test/client.test.mjs",
+    "smoke": "node test/smoke.mjs"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "http",
+    "api",
+    "testing",
+    "postman",
+    "rest"
+  ]
+}

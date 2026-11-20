@@ -1,0 +1,120 @@
+import { ROUTE_PREFIX } from './constants.js'
+
+async function request(path, options = {}) {
+  const { method = 'GET', body, signal } = options
+  const res = await fetch(ROUTE_PREFIX + path, {
+    method,
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
+  })
+  if (res.status === 304) return { notModified: true }
+  const text = await res.text()
+  let data = null
+  if (text !== '') {
+    try {
+      data = JSON.parse(text)
+    } catch {
+      data = null
+    }
+  }
+  if (!res.ok) {
+    const error = new Error((data && data.error) || 'HTTP ' + res.status)
+    error.status = res.status
+    error.code = data && data.code
+    error.details = data && data.details
+    error.payload = data
+    throw error
+  }
+  return data
+}
+
+function query(params) {
+  const search = new URLSearchParams()
+  for (const [key, value] of Object.entries(params || {})) {
+    if (value !== undefined && value !== null && value !== '') search.set(key, String(value))
+  }
+  const text = search.toString()
+  return text === '' ? '' : '?' + text
+}
+
+export const api = {
+  prefix: ROUTE_PREFIX,
+  eventsUrl() {
+    return ROUTE_PREFIX + '/events'
+  },
+  bootstrap(cwd) {
+    return request('/bootstrap' + query({ cwd }))
+  },
+  state(since) {
+    return request('/state' + query({ since }))
+  },
+  health() {
+    return request('/health')
+  },
+  projects() {
+    return request('/projects')
+  },
+  createProject(cwd, name) {
+    return request('/projects', { method: 'POST', body: { cwd, name } })
+  },
+  renameProject(id, name) {
+    return request('/projects/' + encodeURIComponent(id), { method: 'PATCH', body: { name } })
+  },
+  deleteProject(id) {
+    return request('/projects/' + encodeURIComponent(id) + '?confirm=1', { method: 'DELETE' })
+  },
+  requests(projectId, search) {
+    return request('/requests' + query({ projectId, query: search }))
+  },
+  createRequest(input) {
+    return request('/requests', { method: 'POST', body: input })
+  },
+  updateRequest(id, input) {
+    return request('/requests/' + encodeURIComponent(id), { method: 'PATCH', body: input })
+  },
+  deleteRequest(id) {
+    return request('/requests/' + encodeURIComponent(id), { method: 'DELETE' })
+  },
+  duplicateRequest(id, name) {
+    return request('/requests/' + encodeURIComponent(id) + '/duplicate', { method: 'POST', body: { name } })
+  },
+  send(payload) {
+    return request('/send', { method: 'POST', body: payload })
+  },
+  history(projectId, limit) {
+    return request('/history' + query({ projectId, limit }))
+  },
+  clearHistory(projectId) {
+    return request('/history' + query({ projectId }), { method: 'DELETE' })
+  },
+  promote(historyId, name) {
+    return request('/history/' + encodeURIComponent(historyId) + '/promote', { method: 'POST', body: { name } })
+  },
+  environments() {
+    return request('/environments')
+  },
+  createEnvironment(projectId, input) {
+    return request('/environments', { method: 'POST', body: { projectId, ...input } })
+  },
+  updateEnvironment(id, input) {
+    return request('/environments/' + encodeURIComponent(id), { method: 'PATCH', body: input })
+  },
+  deleteEnvironment(id) {
+    return request('/environments/' + encodeURIComponent(id), { method: 'DELETE' })
+  },
+  activateEnvironment(id, projectId) {
+    return request('/environments/' + encodeURIComponent(id) + '/activate', { method: 'POST', body: { projectId } })
+  },
+  parseCurl(command) {
+    return request('/curl', { method: 'POST', body: { command } })
+  },
+  exportCurl(payload) {
+    return request('/curl/export', { method: 'POST', body: payload })
+  },
+  importPostman(collection, projectId) {
+    return request('/import/postman', { method: 'POST', body: { collection, projectId } })
+  },
+}

@@ -1,0 +1,265 @@
+import test, { after } from 'node:test'
+import assert from 'node:assert/strict'
+import http from 'node:http'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-http-visual-routes-'))
+process.env.DSH_HTTP_VISUAL_DIR = path.join(root, 'data')
+process.env.DSH_HOME = path.join(root, 'home')
+const workspace = path.join(root, 'workspace')
+fs.mkdirSync(workspace, { recursive: true })
+
+const targetHits = { json: 0, echo: 0 }
+const target = http.createServer((req, res) => {
+  if (req.url.startsWith('/json')) {
+    targetHits.json += 1
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ ok: true, id: 'u1', method: req.method }))
+    return
+  }
+  if (req.url.startsWith('/echo')) {
+    targetHits.echo += 1
+    res.writeHead(201, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ method: req.method }))
+    return
+  }
+  res.writeHead(404)
+  res.end()
+})
+await new Promise((resolve) => target.listen(0, '127.0.0.1', resolve))
+const targetPort = target.address().port
+const targetBase = 'http://127.0.0.1:' + targetPort
+
+const { createHandler } = await import('../src/host/routes.js')
+const plugin = http.createServer(createHandler({ version: '0.0.0-test' }))
+await new Promise((resolve) => plugin.listen(0, '127.0.0.1', resolve))
+const base = 'http://127.0.0.1:' + plugin.address().port
+const { ROUTE_PREFIX } = await import('../src/host/version.js')
+
+after(() => {
+  plugin.closeAllConnections()
+  plugin.close()
+  target.closeAllConnections()
+  target.close()
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+async function call(pathname, options = {}) {
+  const { method = 'GET', body, headers = {} } = options
+  const res = await fetch(base + ROUTE_PREFIX + pathname, {
+    method,
+    headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const text = await res.text()
+  let json = null
+  try {
+    json = text === '' ? null : JSON.parse(text)
+  } catch {
+    json = null
+  }
+  return { status: res.status, json, text, headers: res.headers }
+}
+
+let projectId = ''
+let requestId = ''
+
+test('health reports version and store stats', async () => {
+  const res = await call('/health')
+  assert.equal(res.status, 200)
+  assert.equal(res.json.ok, true)
+  assert.equal(res.json.name, 'dsh-http-request-visual')
+  assert.equal(res.json.version, '0.0.0-test')
+  assert.equal(res.json.clientBuilt, true)
+})
+
+test('cross-origin requests are rejected', async () => {
+  const res = await call('/health', { headers: { origin: 'http://evil.example' } })
+  assert.equal(res.status, 403)
+  assert.equal(res.json.code, 'cross_origin')
+  const site = await call('/health', { headers: { 'sec-fetch-site': 'cross-site' } })
+  assert.equal(site.status, 403)
+})
+
+test('bootstrap proposes a project for an unknown workspace', async () => {
+  const res = await call('/bootstrap?cwd=' + encodeURIComponent(workspace))
+  assert.equal(res.status, 200)
+  assert.equal(res.json.ok, true)
+  assert.equal(res.json.state.schemaVersion, 2)
+  assert.equal(res.json.resolved.project, null)
+  assert.equal(res.json.resolved.proposed.willCreate, true)
+})
+
+test('projects are created once per workspace path', async () => {
+  const first = await call('/projects', { method: 'POST', body: { cwd: workspace } })
+  assert.equal(first.status, 200)
+  assert.equal(first.json.created, true)
+  projectId = first.json.project.id
+  assert.ok(projectId.startsWith('p_'))
+  const again = await call('/projects', { method: 'POST', body: { cwd: workspace } })
+  assert.equal(again.status, 200)
+  assert.equal(again.json.created, false)
+  assert.equal(again.json.project.id, projectId)
+})
+
+test('requests can be created, listed and renamed', async () => {
+  const created = await call('/requests', {
+    method: 'POST',
+    body: {
+      projectId,
+      name: 'Smoke get',
+      method: 'GET',
+      url: targetBase + '/json',
+      headers: [{ key: 'Authorization', value: 'Bearer token-value', enabled: true }],
+      assertions: [{ type: 'status', op: 'eq', expected: '200' }],
+    },
+  })
+  assert.equal(created.status, 200)
+  requestId = created.json.request.id
+  assert.ok(requestId.startsWith('r_'))
+  assert.equal(created.json.request.headers[0].value, '***')
+
+  const duplicate = await call('/requests', {
+    method: 'POST',
+    body: { projectId, name: 'Smoke get', method: 'GET', url: targetBase + '/json' },
+  })
+  assert.equal(duplicate.status, 409)
+  assert.equal(duplicate.json.code, 'duplicate_name')
+  assert.equal(duplicate.json.details.id, requestId)
+
+  const list = await call('/requests?projectId=' + projectId)
+  assert.equal(list.status, 200)
+  assert.equal(list.json.requests.length, 1)
+
+  const renamed = await call('/requests/' + requestId, { method: 'PATCH', body: { name: 'Smoke get renamed' } })
+  assert.equal(renamed.status, 200)
+  assert.equal(renamed.json.request.name, 'Smoke get renamed')
+
+  const stale = await call('/requests/' + requestId, { method: 'PATCH', body: { name: 'stale', baseRev: 0 } })
+  assert.equal(stale.status, 409)
+  assert.equal(stale.json.code, 'conflict')
+})
+
+test('send runs assertions and records history', async () => {
+  const before = targetHits.json
+  const sent = await call('/send', {
+    method: 'POST',
+    body: { requestId, request: { assertions: [{ type: 'status', op: 'eq', expected: '200' }] } },
+  })
+  assert.equal(sent.status, 200)
+  assert.equal(sent.json.ok, true)
+  assert.equal(sent.json.result.response.status, 200)
+  assert.equal(sent.json.result.assertions.passed, 1)
+  assert.ok(sent.json.historyId.startsWith('h_'))
+  assert.equal(targetHits.json, before + 1)
+
+  const history = await call('/history?projectId=' + projectId)
+  assert.equal(history.status, 200)
+  const entry = history.json.history.find((item) => item.id === sent.json.historyId)
+  assert.ok(entry)
+  assert.equal(entry.source, 'panel')
+  assert.equal(entry.status, 200)
+  assert.equal(entry.response.bodyText.includes('"id":"u1"'), true)
+})
+
+test('state returns 304 when the revision is current', async () => {
+  const state = await call('/state')
+  assert.equal(state.status, 200)
+  const current = state.json.revision
+  const unchanged = await call('/state?since=' + current)
+  assert.equal(unchanged.status, 304)
+  assert.equal(unchanged.text, '')
+})
+
+test('history promotes into a saved request', async () => {
+  const history = await call('/history?projectId=' + projectId)
+  const entry = history.json.history[0]
+  const promoted = await call('/history/' + entry.id + '/promote', { method: 'POST', body: { name: 'Promoted request' } })
+  assert.equal(promoted.status, 200)
+  assert.equal(promoted.json.request.name, 'Promoted request')
+  const list = await call('/requests?projectId=' + projectId)
+  assert.equal(list.json.requests.length, 2)
+})
+
+test('curl import and export round-trip', async () => {
+  const parsed = await call('/curl', {
+    method: 'POST',
+    body: { command: "curl -X POST 'https://example.com/api/items' -H 'Content-Type: application/json' -H 'X-Trace: abc' -d '{\"name\":\"demo\"}'" },
+  })
+  assert.equal(parsed.status, 200)
+  assert.equal(parsed.json.ok, true)
+  assert.equal(parsed.json.request.method, 'POST')
+  assert.match(parsed.json.request.url, /example\.com\/api\/items/)
+
+  const exported = await call('/curl/export', {
+    method: 'POST',
+    body: { request: parsed.json.request, redact: true },
+  })
+  assert.equal(exported.status, 200)
+  assert.match(exported.json.curl, /^curl/)
+  assert.match(exported.json.curl, /example\.com/)
+
+  const bad = await call('/curl', { method: 'POST', body: { command: "curl 'http://unterminated" } })
+  assert.equal(bad.status, 400)
+})
+
+test('postman collections import into a new collection', async () => {
+  const collection = {
+    info: {
+      name: 'Imported demo',
+      schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json',
+    },
+    item: [
+      {
+        name: 'List items',
+        request: {
+          method: 'GET',
+          header: [{ key: 'Accept', value: 'application/json' }],
+          url: { raw: targetBase + '/json', protocol: 'http', host: ['127', '0', '0', '1'], port: String(targetPort), path: ['json'] },
+        },
+      },
+    ],
+    variable: [{ key: 'baseUrl', value: targetBase }],
+  }
+  const res = await call('/import/postman', { method: 'POST', body: { projectId, collection } })
+  assert.equal(res.status, 200)
+  assert.equal(res.json.ok, true)
+  assert.equal(res.json.collection.name, 'Imported demo')
+  assert.equal(res.json.imported, 1)
+  assert.ok(res.json.environment)
+  const requests = await call('/requests?projectId=' + projectId)
+  const imported = requests.json.requests.find((item) => item.name === 'List items')
+  assert.ok(imported)
+  assert.equal(imported.headers[0].value, 'application/json')
+})
+
+test('sse stream pushes the initial state', async () => {
+  const controller = new AbortController()
+  const res = await fetch(base + ROUTE_PREFIX + '/events', { signal: controller.signal })
+  assert.equal(res.status, 200)
+  const reader = res.body.getReader()
+  try {
+    const first = await Promise.race([
+      reader.read(),
+      new Promise((resolve) => setTimeout(() => resolve({ value: null }), 3000)),
+    ])
+    const text = first && first.value ? Buffer.from(first.value).toString('utf8') : ''
+    assert.match(text, /event: state/)
+    assert.match(text, /revision/)
+  } finally {
+    controller.abort()
+  }
+})
+
+test('clear history and unknown routes', async () => {
+  const cleared = await call('/history?projectId=' + projectId, { method: 'DELETE' })
+  assert.equal(cleared.status, 200)
+  assert.ok(cleared.json.removed >= 1)
+  const unscoped = await call('/history', { method: 'DELETE' })
+  assert.equal(unscoped.status, 400)
+  const missing = await call('/nope')
+  assert.equal(missing.status, 404)
+  assert.equal(missing.json.code, 'not_found')
+})

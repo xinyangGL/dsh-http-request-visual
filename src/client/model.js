@@ -1,0 +1,119 @@
+import { t } from './i18n.js'
+
+export const EMPTY_BODY = { type: 'none', raw: '', rawLanguage: 'json', urlencoded: [], formdata: [], binaryBase64: '' }
+export const EMPTY_AUTH = { type: 'none', token: '', username: '', password: '', key: '', value: '', in: 'header' }
+
+export function emptyRequest(projectId) {
+  return {
+    id: '',
+    projectId: projectId || '',
+    collectionId: null,
+    name: '',
+    method: 'GET',
+    url: '',
+    params: [],
+    headers: [],
+    body: { ...EMPTY_BODY },
+    auth: { ...EMPTY_AUTH },
+    variables: [],
+    assertions: [],
+    description: '',
+    purpose: '',
+    expectation: '',
+    visibility: 'private',
+    rev: 0,
+  }
+}
+
+export function fromServer(request) {
+  const base = emptyRequest(request.projectId)
+  const body = request.body && typeof request.body === 'object' ? request.body : {}
+  const auth = request.auth && typeof request.auth === 'object' ? request.auth : {}
+  return {
+    ...base,
+    ...request,
+    body: { ...EMPTY_BODY, ...body, urlencoded: Array.isArray(body.urlencoded) ? body.urlencoded : [], formdata: Array.isArray(body.formdata) ? body.formdata : [] },
+    auth: { ...EMPTY_AUTH, ...auth },
+    params: Array.isArray(request.params) ? request.params : [],
+    headers: Array.isArray(request.headers) ? request.headers : [],
+    variables: Array.isArray(request.variables) ? request.variables : [],
+    assertions: Array.isArray(request.assertions) ? request.assertions : [],
+  }
+}
+
+export function toServer(draft) {
+  return {
+    name: draft.name || draft.method + ' ' + draft.url,
+    method: draft.method,
+    url: draft.url,
+    params: draft.params,
+    headers: draft.headers,
+    body: draft.body,
+    auth: draft.auth,
+    variables: draft.variables,
+    assertions: draft.assertions,
+    description: draft.description,
+    purpose: draft.purpose,
+    expectation: draft.expectation,
+    visibility: draft.visibility,
+    collectionId: draft.collectionId || null,
+    projectId: draft.projectId,
+  }
+}
+
+export function methodTone(method) {
+  return 'hv-method hv-method-' + String(method || 'GET').toLowerCase()
+}
+
+export function statusTone(status) {
+  if (!status) return 'hv-status hv-status-none'
+  if (status >= 200 && status < 300) return 'hv-status hv-status-2xx'
+  if (status >= 300 && status < 400) return 'hv-status hv-status-3xx'
+  if (status >= 400 && status < 500) return 'hv-status hv-status-4xx'
+  return 'hv-status hv-status-5xx'
+}
+
+export function formatBytes(bytes) {
+  const value = Number(bytes) || 0
+  if (value < 1024) return value + ' B'
+  if (value < 1024 * 1024) return (value / 1024).toFixed(1) + ' KB'
+  return (value / (1024 * 1024)).toFixed(2) + ' MB'
+}
+
+export function formatMs(ms) {
+  const value = Number(ms) || 0
+  return value < 1000 ? value + ' ms' : (value / 1000).toFixed(2) + ' s'
+}
+
+export function prettyBody(text, contentType) {
+  const type = String(contentType || '')
+  if (text === '' || text === undefined || text === null) return ''
+  if (type.includes('json') || /^[\[{]/.test(text.trim())) {
+    try {
+      return JSON.stringify(JSON.parse(text), null, 2)
+    } catch {
+      return text
+    }
+  }
+  return text
+}
+
+export function headerRowsFromObject(object) {
+  return Object.entries(object || {}).map(([key, value]) => ({ key, value: String(value), enabled: true }))
+}
+
+export function relativeTime(iso) {
+  const then = Date.parse(iso)
+  if (!Number.isFinite(then)) return ''
+  const diff = Date.now() - then
+  if (diff < 60_000) return t('justNow')
+  if (diff < 3_600_000) return Math.floor(diff / 60_000) + ' min'
+  if (diff < 86_400_000) return Math.floor(diff / 3_600_000) + ' h'
+  return new Date(then).toLocaleString()
+}
+
+export const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']
+export const BODY_TYPES = ['none', 'json', 'text', 'xml', 'urlencoded', 'formdata', 'binary']
+export const AUTH_TYPES = ['none', 'bearer', 'basic', 'apiKey']
+export const ASSERTION_TYPES = ['status', 'json', 'body', 'header', 'time']
+export const ASSERTION_OPS = ['eq', 'neq', 'contains', 'matches', 'gt', 'lt', 'exists']

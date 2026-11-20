@@ -1,0 +1,12 @@
+dsh-http-request-visual
+Copyright (c) 2026 dsh-http-request-visual contributors
+
+This package is an independent implementation. Its HTTP send-engine
+semantics, same-origin route guard, client module-loader shape and plugin
+packaging conventions were informed by dsh-postman-desktop
+(https://github.com/zhounian6688-like/dsh-postman-desktop), Copyright (c)
+2026 zhounian6688-like, licensed under the MIT License. No source file from
+that project is copied verbatim unless explicitly marked.
+
+The package is not affiliated with Postman, Inc. "Postman" is referenced only
+to describe the interaction model.

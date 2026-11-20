@@ -1,0 +1,455 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { api } from './api.js'
+import { emptyRequest, fromServer, toServer } from './model.js'
+import { t } from './i18n.js'
+import { STORAGE } from './constants.js'
+
+function latestProject(projects) {
+  const sorted = (projects || []).slice().sort((a, b) => String(b.lastSeenAt || b.updatedAt || '').localeCompare(String(a.lastSeenAt || a.updatedAt || '')))
+  return sorted[0] || null
+}
+
+export function useApp() {
+  const [booting, setBooting] = useState(true)
+  const [error, setError] = useState(null)
+  const [store, setStore] = useState(null)
+  const [revision, setRevision] = useState(0)
+  const revisionRef = useRef(0)
+  const [projectId, setProjectId] = useState('')
+  const projectRef = useRef('')
+  const [requestId, setRequestId] = useState('')
+  const [draft, setDraft] = useState(() => emptyRequest(''))
+  const [dirty, setDirty] = useState(false)
+  const [response, setResponse] = useState(null)
+  const [history, setHistory] = useState([])
+  const [sending, setSending] = useState(false)
+  const [toast, setToast] = useState(null)
+  const toastTimer = useRef(null)
+  const dirtyRef = useRef(false)
+  dirtyRef.current = dirty
+
+  const notify = useCallback((message, tone = 'info') => {
+    setToast({ id: Date.now(), message, tone })
+    if (toastTimer.current) clearTimeout(toastTimer.current)
+    toastTimer.current = setTimeout(() => setToast(null), 4200)
+  }, [])
+
+  useEffect(() => () => {
+    if (toastTimer.current) clearTimeout(toastTimer.current)
+  }, [])
+
+  const applySnapshot = useCallback((nextState, nextRevision) => {
+    setStore(nextState)
+    setRevision(nextRevision)
+    revisionRef.current = nextRevision
+  }, [])
+
+  const loadHistory = useCallback(async (pid) => {
+    if (!pid) {
+      setHistory([])
+      return
+    }
+    try {
+      const data = await api.history(pid, 100)
+      setHistory(Array.isArray(data.history) ? data.history : [])
+    } catch {
+      /* history is best effort */
+    }
+  }, [])
+
+  const refresh = useCallback(async () => {
+    try {
+      const data = await api.state(revisionRef.current)
+      if (data && data.notModified === true) return
+      if (data && data.state) applySnapshot(data.state, data.revision)
+    } catch (err) {
+      if (err && err.status === 403) setError(t('errorGeneric'))
+    }
+  }, [applySnapshot])
+
+  useEffect(() => {
+    let alive = true
+    ;(async () => {
+      try {
+        const boot = await api.bootstrap()
+        if (!alive) return
+        applySnapshot(boot.state, boot.revision)
+        let stored = ''
+        try {
+          stored = window.localStorage.getItem(STORAGE.project) || ''
+        } catch {
+          stored = ''
+        }
+        const projects = boot.state.projects || []
+        const chosen = projects.find((item) => item.id === stored) || latestProject(projects)
+        const pid = chosen ? chosen.id : ''
+        projectRef.current = pid
+        setProjectId(pid)
+        if (pid) await loadHistory(pid)
+        if (Array.isArray(boot.notices) && boot.notices.length > 0) {
+          const notice = boot.notices[0]
+          notify(typeof notice === 'string' ? notice : String(notice.message || notice.code || ''), 'warn')
+        }
+      } catch (err) {
+        if (alive) setError(err && err.message ? err.message : t('errorGeneric'))
+      } finally {
+        if (alive) setBooting(false)
+      }
+    })()
+    return () => {
+      alive = false
+    }
+  }, [applySnapshot, loadHistory, notify])
+
+  useEffect(() => {
+    projectRef.current = projectId
+    if (projectId === '') return
+    try {
+      window.localStorage.setItem(STORAGE.project, projectId)
+    } catch {
+      /* storage may be unavailable */
+    }
+    loadHistory(projectId)
+    setRequestId('')
+    setDraft(emptyRequest(projectId))
+    setDirty(false)
+    setResponse(null)
+  }, [projectId, loadHistory])
+
+  useEffect(() => {
+    const tick = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+      refresh().then(() => loadHistory(projectRef.current))
+    }
+    const timer = setInterval(tick, 5000)
+    let source = null
+    if (typeof EventSource !== 'undefined') {
+      try {
+        source = new EventSource(api.eventsUrl())
+        source.addEventListener('state', () => {
+          refresh().then(() => loadHistory(projectRef.current))
+        })
+        source.onerror = () => {
+          /* EventSource reconnects on its own; polling remains the fallback */
+        }
+      } catch {
+        source = null
+      }
+    }
+    return () => {
+      clearInterval(timer)
+      if (source) source.close()
+    }
+  }, [refresh, loadHistory])
+
+  const projects = useMemo(() => (store && Array.isArray(store.projects) ? store.projects : []), [store])
+  const project = useMemo(() => projects.find((item) => item.id === projectId) || null, [projects, projectId])
+  const requests = useMemo(() => {
+    if (!store) return []
+    return (store.requests || []).filter((item) => item.projectId === projectId)
+  }, [store, projectId])
+  const selectedRequest = useMemo(() => requests.find((item) => item.id === requestId) || null, [requests, requestId])
+  const environments = useMemo(() => {
+    if (!store) return []
+    return (store.environments || []).filter((item) => item.projectId === null || item.projectId === projectId)
+  }, [store, projectId])
+  const activeEnvironmentId = useMemo(() => {
+    if (!store || !store.settings) return ''
+    return (store.settings.activeEnvironmentByProject || {})[projectId] || ''
+  }, [store, projectId])
+  const activeEnvironment = useMemo(() => environments.find((item) => item.id === activeEnvironmentId) || null, [environments, activeEnvironmentId])
+
+  const selectProject = useCallback((id) => {
+    if (id === projectRef.current) return
+    setProjectId(id)
+  }, [])
+
+  const selectRequest = useCallback((id) => {
+    if (!store) return
+    const found = (store.requests || []).find((item) => item.id === id)
+    if (!found) return
+    setRequestId(id)
+    setDraft(fromServer(found))
+    setDirty(false)
+    setResponse(null)
+  }, [store])
+
+  const loadFromHistory = useCallback((entry) => {
+    const request = fromServer(entry.request || { projectId: entry.projectId })
+    request.name = request.name || entry.method + ' ' + entry.url
+    setRequestId('')
+    setDraft({ ...request, projectId: entry.projectId })
+    setDirty(false)
+    setResponse({
+      request: entry.request || null,
+      response: entry.response || null,
+      assertions: entry.assertions || { passed: 0, total: 0, results: [] },
+      timing: { ms: entry.ms || 0 },
+      warnings: [],
+      ok: entry.ok === true,
+      code: entry.error ? (entry.error.code || 'http_error') : null,
+      message: entry.error ? entry.error.message || '' : '',
+    })
+  }, [])
+
+  const newRequest = useCallback(() => {
+    setRequestId('')
+    setDraft(emptyRequest(projectRef.current))
+    setDirty(true)
+    setResponse(null)
+  }, [])
+
+  const updateDraft = useCallback((patch) => {
+    setDraft((current) => ({ ...current, ...patch }))
+    setDirty(true)
+  }, [])
+
+  const send = useCallback(async () => {
+    if (!draft.url || String(draft.url).trim() === '') {
+      notify(t('methodAndUrlRequired'), 'warn')
+      return
+    }
+    setSending(true)
+    try {
+      const payload = requestId
+        ? { requestId, request: toServer(draft) }
+        : { projectId: projectRef.current || undefined, cwd: project && project.path ? project.path : undefined, request: toServer(draft) }
+      const out = await api.send(payload)
+      setResponse(out.result)
+      if (out.savedRequest) {
+        setRequestId(out.savedRequest.id)
+        setDraft(fromServer(out.savedRequest))
+        setDirty(false)
+      }
+      await refresh()
+      await loadHistory(projectRef.current)
+      if (out.result && out.result.ok === false && out.result.code) {
+        notify(String(out.result.message || out.result.code), 'warn')
+      }
+    } catch (err) {
+      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+    } finally {
+      setSending(false)
+    }
+  }, [draft, requestId, project, refresh, loadHistory, notify])
+
+  const save = useCallback(async () => {
+    if (!draft.url || String(draft.url).trim() === '') {
+      notify(t('methodAndUrlRequired'), 'warn')
+      return null
+    }
+    try {
+      const input = toServer(draft)
+      if (requestId && selectedRequest) {
+        const updated = await api.updateRequest(requestId, { ...input, baseRev: selectedRequest.rev })
+        setDraft(fromServer(updated.request))
+        setDirty(false)
+        notify(t('updated'))
+        await refresh()
+        return updated.request
+      }
+      const created = await api.createRequest({ ...input, projectId: projectRef.current })
+      setRequestId(created.request.id)
+      setDraft(fromServer(created.request))
+      setDirty(false)
+      notify(t('requestSaved'))
+      await refresh()
+      return created.request
+    } catch (err) {
+      if (err && err.code === 'duplicate_name') notify(t('duplicateName'), 'warn')
+      else if (err && err.code === 'conflict') notify(t('conflict'), 'warn')
+      else notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+      return null
+    }
+  }, [draft, requestId, selectedRequest, refresh, notify])
+
+  const removeRequest = useCallback(async (id) => {
+    try {
+      await api.deleteRequest(id)
+      if (id === requestId) {
+        setRequestId('')
+        setDraft(emptyRequest(projectRef.current))
+        setResponse(null)
+        setDirty(false)
+      }
+      notify(t('deleted'))
+      await refresh()
+    } catch (err) {
+      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+    }
+  }, [requestId, refresh, notify])
+
+  const duplicateRequest = useCallback(async (id) => {
+    try {
+      const created = await api.duplicateRequest(id)
+      notify(t('savedAs'))
+      await refresh()
+      setRequestId(created.request.id)
+      setDraft(fromServer(created.request))
+      setDirty(false)
+    } catch (err) {
+      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+    }
+  }, [refresh, notify])
+
+  const promote = useCallback(async (historyId) => {
+    const entry = history.find((item) => item.id === historyId)
+    const fallback = entry ? entry.method + ' ' + entry.url : ''
+    let name = fallback
+    try {
+      const answer = window.prompt(t('promoteName'), fallback)
+      if (answer === null) return
+      if (String(answer).trim() !== '') name = String(answer).trim()
+    } catch {
+      /* prompt unavailable */
+    }
+    try {
+      const created = await api.promote(historyId, { name })
+      notify(t('requestSaved'))
+      await refresh()
+      setRequestId(created.request.id)
+      setDraft(fromServer(created.request))
+      setDirty(false)
+    } catch (err) {
+      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+    }
+  }, [history, refresh, notify])
+
+  const clearHistory = useCallback(async () => {
+    if (!projectRef.current) return
+    try {
+      await api.clearHistory(projectRef.current)
+      setHistory([])
+      notify(t('historyCleared'))
+    } catch (err) {
+      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+    }
+  }, [notify])
+
+  const createProject = useCallback(async (path, name) => {
+    try {
+      const created = await api.createProject(path, name)
+      notify(t('created') + ': ' + created.project.name)
+      await refresh()
+      setProjectId(created.project.id)
+      return created.project
+    } catch (err) {
+      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+      return null
+    }
+  }, [refresh, notify])
+
+  const renameProject = useCallback(async (id, name) => {
+    try {
+      await api.renameProject(id, name)
+      await refresh()
+      notify(t('updated'))
+    } catch (err) {
+      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+    }
+  }, [refresh, notify])
+
+  const deleteProject = useCallback(async (id) => {
+    try {
+      await api.deleteProject(id)
+      notify(t('deleted'))
+      if (id === projectRef.current) {
+        setProjectId('')
+        setRequestId('')
+        setDraft(emptyRequest(''))
+        setDirty(false)
+        setResponse(null)
+        setHistory([])
+      }
+      await refresh()
+    } catch (err) {
+      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+    }
+  }, [refresh, notify])
+
+  const createEnvironment = useCallback(async (input) => {
+    try {
+      const created = await api.createEnvironment(projectRef.current, input)
+      await refresh()
+      notify(t('created'))
+      return created.environment
+    } catch (err) {
+      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+      return null
+    }
+  }, [refresh, notify])
+
+  const updateEnvironment = useCallback(async (id, input) => {
+    try {
+      await api.updateEnvironment(id, input)
+      await refresh()
+      notify(t('updated'))
+    } catch (err) {
+      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+    }
+  }, [refresh, notify])
+
+  const deleteEnvironment = useCallback(async (id) => {
+    try {
+      await api.deleteEnvironment(id)
+      await refresh()
+      notify(t('deleted'))
+    } catch (err) {
+      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+    }
+  }, [refresh, notify])
+
+  const activateEnvironment = useCallback(async (id) => {
+    if (!projectRef.current) return
+    try {
+      if (id) await api.activateEnvironment(id, projectRef.current)
+      await refresh()
+    } catch (err) {
+      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+    }
+  }, [refresh, notify])
+
+  return {
+    booting,
+    error,
+    store,
+    revision,
+    projects,
+    project,
+    projectId,
+    requests,
+    requestId,
+    selectedRequest,
+    draft,
+    dirty,
+    response,
+    history,
+    sending,
+    toast,
+    environments,
+    activeEnvironmentId,
+    activeEnvironment,
+    actions: {
+      notify,
+      refresh,
+      selectProject,
+      selectRequest,
+      loadFromHistory,
+      newRequest,
+      updateDraft,
+      send,
+      save,
+      removeRequest,
+      duplicateRequest,
+      promote,
+      clearHistory,
+      createProject,
+      renameProject,
+      deleteProject,
+      createEnvironment,
+      updateEnvironment,
+      deleteEnvironment,
+      activateEnvironment,
+    },
+  }
+}

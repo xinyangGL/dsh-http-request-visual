@@ -1,0 +1,554 @@
+// HTTP engine. Uses node:http/https directly (no fetch) so that DNS errors,
+// TLS errors, redirects, compressed bodies and byte limits stay observable.
+
+import http from 'node:http'
+import https from 'node:https'
+import zlib from 'node:zlib'
+import { URL } from 'node:url'
+import { lookup } from 'node:dns/promises'
+import { randomBytes } from 'node:crypto'
+import { performance } from 'node:perf_hooks'
+import { evaluateAssertions } from './assertions.js'
+import {
+  collectVariables,
+  mergeLayers,
+  overridesToLayer,
+  requestVariableLayer,
+  resolveRequest,
+} from './variables.js'
+import {
+  headerRowsToObject,
+  isObject,
+  isSensitiveHeader,
+  maskSecretsInText,
+  normalizeMethod,
+  redactHeaders,
+  str,
+  truncateText,
+} from './util.js'
+
+export const MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+export const DISPLAY_BODY_LIMIT = 4 * 1024 * 1024
+export const DEFAULT_TIMEOUT_MS = 30000
+export const MAX_TIMEOUT_MS = 120000
+export const MAX_REDIRECTS = 5
+const USER_AGENT = 'dsh-http-request-visual/0.1.0'
+
+const TEXTUAL = /^(text\/|application\/(json|xml|javascript|graphql|x-www-form-urlencoded|sql)|image\/svg|application\/[a-z0-9.+-]+\+(json|xml))/i
+
+export class EngineError extends Error {
+  constructor(code, message, extra = {}) {
+    super(message)
+    this.name = 'EngineError'
+    this.code = code
+    Object.assign(this, extra)
+  }
+}
+
+function isPrivateIpv4(host) {
+  const parts = host.split('.').map((part) => Number(part))
+  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return false
+  if (parts[0] === 10) return true
+  if (parts[0] === 127) return true
+  if (parts[0] === 0) return true
+  if (parts[0] === 169 && parts[1] === 254) return true
+  if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return true
+  if (parts[0] === 192 && parts[1] === 168) return true
+  if (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127) return true
+  return false
+}
+
+function isPrivateHostname(hostname) {
+  const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '')
+  if (host === '' || host === 'localhost' || host.endsWith('.localhost')) return true
+  if (host === '::1' || host === '::') return true
+  if (host.startsWith('fc') || host.startsWith('fd')) return true
+  if (host.startsWith('fe80:')) return true
+  if (/^[0-9.]+$/.test(host)) return isPrivateIpv4(host)
+  return false
+}
+
+export function validateUrl(raw) {
+  let url
+  try {
+    url = new URL(raw)
+  } catch {
+    throw new EngineError('invalid_url', 'URL 无效: ' + raw)
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new EngineError('invalid_url', '仅支持 http/https，收到 ' + url.protocol)
+  }
+  return url
+}
+
+function withQuery(url, rows) {
+  const next = new URL(url.toString())
+  for (const row of rows) {
+    if (row.enabled === false) continue
+    next.searchParams.append(row.key, row.value)
+  }
+  return next
+}
+
+function encodeBase64(value) {
+  const buffer = Buffer.from(String(value), 'base64')
+  return buffer
+}
+
+function multipartBody(rows, boundary) {
+  const chunks = []
+  for (const row of rows) {
+    if (row.enabled === false) continue
+    chunks.push(Buffer.from('--' + boundary + '\r\n'))
+    chunks.push(Buffer.from('Content-Disposition: form-data; name="' + String(row.key).replace(/"/g, '%22') + '"\r\n\r\n'))
+    chunks.push(Buffer.from(String(row.value)))
+    chunks.push(Buffer.from('\r\n'))
+  }
+  chunks.push(Buffer.from('--' + boundary + '--\r\n'))
+  return Buffer.concat(chunks)
+}
+
+function prepareBody(body, headers) {
+  const type = body.type || 'none'
+  if (type === 'none') return { buffer: null, contentType: null }
+  if (type === 'binary') {
+    const buffer = encodeBase64(body.binaryBase64)
+    return { buffer, contentType: 'application/octet-stream' }
+  }
+  if (type === 'urlencoded') {
+    const params = new URLSearchParams()
+    for (const row of body.urlencoded || []) {
+      if (row.enabled === false) continue
+      params.append(row.key, row.value)
+    }
+    return { buffer: Buffer.from(params.toString()), contentType: 'application/x-www-form-urlencoded' }
+  }
+  if (type === 'formdata') {
+    const boundary = '----dsh-http-visual-' + randomBytes(10).toString('hex')
+    return {
+      buffer: multipartBody(body.formdata || [], boundary),
+      contentType: 'multipart/form-data; boundary=' + boundary,
+    }
+  }
+  const raw = String(body.raw || '')
+  const buffer = Buffer.from(raw, 'utf8')
+  if (type === 'json') return { buffer, contentType: 'application/json' }
+  if (type === 'xml') return { buffer, contentType: 'application/xml' }
+  return { buffer, contentType: 'text/plain; charset=utf-8' }
+}
+
+function findHeader(headers, name) {
+  const lower = String(name).toLowerCase()
+  return Object.keys(headers).find((key) => key.toLowerCase() === lower)
+}
+
+function setHeader(headers, name, value) {
+  const existing = findHeader(headers, name)
+  if (existing !== undefined) return
+  headers[name] = value
+}
+
+function authHeaders(auth, url, headers) {
+  if (!auth || auth.type === 'none') return
+  if (auth.type === 'bearer' && auth.token) {
+    setHeader(headers, 'Authorization', 'Bearer ' + auth.token)
+    return
+  }
+  if (auth.type === 'basic') {
+    const token = Buffer.from(String(auth.username || '') + ':' + String(auth.password || '')).toString('base64')
+    setHeader(headers, 'Authorization', 'Basic ' + token)
+    return
+  }
+  if (auth.type === 'apiKey' && auth.key) {
+    if (auth.in === 'query') {
+      url.searchParams.set(auth.key, auth.value || '')
+    } else {
+      setHeader(headers, auth.key, auth.value || '')
+    }
+  }
+}
+
+function requestOnce(url, method, headers, body, options) {
+  return new Promise((resolve, reject) => {
+    const transport = url.protocol === 'https:' ? https : http
+    let settled = false
+    const finish = (fn, value) => {
+      if (settled) return
+      settled = true
+      fn(value)
+    }
+    const req = transport.request(url, {
+      method,
+      headers,
+      rejectUnauthorized: options.verifyTls !== false,
+      servername: url.hostname,
+    }, (res) => {
+      const chunks = []
+      let total = 0
+      let truncated = false
+      res.on('data', (chunk) => {
+        total += chunk.length
+        if (total <= MAX_RESPONSE_BYTES) {
+          chunks.push(chunk)
+        } else {
+          truncated = true
+          res.destroy()
+        }
+      })
+      res.on('end', () => {
+        finish(resolve, {
+          status: res.statusCode || 0,
+          statusText: res.statusMessage || '',
+          headers: res.rawHeaders,
+          body: Buffer.concat(chunks),
+          size: total,
+          truncated,
+        })
+      })
+      res.on('error', (error) => {
+        finish(reject, Object.assign(error, { code: error.code || 'connect' }))
+      })
+    })
+    req.on('error', (error) => finish(reject, error))
+    if (body !== null && body.length > 0) req.write(body)
+    req.end()
+    options.registerAbort(() => {
+      req.destroy(Object.assign(new Error('aborted'), { code: 'aborted' }))
+    })
+  })
+}
+
+function headersFromRaw(rawHeaders) {
+  const rows = []
+  for (let i = 0; i + 1 < rawHeaders.length; i += 2) {
+    rows.push({ key: rawHeaders[i], value: rawHeaders[i + 1], enabled: true })
+  }
+  return rows
+}
+
+function decodeBody(buffer, contentType) {
+  const decoded = { text: '', base64: '', binary: false }
+  if (buffer.length === 0) return decoded
+  const textual = TEXTUAL.test(contentType || '') || contentType === ''
+  if (textual) {
+    decoded.text = buffer.toString('utf8')
+    return decoded
+  }
+  const head = buffer.subarray(0, 1024)
+  if (!head.includes(0)) {
+    const text = buffer.toString('utf8')
+    const replacement = (text.match(/\uFFFD/g) || []).length
+    if (replacement <= Math.max(2, text.length / 100)) {
+      decoded.text = text
+      return decoded
+    }
+  }
+  decoded.binary = true
+  decoded.base64 = buffer.toString('base64')
+  return decoded
+}
+
+function decompress(buffer, encoding) {
+  const value = String(encoding || '').toLowerCase().trim()
+  if (value === '' || value === 'identity') return buffer
+  if (buffer.length === 0) return buffer
+  try {
+    if (value === 'gzip' || value === 'x-gzip') return zlib.gunzipSync(buffer)
+    if (value === 'deflate') return zlib.inflateSync(buffer)
+    if (value === 'br') return zlib.brotliDecompressSync(buffer)
+  } catch {
+    return buffer
+  }
+  return buffer
+}
+
+function errorCode(error) {
+  const code = String(error?.code || '')
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN' || code === 'EAI_NONAME') return 'dns'
+  if (code === 'ECONNREFUSED' || code === 'ECONNRESET' || code === 'EPIPE' || code === 'EHOSTUNREACH' || code === 'ENETUNREACH') return 'connect'
+  if (code === 'ETIMEDOUT' || code === 'ESOCKETTIMEDOUT') return 'timeout'
+  if (code === 'ABORT_ERR' || code === 'aborted') return 'aborted'
+  if (code.startsWith('ERR_TLS') || code.startsWith('CERT_') || code === 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' || code === 'DEPTH_ZERO_SELF_SIGNED_CERT') return 'tls'
+  return 'connect'
+}
+
+function describeNetworkError(error, url) {
+  const code = errorCode(error)
+  const host = url.host
+  if (code === 'dns') return '无法解析主机 ' + host
+  if (code === 'connect') return '无法连接 ' + host + (error?.code ? ' (' + error.code + ')' : '')
+  if (code === 'tls') return 'TLS 校验失败: ' + (error?.message || '')
+  if (code === 'timeout') return '请求超时'
+  if (code === 'aborted') return '请求已取消'
+  return String(error?.message || error)
+}
+
+function sanitizeTemplate(request, usedSecrets) {
+  const template = JSON.parse(JSON.stringify(request))
+  const mask = (value) => maskSecretsInText(String(value || ''), usedSecrets)
+  template.url = mask(template.url)
+  template.headers = (template.headers || []).map((row) => ({ ...row, value: mask(row.value) }))
+  template.params = (template.params || []).map((row) => ({ ...row, value: mask(row.value) }))
+  if (template.body) {
+    template.body.raw = mask(template.body.raw)
+    template.body.urlencoded = (template.body.urlencoded || []).map((row) => ({ ...row, value: mask(row.value) }))
+    template.body.formdata = (template.body.formdata || []).map((row) => ({ ...row, value: mask(row.value) }))
+  }
+  if (template.auth) {
+    template.auth.token = mask(template.auth.token)
+    template.auth.password = mask(template.auth.password)
+    template.auth.value = mask(template.auth.value)
+  }
+  return template
+}
+
+function buildResultError(code, message, extra = {}) {
+  return {
+    ok: false,
+    code,
+    message,
+    request: extra.request || null,
+    response: null,
+    assertions: { passed: 0, total: 0, results: [] },
+    timing: { ms: 0 },
+    warnings: extra.warnings || [],
+    error: { code, message },
+    historyRequest: extra.historyRequest || null,
+  }
+}
+
+export async function executeRequest(options) {
+  const {
+    request,
+    store,
+    projectId,
+    environmentId,
+    overrides,
+    timeoutMs,
+    followRedirects,
+    verifyTls,
+    allowPrivateNetwork,
+    signal,
+  } = options
+  const warnings = []
+  const collected = collectVariables(store, projectId, environmentId)
+  const layers = [collected.values]
+  layers.push(requestVariableLayer(request))
+  layers.push(overridesToLayer(overrides))
+  const values = mergeLayers(layers)
+  const resolvedInfo = resolveRequest(request, values)
+  const missing = resolvedInfo.missing
+  const historyTemplate = sanitizeTemplate(request, resolvedInfo.usedSecrets)
+  if (missing.length > 0) {
+    const message = '缺少变量: ' + missing.join(', ')
+    return buildResultError('missing_variables', message, {
+      warnings,
+      historyRequest: historyTemplate,
+    })
+  }
+  let url
+  try {
+    url = validateUrl(resolvedInfo.request.url)
+  } catch (error) {
+    return buildResultError(error.code || 'invalid_url', error.message, {
+      warnings,
+      historyRequest: historyTemplate,
+    })
+  }
+  if (url.username || url.password) {
+    warnings.push('URL 中带有凭据，建议改用认证配置。')
+  }
+  const auth = resolvedInfo.request.auth
+  const headers = headerRowsToObject(resolvedInfo.request.headers)
+  const prepared = prepareBody(resolvedInfo.request.body, headers)
+  if (prepared.contentType !== null) setHeader(headers, 'Content-Type', prepared.contentType)
+  setHeader(headers, 'User-Agent', USER_AGENT)
+  setHeader(headers, 'Accept', '*/*')
+  setHeader(headers, 'Accept-Encoding', 'gzip, deflate, br')
+  authHeaders(auth, url, headers)
+  let finalUrl = withQuery(url, resolvedInfo.request.params)
+  if (auth.type === 'apiKey' && auth.in === 'query' && auth.key) {
+    finalUrl.searchParams.set(auth.key, auth.value || '')
+  }
+  const privateLiteral = isPrivateHostname(finalUrl.hostname)
+  if (privateLiteral) {
+    if (allowPrivateNetwork === false) {
+      return buildResultError('private_network_blocked', '目标 ' + finalUrl.hostname + ' 属于内网地址，已按配置拒绝。', {
+        warnings,
+        historyRequest: historyTemplate,
+      })
+    }
+    warnings.push('目标是内网地址（' + finalUrl.hostname + '），仅在你确认这是测试目标时继续。')
+  } else if (allowPrivateNetwork === false) {
+    try {
+      const found = await lookup(finalUrl.hostname, { all: true })
+      if (found.some((entry) => isPrivateIpv4(entry.address) || String(entry.address).startsWith('::1') || String(entry.address).startsWith('fc') || String(entry.address).startsWith('fd') || String(entry.address).startsWith('fe80'))) {
+        return buildResultError('private_network_blocked', '目标 ' + finalUrl.hostname + ' 解析到内网地址，已按配置拒绝。', {
+          warnings,
+          historyRequest: historyTemplate,
+        })
+      }
+    } catch {
+      /* the request itself reports DNS failures */
+    }
+  }
+  if (finalUrl.protocol === 'http:' && !privateLiteral) {
+    warnings.push('请求使用明文 HTTP。')
+  }
+  const timeout = Math.min(Math.max(Number(timeoutMs) || DEFAULT_TIMEOUT_MS, 1000), MAX_TIMEOUT_MS)
+  const follow = followRedirects !== false
+  const controller = new AbortController()
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, timeout)
+  const onAbort = () => controller.abort()
+  if (signal) {
+    if (signal.aborted) controller.abort()
+    else signal.addEventListener('abort', onAbort, { once: true })
+  }
+  const redirects = []
+  let method = normalizeMethod(resolvedInfo.request.method)
+  let body = prepared.buffer
+  const start = performance.now()
+  let response = null
+  try {
+    let current = finalUrl
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+      response = await requestOnce(current, method, headers, body, {
+        verifyTls,
+        registerAbort: (fn) => {
+          if (controller.signal.aborted) fn()
+          else controller.signal.addEventListener('abort', fn, { once: true })
+        },
+      })
+      if (!follow) break
+      if (response.status >= 300 && response.status < 400) {
+        const locationRow = headersFromRaw(response.headers).find((row) => row.key.toLowerCase() === 'location')
+        if (!locationRow || locationRow.value === '') break
+        if (hop === MAX_REDIRECTS) {
+          throw new EngineError('http_error', '重定向次数超过 ' + MAX_REDIRECTS + ' 次')
+        }
+        const nextUrl = new URL(locationRow.value, current)
+        if (nextUrl.protocol !== 'http:' && nextUrl.protocol !== 'https:') {
+          throw new EngineError('invalid_url', '重定向到不支持协议: ' + nextUrl.protocol)
+        }
+        redirects.push({ status: response.status, from: current.toString(), to: nextUrl.toString() })
+        if (nextUrl.host !== current.host) warnings.push('重定向跨主机: ' + current.host + ' -> ' + nextUrl.host)
+        if (response.status === 303 || ((response.status === 301 || response.status === 302) && method !== 'HEAD')) {
+          method = 'GET'
+          body = null
+          delete headers['Content-Type']
+          delete headers['content-type']
+          delete headers['Content-Length']
+          delete headers['content-length']
+        }
+        current = nextUrl
+        continue
+      }
+      break
+    }
+  } catch (error) {
+    clearTimeout(timer)
+    if (signal) signal.removeEventListener('abort', onAbort)
+    const code = timedOut ? 'timeout' : errorCode(error)
+    const message = timedOut ? '请求超过 ' + timeout + 'ms 未完成' : (error?.message || describeNetworkError(error, finalUrl))
+    const result = buildResultError(code, message, { warnings, historyRequest: historyTemplate })
+    result.timing.ms = Math.round(performance.now() - start)
+    result.request = {
+      method,
+      url: finalUrl.toString(),
+      headers: redactHeaders(Object.entries(headers).map(([key, value]) => ({ key, value, enabled: true }))),
+      bodyPreview: body === null ? '' : truncateText(body.toString('utf8'), 2000).text,
+      bodyBytes: body === null ? 0 : body.length,
+    }
+    return result
+  }
+  clearTimeout(timer)
+  if (signal) signal.removeEventListener('abort', onAbort)
+  const ms = Math.round(performance.now() - start)
+  const rawResponseHeaders = headersFromRaw(response.headers)
+  const contentEncoding = rawResponseHeaders.find((row) => row.key.toLowerCase() === 'content-encoding')?.value
+  const decodedBuffer = decompress(response.body, contentEncoding)
+  const contentType = rawResponseHeaders.find((row) => row.key.toLowerCase() === 'content-type')?.value || ''
+  const decoded = decodeBody(decodedBuffer, contentType)
+  if (response.truncated) warnings.push('响应超过 8MB，已截断。')
+  const responseBodyText = truncateText(decoded.text, DISPLAY_BODY_LIMIT)
+  const responseBodyBase64 = decoded.binary
+    ? truncateText(decoded.base64, Math.floor(DISPLAY_BODY_LIMIT * 4 / 3)).text
+    : ''
+  const bodyForAssert = decoded.text
+  const assertions = evaluateAssertions(request.assertions, {
+    status: response.status,
+    headers: rawResponseHeaders,
+    bodyText: bodyForAssert,
+    ms,
+  })
+  const ok = response.status >= 200 && response.status < 400
+  const result = {
+    ok,
+    code: ok ? null : 'http_error',
+    message: ok ? '' : 'HTTP ' + response.status + ' ' + response.statusText,
+    request: {
+      method,
+      url: finalUrl.toString(),
+      headers: redactHeaders(Object.entries(headers).map(([key, value]) => ({ key, value, enabled: true }))),
+      bodyPreview: body === null ? '' : truncateText(body.toString('utf8'), 2000).text,
+      bodyBytes: body === null ? 0 : body.length,
+      bodyType: resolvedInfo.request.body.type,
+    },
+    response: {
+      status: response.status,
+      statusText: response.statusText,
+      headers: redactHeaders(rawResponseHeaders),
+      bodyText: responseBodyText.text,
+      bodyBase64: responseBodyBase64,
+      binary: decoded.binary,
+      contentType,
+      size: response.size,
+      ms,
+      truncated: response.truncated || responseBodyText.truncated,
+      redirects,
+    },
+    assertions,
+    timing: { ms, timeout },
+    warnings,
+    error: ok ? null : { code: 'http_error', message: 'HTTP ' + response.status },
+    historyRequest: historyTemplate,
+  }
+  return result
+}
+
+export function historyResponseSample(result) {
+  if (!result.response) return null
+  return {
+    status: result.response.status,
+    statusText: result.response.statusText,
+    headers: redactHeaders(result.response.headers),
+    bodyText: truncateText(result.response.bodyText, 4096).text,
+    bodyBase64: truncateText(result.response.bodyBase64, 4096).text,
+    binary: result.response.binary,
+    contentType: result.response.contentType,
+    size: result.response.size,
+    ms: result.response.ms,
+    truncated: result.response.bodyText.length > 4096 || result.response.truncated,
+    redirects: result.response.redirects,
+  }
+}
+
+export function summarizeResult(result) {
+  const lines = []
+  if (result.response) {
+    lines.push(result.request.method + ' ' + result.request.url)
+    lines.push('HTTP ' + result.response.status + ' ' + result.response.statusText + ' · ' + result.timing.ms + 'ms · ' + result.response.size + 'B')
+  } else {
+    lines.push(result.request ? result.request.method + ' ' + result.request.url : '请求未发送')
+    lines.push('错误: ' + result.code + ' ' + result.message)
+  }
+  if (result.assertions.total > 0) {
+    lines.push('断言: ' + result.assertions.passed + '/' + result.assertions.total + ' 通过')
+  }
+  if (result.warnings.length > 0) lines.push('提示: ' + result.warnings.join(' / '))
+  return lines.join('\n')
+}

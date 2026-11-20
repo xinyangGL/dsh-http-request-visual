@@ -1,0 +1,718 @@
+// Persistent store for the visual HTTP workbench.
+//
+// Layout: <DSH_HOME>/http-request-visual/store.json, schemaVersion 2.
+// Every mutation runs through a single-writer queue, bumps a revision and
+// substitutes the file atomically, so concurrent panel and agent writes are
+// serialized instead of overwriting each other.
+
+import {
+  chmodSync,
+  closeSync,
+  copyFileSync,
+  existsSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeSync,
+} from 'node:fs'
+import { createHash } from 'node:crypto'
+import { dirname, join } from 'node:path'
+import { homedir } from 'node:os'
+import {
+  clone,
+  isObject,
+  newId,
+  normalizeMethod,
+  normalizeRows,
+  normalizeVariableRows,
+  nowIso,
+  redactHeaders,
+  str,
+  uniqueName,
+} from './util.js'
+
+export const SCHEMA_VERSION = 2
+export const HISTORY_LIMIT = 200
+export const RESPONSE_SAMPLE_BYTES = 4096
+
+export class StoreError extends Error {
+  constructor(code, message, status = 400, details = null) {
+    super(message)
+    this.name = 'StoreError'
+    this.code = code
+    this.status = status
+    this.details = details
+  }
+}
+
+export function dshHomeDir() {
+  return process.env.DSH_HOME || join(homedir(), '.dsh')
+}
+
+export function dataDir() {
+  return process.env.DSH_HTTP_VISUAL_DIR || join(dshHomeDir(), 'http-request-visual')
+}
+
+export function storeFile() {
+  return join(dataDir(), 'store.json')
+}
+
+export function legacyStoreFile() {
+  return join(dshHomeDir(), 'postman-desktop', 'store.json')
+}
+
+export function emptyStore() {
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    revision: 0,
+    updatedAt: nowIso(),
+    projects: [],
+    collections: [],
+    requests: [],
+    environments: [],
+    history: [],
+    settings: {
+      historyLimit: HISTORY_LIMIT,
+      responseSampleBytes: RESPONSE_SAMPLE_BYTES,
+      activeEnvironmentByProject: {},
+      legacyActiveEnvironmentId: null,
+      migrate: null,
+    },
+  }
+}
+
+const notices = []
+
+export function takeNotices() {
+  const copy = notices.slice()
+  notices.length = 0
+  return copy
+}
+
+export function noteNotice(notice) {
+  notices.push(notice)
+  if (notices.length > 20) notices.shift()
+}
+
+export function normalizeBody(input) {
+  const body = isObject(input) ? input : {}
+  const type = ['none', 'json', 'text', 'xml', 'urlencoded', 'formdata', 'binary'].includes(body.type)
+    ? body.type
+    : 'none'
+  const rawLanguage = typeof body.rawLanguage === 'string' ? body.rawLanguage : (type === 'xml' ? 'xml' : 'json')
+  return {
+    type,
+    raw: type === 'none' || type === 'binary' ? '' : str(body.raw, ''),
+    rawLanguage,
+    urlencoded: normalizeRows(body.urlencoded, { description: false }),
+    formdata: normalizeRows(body.formdata, { description: false }),
+    binaryBase64: type === 'binary' ? str(body.binaryBase64, '') : '',
+  }
+}
+
+export function normalizeAuth(input) {
+  const auth = isObject(input) ? input : {}
+  const type = ['none', 'bearer', 'basic', 'apiKey'].includes(auth.type) ? auth.type : 'none'
+  const where = auth.in === 'query' ? 'query' : 'header'
+  return {
+    type,
+    token: str(auth.token, ''),
+    username: str(auth.username, ''),
+    password: str(auth.password, ''),
+    key: str(auth.key, 'X-API-Key'),
+    value: str(auth.value, ''),
+    in: where,
+  }
+}
+
+export function normalizeAssertions(input) {
+  if (!Array.isArray(input)) return []
+  const out = []
+  for (const item of input) {
+    if (!isObject(item)) continue
+    if (!['status', 'json', 'body', 'header', 'time'].includes(item.type)) continue
+    const assertion = {
+      type: item.type,
+      op: str(item.op, item.type === 'status' ? 'eq' : 'contains'),
+      expected: item.expected === undefined ? '' : String(item.expected),
+      path: str(item.path, ''),
+      header: str(item.header, ''),
+      enabled: item.enabled !== false,
+    }
+    out.push(assertion)
+  }
+  return out
+}
+
+export function normalizeRequest(input, defaults = {}) {
+  const source = isObject(input) ? input : {}
+  const projectId = str(source.projectId, str(defaults.projectId, ''))
+  if (projectId === '') throw new StoreError('missing_project', 'request.projectId is required')
+  return {
+    id: str(source.id, '') || newId('r'),
+    projectId,
+    collectionId: source.collectionId === null || source.collectionId === undefined || source.collectionId === ''
+      ? null
+      : String(source.collectionId),
+    name: str(source.name, str(defaults.name, '未命名请求')).trim() || '未命名请求',
+    method: normalizeMethod(source.method),
+    url: str(source.url, ''),
+    params: normalizeRows(source.params),
+    headers: normalizeRows(source.headers),
+    body: normalizeBody(source.body),
+    auth: normalizeAuth(source.auth),
+    variables: normalizeVariableRows(source.variables),
+    assertions: normalizeAssertions(source.assertions),
+    description: str(source.description, ''),
+    purpose: str(source.purpose, ''),
+    expectation: str(source.expectation, ''),
+    visibility: source.visibility === 'private' ? 'private' : 'shared',
+    ownerSessionId: source.visibility === 'private' ? str(source.ownerSessionId, str(defaults.ownerSessionId, '')) : '',
+    order: typeof source.order === 'number' ? source.order : (defaults.order || 0),
+    createdAt: str(source.createdAt, nowIso()),
+    updatedAt: nowIso(),
+    rev: 1,
+  }
+}
+
+export function newRequest(store, input) {
+  const request = normalizeRequest(input)
+  request.name = uniqueName(store, request.projectId, request.name)
+  store.requests.push(request)
+  return request
+}
+
+export function findRequest(store, id) {
+  return store.requests.find((request) => request.id === id) || null
+}
+
+export function findCollection(store, id) {
+  return store.collections.find((collection) => collection.id === id) || null
+}
+
+export function findEnvironment(store, id) {
+  return store.environments.find((environment) => environment.id === id) || null
+}
+
+export function publicEnvironment(environment) {
+  if (!isObject(environment)) return environment
+  const variables = Array.isArray(environment.variables)
+    ? environment.variables.map((variable) => {
+        if (!isObject(variable)) return variable
+        if (variable.secret === true) {
+          return { ...variable, value: '', masked: true }
+        }
+        return { ...variable }
+      })
+    : []
+  return { ...environment, variables }
+}
+
+export function publicRequest(request) {
+  if (!isObject(request)) return request
+  const auth = isObject(request.auth) ? { ...request.auth } : request.auth
+  if (isObject(auth)) {
+    if (auth.token) auth.token = '***'
+    if (auth.password) auth.password = '***'
+    if (auth.value) auth.value = '***'
+  }
+  const variables = Array.isArray(request.variables)
+    ? request.variables.map((variable) => (isObject(variable) && variable.secret === true
+        ? { ...variable, value: '', masked: true }
+        : { ...variable }))
+    : []
+  return { ...request, auth, variables, headers: redactHeaders(request.headers) }
+}
+
+export function publicHistory(entry) {
+  if (!isObject(entry)) return entry
+  const request = isObject(entry.request)
+    ? {
+        ...entry.request,
+        headers: redactHeaders(entry.request.headers),
+        auth: isObject(entry.request.auth)
+          ? {
+              ...entry.request.auth,
+              token: entry.request.auth.token ? '***' : '',
+              password: entry.request.auth.password ? '***' : '',
+              value: entry.request.auth.value ? '***' : '',
+            }
+          : entry.request.auth,
+      }
+    : entry.request
+  const response = isObject(entry.response)
+    ? {
+        ...entry.response,
+        headers: redactHeaders(entry.response.headers),
+      }
+    : entry.response
+  return { ...entry, request, response }
+}
+
+export function publicStore(store) {
+  return {
+    schemaVersion: store.schemaVersion,
+    revision: store.revision,
+    updatedAt: store.updatedAt,
+    projects: store.projects.map((project) => ({ ...project })),
+    collections: store.collections.map((collection) => ({ ...collection })),
+    requests: store.requests.map(publicRequest),
+    environments: store.environments.map(publicEnvironment),
+    history: store.history.map(publicHistory),
+    settings: {
+      historyLimit: store.settings.historyLimit,
+      responseSampleBytes: store.settings.responseSampleBytes,
+      activeEnvironmentByProject: { ...store.settings.activeEnvironmentByProject },
+    },
+  }
+}
+
+function normalizeProject(input) {
+  const source = isObject(input) ? input : {}
+  return {
+    id: str(source.id, '') || newId('p'),
+    key: typeof source.key === 'string' ? source.key : null,
+    path: typeof source.path === 'string' ? source.path : null,
+    name: str(source.name, '未命名项目'),
+    alias: typeof source.alias === 'string' && source.alias !== '' ? source.alias : null,
+    createdAt: str(source.createdAt, nowIso()),
+    lastSeenAt: str(source.lastSeenAt, str(source.createdAt, nowIso())),
+    rev: 1,
+  }
+}
+
+function normalizeStore(input) {
+  const source = isObject(input) ? input : {}
+  const store = emptyStore()
+  store.revision = Number.isInteger(source.revision) ? source.revision : 0
+  store.updatedAt = str(source.updatedAt, nowIso())
+  store.projects = (Array.isArray(source.projects) ? source.projects : []).map(normalizeProject)
+  store.collections = (Array.isArray(source.collections) ? source.collections : []).map((item) => ({
+    id: str(item?.id, '') || newId('c'),
+    projectId: str(item?.projectId, ''),
+    name: str(item?.name, '未命名集合'),
+    description: str(item?.description, ''),
+    order: typeof item?.order === 'number' ? item.order : 0,
+    createdAt: str(item?.createdAt, nowIso()),
+    updatedAt: str(item?.updatedAt, str(item?.createdAt, nowIso())),
+    rev: 1,
+  }))
+  store.requests = (Array.isArray(source.requests) ? source.requests : [])
+    .filter((item) => isObject(item) && typeof item.projectId === 'string' && item.projectId !== '')
+    .map((item) => normalizeRequest(item))
+  store.environments = (Array.isArray(source.environments) ? source.environments : []).map((item) => ({
+    id: str(item?.id, '') || newId('e'),
+    projectId: item?.projectId === null || item?.projectId === undefined || item?.projectId === ''
+      ? null
+      : String(item.projectId),
+    name: str(item?.name, '未命名环境'),
+    variables: normalizeVariableRows(item?.variables),
+    order: typeof item?.order === 'number' ? item.order : 0,
+    createdAt: str(item?.createdAt, nowIso()),
+    updatedAt: str(item?.updatedAt, str(item?.createdAt, nowIso())),
+    rev: 1,
+  }))
+  store.history = (Array.isArray(source.history) ? source.history : [])
+    .filter((item) => isObject(item) && typeof item.projectId === 'string')
+    .map((item) => ({
+      id: str(item.id, '') || newId('h'),
+      projectId: str(item.projectId, ''),
+      requestId: item.requestId === null || item.requestId === undefined ? null : String(item.requestId),
+      source: ['panel', 'agent', 'mcp', 'import'].includes(item.source) ? item.source : 'panel',
+      sessionId: str(item.sessionId, ''),
+      createdAt: str(item.createdAt, nowIso()),
+      method: normalizeMethod(item.method || item.request?.method),
+      url: str(item.url, str(item.request?.url, '')),
+      status: typeof item.status === 'number' ? item.status : null,
+      ms: typeof item.ms === 'number' ? item.ms : 0,
+      size: typeof item.size === 'number' ? item.size : 0,
+      ok: item.ok === true,
+      error: item.error === undefined ? null : item.error,
+      request: isObject(item.request) ? normalizeRequest({ ...item.request, projectId: item.projectId }) : null,
+      response: isObject(item.response) ? item.response : null,
+      assertions: isObject(item.assertions) ? item.assertions : { passed: 0, total: 0, results: [] },
+    }))
+  const settings = isObject(source.settings) ? source.settings : {}
+  store.settings = {
+    historyLimit: Number.isInteger(settings.historyLimit) ? settings.historyLimit : HISTORY_LIMIT,
+    responseSampleBytes: Number.isInteger(settings.responseSampleBytes) ? settings.responseSampleBytes : RESPONSE_SAMPLE_BYTES,
+    activeEnvironmentByProject: isObject(settings.activeEnvironmentByProject)
+      ? { ...settings.activeEnvironmentByProject }
+      : {},
+    legacyActiveEnvironmentId: typeof settings.legacyActiveEnvironmentId === 'string'
+      ? settings.legacyActiveEnvironmentId
+      : null,
+    migrate: isObject(settings.migrate) ? { ...settings.migrate } : null,
+  }
+  return store
+}
+
+function legacyHistoryRequest(item, projectId) {
+  const request = isObject(item.request) ? item.request : {}
+  const body = isObject(request.body) ? request.body : {}
+  return normalizeRequest({
+    projectId,
+    name: str(request.name, 'v1 请求'),
+    method: request.method,
+    url: str(request.url, ''),
+    params: request.params,
+    headers: request.headers,
+    body: {
+      type: body.type || (str(request.bodyType, '') === 'raw' ? 'text' : 'none'),
+      raw: str(body.raw, str(request.body, '')),
+      urlencoded: body.urlencoded,
+      formdata: body.formdata,
+      binaryBase64: body.binaryBase64,
+    },
+    auth: request.auth,
+    description: str(request.description, ''),
+    createdAt: str(item.at, nowIso()),
+  })
+}
+
+export function migrateLegacy(sourceFile = legacyStoreFile()) {
+  if (!existsSync(sourceFile)) return { migrated: false, store: null }
+  const rawText = readFileSync(sourceFile, 'utf8')
+  const digest = createHash('sha256').update(rawText).digest('hex')
+  const store = emptyStore()
+  const legacyProject = normalizeProject({
+    id: newId('p'),
+    key: null,
+    path: null,
+    name: '发包台导入',
+    alias: 'legacy-v1',
+    createdAt: nowIso(),
+  })
+  store.projects.push(legacyProject)
+  let parsed = null
+  try {
+    parsed = JSON.parse(rawText)
+  } catch {
+    throw new StoreError('legacy_corrupt', 'legacy store is not valid JSON', 500)
+  }
+  if (!isObject(parsed)) throw new StoreError('legacy_corrupt', 'legacy store is not an object', 500)
+  const collections = Array.isArray(parsed.collections) ? parsed.collections : []
+  let collectionOrder = 0
+  for (const collection of collections) {
+    if (!isObject(collection)) continue
+    const mapped = {
+      id: newId('c'),
+      projectId: legacyProject.id,
+      name: str(collection.name, '导入集合'),
+      description: str(collection.description, ''),
+      order: collectionOrder,
+      createdAt: str(collection.createdAt, nowIso()),
+      updatedAt: nowIso(),
+      rev: 1,
+    }
+    collectionOrder += 1
+    store.collections.push(mapped)
+    const requests = Array.isArray(collection.requests) ? collection.requests : []
+    let requestOrder = 0
+    for (const request of requests) {
+      if (!isObject(request)) continue
+      const normalized = normalizeRequest({
+        projectId: legacyProject.id,
+        collectionId: mapped.id,
+        name: str(request.name, '导入请求'),
+        method: request.method,
+        url: str(request.url, ''),
+        params: request.params,
+        headers: request.headers,
+        body: {
+          type: isObject(request.body) ? request.body.type : 'none',
+          raw: isObject(request.body) ? request.body.raw : str(request.body, ''),
+          urlencoded: isObject(request.body) ? request.body.urlencoded : [],
+          formdata: isObject(request.body) ? request.body.formdata : [],
+          binaryBase64: isObject(request.body) ? request.body.binaryBase64 : '',
+        },
+        auth: request.auth,
+        description: str(request.description, ''),
+        order: requestOrder,
+      })
+      requestOrder += 1
+      normalized.name = uniqueName(store, legacyProject.id, normalized.name)
+      store.requests.push(normalized)
+    }
+  }
+  const environments = Array.isArray(parsed.environments) ? parsed.environments : []
+  let environmentOrder = 0
+  for (const environment of environments) {
+    if (!isObject(environment)) continue
+    store.environments.push({
+      id: newId('e'),
+      projectId: null,
+      name: str(environment.name, '导入环境'),
+      variables: normalizeVariableRows(environment.variables),
+      order: environmentOrder,
+      createdAt: str(environment.createdAt, nowIso()),
+      updatedAt: nowIso(),
+      rev: 1,
+    })
+    environmentOrder += 1
+  }
+  const history = Array.isArray(parsed.history) ? parsed.history : []
+  for (const item of history) {
+    if (!isObject(item)) continue
+    const response = isObject(item.response) ? item.response : null
+    const requestTemplate = legacyHistoryRequest(item, legacyProject.id)
+    store.history.push({
+      id: newId('h'),
+      projectId: legacyProject.id,
+      requestId: null,
+      source: 'panel',
+      sessionId: '',
+      createdAt: str(item.at, nowIso()),
+      method: requestTemplate.method,
+      url: requestTemplate.url,
+      status: typeof response?.status === 'number' ? response.status : null,
+      ms: typeof item.ms === 'number' ? item.ms : (typeof response?.ms === 'number' ? response.ms : 0),
+      size: typeof response?.size === 'number' ? response.size : 0,
+      ok: typeof response?.status === 'number' ? response.status < 400 : false,
+      error: null,
+      request: requestTemplate,
+      response: response === null ? null : {
+        status: typeof response.status === 'number' ? response.status : null,
+        statusText: str(response.statusText, ''),
+        headers: Array.isArray(response.headers) ? response.headers : [],
+        bodyText: str(response.bodyText, str(response.body, '')).slice(0, RESPONSE_SAMPLE_BYTES),
+        bodyBase64: '',
+        contentType: str(response.contentType, ''),
+        size: typeof response.size === 'number' ? response.size : 0,
+        ms: typeof response.ms === 'number' ? response.ms : 0,
+        truncated: str(response.bodyText, str(response.body, '')).length > RESPONSE_SAMPLE_BYTES,
+      },
+      assertions: { passed: 0, total: 0, results: [] },
+    })
+  }
+  store.settings.migrate = { from: 'postman-desktop', at: nowIso(), sha256: digest }
+  store.settings.legacyActiveEnvironmentId = typeof parsed.activeEnvironmentId === 'string'
+    ? parsed.activeEnvironmentId
+    : null
+  return { migrated: true, store, digest, sourceFile }
+}
+
+function pruneHistory(store) {
+  const limit = store.settings.historyLimit || HISTORY_LIMIT
+  const byProject = new Map()
+  for (const entry of store.history) {
+    const list = byProject.get(entry.projectId) || []
+    list.push(entry)
+    byProject.set(entry.projectId, list)
+  }
+  const keep = []
+  for (const list of byProject.values()) {
+    list.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+    keep.push(...list.slice(0, limit))
+  }
+  keep.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
+  store.history = keep
+}
+
+function readStoreFile(file) {
+  const text = readFileSync(file, 'utf8')
+  const parsed = JSON.parse(text)
+  if (!isObject(parsed)) throw new Error('store root is not an object')
+  if (parsed.schemaVersion === SCHEMA_VERSION) return normalizeStore(parsed)
+  if (parsed.version === 1 && parsed.schemaVersion === undefined) {
+    throw new Error('v1 store at v2 path')
+  }
+  throw new Error('unsupported store schemaVersion: ' + String(parsed.schemaVersion))
+}
+
+function writeAtomic(file, text) {
+  mkdirSync(dirname(file), { recursive: true })
+  const tmp = file + '.tmp-' + process.pid + '-' + Date.now()
+  const fd = openSync(tmp, 'w', 0o600)
+  try {
+    writeSync(fd, text)
+    fsyncSync(fd)
+  } finally {
+    closeSync(fd)
+  }
+  renameSync(tmp, file)
+  try {
+    chmodBestEffort(file)
+  } catch {
+    /* best effort */
+  }
+}
+
+function chmodBestEffort(file) {
+  try {
+    chmodSync(file, 0o600)
+  } catch {
+    /* Windows may ignore POSIX modes */
+  }
+}
+
+let cache = null
+let loadAttempted = false
+let lastLoadError = null
+const listeners = new Set()
+let writeChain = Promise.resolve()
+
+export function lastStoreError() {
+  return lastLoadError
+}
+
+export function loadStore(options = {}) {
+  if (cache !== null && options.reload !== true) return cache
+  if (loadAttempted && cache !== null && options.reload !== true) return cache
+  loadAttempted = true
+  lastLoadError = null
+  const file = storeFile()
+  if (existsSync(file)) {
+    try {
+      cache = readStoreFile(file)
+      return cache
+    } catch (error) {
+      lastLoadError = String(error && error.message ? error.message : error)
+      const corrupt = file + '.corrupt-' + Date.now()
+      try {
+        renameSync(file, corrupt)
+        noteNotice({ code: 'store_corrupt', message: 'store.json 无法解析，已另存为 ' + corrupt })
+      } catch {
+        noteNotice({ code: 'store_corrupt', message: 'store.json 无法解析且无法改名' })
+      }
+      cache = emptyStore()
+      return cache
+    }
+  }
+  const legacy = legacyStoreFile()
+  if (existsSync(legacy)) {
+    try {
+      const result = migrateLegacy(legacy)
+      if (result.migrated && result.store !== null) {
+        const backup = storeFile() + '.v1.bak'
+        try {
+          mkdirSync(dirname(storeFile()), { recursive: true })
+          copyFileSync(legacy, backup)
+        } catch {
+          noteNotice({ code: 'legacy_backup_failed', message: '无法备份 v1 store' })
+        }
+        cache = result.store
+        persist(cache)
+        noteNotice({ code: 'migrated_v1', message: '已从发包台 v1 导入数据' })
+        return cache
+      }
+    } catch (error) {
+      lastLoadError = String(error && error.message ? error.message : error)
+      noteNotice({ code: 'legacy_migration_failed', message: 'v1 迁移失败：' + lastLoadError })
+    }
+  }
+  cache = emptyStore()
+  return cache
+}
+
+function persist(store) {
+  writeAtomic(storeFile(), JSON.stringify(store, null, 2) + '\n')
+}
+
+export function saveStoreSync(store) {
+  store.updatedAt = nowIso()
+  persist(store)
+  cache = store
+  return store
+}
+
+export function mutate(worker, meta = {}) {
+  const run = async () => {
+    const base = loadStore()
+    const draft = clone(base)
+    const value = await worker(draft)
+    if (value && value.store === false) return value
+    draft.revision = (Number.isInteger(base.revision) ? base.revision : 0) + 1
+    draft.updatedAt = nowIso()
+    pruneHistory(draft)
+    saveStoreSync(draft)
+    const event = {
+      revision: draft.revision,
+      domains: Array.isArray(meta.domains) ? meta.domains : [],
+      projectId: meta.projectId || null,
+      at: draft.updatedAt,
+    }
+    emit(event)
+    return value === undefined ? { revision: draft.revision } : value
+  }
+  const next = writeChain.then(run, run)
+  writeChain = next.catch(() => undefined)
+  return next
+}
+
+export function emit(event) {
+  for (const listener of listeners) {
+    try {
+      listener(event)
+    } catch {
+      /* listeners must not break writes */
+    }
+  }
+}
+
+export function subscribe(listener) {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+export function storeRevision() {
+  return loadStore().revision
+}
+
+export function storeStats() {
+  const store = loadStore()
+  let bytes = 0
+  try {
+    bytes = statSync(storeFile()).size
+  } catch {
+    bytes = 0
+  }
+  return { bytes, path: storeFile(), projects: store.projects.length, history: store.history.length }
+}
+
+export function activeEnvironmentId(store, projectId) {
+  return store.settings.activeEnvironmentByProject[projectId]
+    || store.settings.legacyActiveEnvironmentId
+    || null
+}
+
+export function setActiveEnvironment(store, projectId, environmentId) {
+  store.settings.activeEnvironmentByProject[projectId] = environmentId
+}
+
+export function appendHistory(store, entry) {
+  const id = newId('h')
+  const record = {
+    id,
+    projectId: entry.projectId,
+    requestId: entry.requestId || null,
+    source: entry.source || 'panel',
+    sessionId: entry.sessionId || '',
+    createdAt: entry.createdAt || nowIso(),
+    method: normalizeMethod(entry.method),
+    url: str(entry.url, ''),
+    status: typeof entry.status === 'number' ? entry.status : null,
+    ms: typeof entry.ms === 'number' ? entry.ms : 0,
+    size: typeof entry.size === 'number' ? entry.size : 0,
+    ok: entry.ok === true,
+    error: entry.error === undefined ? null : entry.error,
+    request: entry.request || null,
+    response: entry.response || null,
+    assertions: entry.assertions || { passed: 0, total: 0, results: [] },
+  }
+  store.history.push(record)
+  pruneHistory(store)
+  return record
+}
+
+export function resetStoreForTests(nextStore) {
+  cache = nextStore === undefined ? null : clone(nextStore)
+  loadAttempted = nextStore !== undefined
+  lastLoadError = null
+  notices.length = 0
+  listeners.clear()
+  writeChain = Promise.resolve()
+}

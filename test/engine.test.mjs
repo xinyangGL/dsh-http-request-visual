@@ -1,0 +1,191 @@
+import test, { after } from 'node:test'
+import assert from 'node:assert/strict'
+import http from 'node:http'
+
+const store = await import('../src/host/store.js')
+const engine = await import('../src/host/engine.js')
+
+const stats = { json: 0, echo: 0, slow: 0 }
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, 'http://127.0.0.1')
+  if (url.pathname === '/json') {
+    stats.json += 1
+    res.writeHead(200, { 'content-type': 'application/json', 'x-custom': 'yes' })
+    res.end(JSON.stringify({ ok: true, method: req.method, id: 'u1', echo: req.headers['x-test'] || '' }))
+    return
+  }
+  if (url.pathname === '/echo') {
+    stats.echo += 1
+    const chunks = []
+    req.on('data', (chunk) => chunks.push(chunk))
+    req.on('end', () => {
+      res.writeHead(201, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ method: req.method, body: Buffer.concat(chunks).toString('utf8'), contentType: req.headers['content-type'] || '' }))
+    })
+    return
+  }
+  if (url.pathname === '/redirect303') {
+    res.writeHead(303, { location: '/json' })
+    res.end()
+    return
+  }
+  if (url.pathname === '/redirect307') {
+    res.writeHead(307, { location: '/echo' })
+    res.end()
+    return
+  }
+  if (url.pathname === '/slow') {
+    stats.slow += 1
+    setTimeout(() => {
+      res.writeHead(200, { 'content-type': 'text/plain' })
+      res.end('slow')
+    }, 1500)
+    return
+  }
+  if (url.pathname === '/notfound') {
+    res.writeHead(404, { 'content-type': 'text/plain' })
+    res.end('nope')
+    return
+  }
+  res.writeHead(500)
+  res.end()
+})
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+const port = server.address().port
+const base = 'http://127.0.0.1:' + port
+after(() => server.close())
+
+const empty = store.emptyStore()
+
+function makeRequest(overrides = {}) {
+  return {
+    id: 'r_test',
+    projectId: 'p_test',
+    name: 'test',
+    method: 'GET',
+    url: base + '/json',
+    params: [],
+    headers: [],
+    body: { type: 'none', raw: '', rawLanguage: 'json', urlencoded: [], formdata: [], binaryBase64: '' },
+    auth: { type: 'none', token: '', username: '', password: '', key: 'X-API-Key', value: '', in: 'header' },
+    variables: [],
+    assertions: [],
+    ...overrides,
+  }
+}
+
+function send(overrides = {}, options = {}) {
+  return engine.executeRequest({
+    request: makeRequest(overrides),
+    store: empty,
+    projectId: 'p_test',
+    environmentId: undefined,
+    overrides: undefined,
+    timeoutMs: 5000,
+    followRedirects: true,
+    verifyTls: true,
+    ...options,
+  })
+}
+
+test('GET returns body, headers and passing assertions', async () => {
+  const before = stats.json
+  const result = await send({
+    headers: [{ key: 'X-Test', value: 'hello', enabled: true }],
+    assertions: [
+      { type: 'status', op: 'eq', expected: '200' },
+      { type: 'json', path: '$.ok', op: 'eq', expected: 'true' },
+      { type: 'json', path: '$.id', op: 'eq', expected: 'u1' },
+      { type: 'header', header: 'content-type', op: 'contains', expected: 'application/json' },
+    ],
+  })
+  assert.equal(result.ok, true)
+  assert.equal(result.response.status, 200)
+  assert.equal(result.request.headers.find((row) => row.key.toLowerCase() === 'x-test').value, 'hello')
+  assert.equal(result.assertions.passed, 4)
+  assert.equal(result.assertions.total, 4)
+  assert.equal(JSON.parse(result.response.bodyText).echo, 'hello')
+  assert.ok(result.timing.ms >= 0)
+  assert.equal(stats.json, before + 1)
+})
+
+test('failing assertion reports expected and actual', async () => {
+  const result = await send({
+    assertions: [{ type: 'json', path: '$.id', op: 'eq', expected: 'nope' }],
+  })
+  assert.equal(result.assertions.passed, 0)
+  const failed = result.assertions.results[0]
+  assert.equal(failed.passed, false)
+  assert.equal(failed.actual, 'u1')
+  assert.equal(failed.expected, 'nope')
+})
+
+test('missing variables fail fast without touching the network', async () => {
+  const before = stats.json
+  const result = await engine.executeRequest({
+    request: makeRequest({ url: base + '/json?token={{missingToken}}' }),
+    store: empty,
+    projectId: 'p_test',
+    timeoutMs: 5000,
+  })
+  assert.equal(result.ok, false)
+  assert.equal(result.code, 'missing_variables')
+  assert.match(result.message, /missingToken/)
+  assert.equal(result.request, null)
+  assert.equal(stats.json, before)
+})
+
+test('303 redirect converts POST to GET', async () => {
+  const result = await send({
+    method: 'POST',
+    url: base + '/redirect303',
+    body: { type: 'json', raw: '{"a":1}', rawLanguage: 'json', urlencoded: [], formdata: [], binaryBase64: '' },
+  })
+  assert.equal(result.response.status, 200)
+  assert.equal(result.response.redirects.length, 1)
+  assert.equal(result.response.redirects[0].status, 303)
+  assert.equal(JSON.parse(result.response.bodyText).method, 'GET')
+})
+
+test('307 redirect preserves method and body', async () => {
+  const result = await send({
+    method: 'POST',
+    url: base + '/redirect307',
+    body: { type: 'json', raw: '{"b":2}', rawLanguage: 'json', urlencoded: [], formdata: [], binaryBase64: '' },
+  })
+  assert.equal(result.response.status, 201)
+  const echoed = JSON.parse(result.response.bodyText)
+  assert.equal(echoed.method, 'POST')
+  assert.equal(echoed.body, '{"b":2}')
+  assert.match(echoed.contentType, /application\/json/)
+})
+
+test('timeout is reported as a timeout result', async () => {
+  const started = Date.now()
+  const result = await send({ url: base + '/slow' }, { timeoutMs: 1000 })
+  assert.equal(result.ok, false)
+  assert.equal(result.code, 'timeout')
+  assert.ok(Date.now() - started >= 900)
+})
+
+test('private network can be blocked explicitly', async () => {
+  const before = stats.json
+  const result = await send({}, { allowPrivateNetwork: false })
+  assert.equal(result.ok, false)
+  assert.equal(result.code, 'private_network_blocked')
+  assert.equal(stats.json, before)
+})
+
+test('non-2xx responses are http_error and keep the body', async () => {
+  const result = await send({ url: base + '/notfound' })
+  assert.equal(result.ok, false)
+  assert.equal(result.code, 'http_error')
+  assert.equal(result.response.status, 404)
+  assert.equal(result.response.bodyText, 'nope')
+})
+
+test('authorization headers are redacted in the result', async () => {
+  const result = await send({ headers: [{ key: 'Authorization', value: 'Bearer top-secret', enabled: true }] })
+  const header = result.request.headers.find((row) => row.key.toLowerCase() === 'authorization')
+  assert.equal(header.value, '***')
+})

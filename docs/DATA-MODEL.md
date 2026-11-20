@@ -1,0 +1,106 @@
+# 数据模型
+
+## 存储位置
+
+| 场景 | 路径 |
+| --- | --- |
+| 默认 | `$DSH_HOME/http-request-visual/store.json`（DSH_HOME 默认 `~/.dsh`） |
+| 测试/隔离 | `DSH_HTTP_VISUAL_DIR` 指向目录 |
+| v1 旧数据 | `$DSH_HOME/postman-desktop/store.json`，只在目标文件不存在时迁移 |
+
+写入流程：`tmp → fsync → rename`，权限 0600；解析失败时把原文件改名为 `store.json.corrupt-<时间戳>`，以空库启动并在 UI 顶部提示。
+
+## 顶层结构（schemaVersion 2）
+
+```json
+{
+  "schemaVersion": 2,
+  "revision": 12,
+  "updatedAt": "2026-11-20T05:00:00.000Z",
+  "projects": [],
+  "collections": [],
+  "requests": [],
+  "environments": [],
+  "history": [],
+  "settings": { "activeEnvironmentByProject": {}, "migrate": {} }
+}
+```
+
+`revision` 每次落盘 +1，用于 `GET /state?since=` 的 304 与 SSE 推送。
+
+## Project
+
+| 字段 | 说明 |
+| --- | --- |
+| id | `p_` 前缀 |
+| name | 项目内显示名；按 cwd 派生时取目录名，重名自动加 ` (2)` |
+| path | 归一化工作区路径（realpath → 小写盘符 → `/`），可为 `null`（未归档/旧数据） |
+| key | `path` 的查找键；`null` 项目只有一个「未归档」 |
+| order/createdAt/updatedAt | 排序与时间 |
+
+项目按 DSH 工作区 1:1 派生：agent 工具用 `workingDirectory.ensure()` 解析会话目录，面板用 bootstrap 的 cwd。
+
+## Request
+
+```json
+{
+  "id": "r_...", "projectId": "p_...", "collectionId": null,
+  "name": "创建用户", "method": "POST", "url": "{{baseUrl}}/users",
+  "params": [{ "key": "page", "value": "1", "enabled": true }],
+  "headers": [{ "key": "Content-Type", "value": "application/json", "enabled": true }],
+  "body": { "type": "json", "raw": "{}", "rawLanguage": "json", "urlencoded": [], "formdata": [], "binaryBase64": "" },
+  "auth": { "type": "bearer", "token": "{{token}}", "username": "", "password": "", "key": "", "value": "", "in": "header" },
+  "variables": [{ "key": "baseUrl", "value": "https://api.example.com", "secret": false, "enabled": true }],
+  "assertions": [{ "type": "status", "op": "eq", "expected": "201" }],
+  "description": "", "purpose": "", "expectation": "",
+  "visibility": "private", "ownerSessionId": null,
+  "order": 0, "rev": 3, "createdAt": "...", "updatedAt": "..."
+}
+```
+
+- `body.type`：`none | json | text | xml | urlencoded | formdata | binary`。
+- `auth.type`：`none | bearer | basic | apiKey`；`apiKey.in` 为 `header | query`。
+- `assertions[].type`：`status | json | body | header | time`；`op`：`eq | neq | contains | not_contains | matches | not_matches | gt | gte | lt | lte | exists | type | length | in`。
+- `name` 在项目内唯一；重复创建返回 409 `duplicate_name` 并附已有 id。
+
+## Environment
+
+| 字段 | 说明 |
+| --- | --- |
+| id | `e_` 前缀 |
+| projectId | `null` 表示全局，否则只属于该项目 |
+| variables[] | `{ key, value, secret, enabled }`；`secret` 只影响回显，不影响替换 |
+
+变量优先级（低 → 高）：全局环境 → 项目环境 → 当前选中环境 → 请求变量 → 工具调用覆盖。
+
+## History
+
+每次发送写一条，按项目裁剪到 200 条：
+
+```json
+{ "id": "h_...", "projectId": "p_...", "method": "GET", "url": "...", "status": 200, "ms": 42,
+  "ok": true, "source": "agent", "request": { "...模板..." }, "response": { "status": 200, "bodyText": "…≤4KB" },
+  "assertions": { "passed": 1, "total": 1, "results": [] }, "createdAt": "..." }
+```
+
+- `source`：`agent | panel | curl | postman`。
+- 响应样本正文最多 4KB，二进制以 base64 存 4KB。
+- 历史里的请求是**模板**（变量未替换、敏感头已打码），用于回填编辑，不复用密钥。
+
+## 打码规则
+
+`publicStore()` 统一投影：
+
+- secret 变量：`value` 变空串并带 `masked: true`；
+- `auth.token/password/value`：非空变 `***`；
+- 敏感请求头（authorization、cookie、x-api-key、proxy-authorization 等）：值变 `***`；
+- 面板提交 `***` 时，服务端按同键还原原值（`preserveMasked`），避免保存把密钥写成星号。
+
+## v1 迁移
+
+来源：`~/.dsh/postman-desktop/store.json`（无 schemaVersion）。
+
+1. 建 `key=null` 的项目「发包台导入」。
+2. collections → collections，requests → requests，environments → 全局环境。
+3. history 映射为 `source=panel`，响应样本截到 4KB。
+4. 原文件复制为 `store.json.v1.bak`，只读；`settings.migrate` 记录源文件 sha256，重复调用幂等。

@@ -1,0 +1,137 @@
+import React, { useMemo, useState } from 'react'
+import { t } from '../i18n.js'
+import { Icon, MethodBadge, StatusBadge, Empty, TextInput } from './ui.jsx'
+import { relativeTime } from '../model.js'
+
+const h = React.createElement
+
+export function Sidebar({ app, onManageEnvironments, onCreateProject }) {
+  const [mode, setMode] = useState('requests')
+  const [search, setSearch] = useState('')
+  const [collapsed, setCollapsed] = useState({})
+
+  const collections = app.store ? app.store.collections || [] : []
+  const filtered = useMemo(() => {
+    const needle = search.trim().toLowerCase()
+    const list = app.requests.slice().sort((a, b) => (a.collectionId || '').localeCompare(b.collectionId || '') || (a.order || 0) - (b.order || 0))
+    if (needle === '') return list
+    return list.filter((item) => String(item.name).toLowerCase().includes(needle) || String(item.url).toLowerCase().includes(needle) || String(item.method).toLowerCase().includes(needle))
+  }, [app.requests, search])
+
+  const grouped = useMemo(() => {
+    const map = new Map()
+    map.set('__none__', [])
+    for (const collection of collections) {
+      if (collection.projectId === app.projectId) map.set(collection.id, [])
+    }
+    for (const request of filtered) {
+      const key = request.collectionId && map.has(request.collectionId) ? request.collectionId : '__none__'
+      map.get(key).push(request)
+    }
+    return map
+  }, [collections, filtered, app.projectId])
+
+  const rename = (request) => {
+    let name = request.name
+    try {
+      const answer = window.prompt(t('renamePrompt'), request.name)
+      if (answer === null) return
+      if (String(answer).trim() !== '') name = String(answer).trim()
+    } catch {
+      return
+    }
+    app.actions.selectRequest(request.id)
+    app.actions.updateDraft({ name })
+  }
+
+  const remove = (request) => {
+    if (!window.confirm(t('deleteConfirm'))) return
+    app.actions.removeRequest(request.id)
+  }
+
+  return h(
+    'aside',
+    { className: 'hv-sidebar' },
+    h(
+      'div',
+      { className: 'hv-sidebar-head' },
+      h(
+        'div',
+        { className: 'hv-segment' },
+        h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'requests' ? ' hv-segment-active' : ''), onClick: () => setMode('requests') }, t('requests'), h('span', { className: 'hv-count' }, String(app.requests.length))),
+        h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'history' ? ' hv-segment-active' : ''), onClick: () => setMode('history') }, t('history'), h('span', { className: 'hv-count' }, String(app.history.length))),
+      ),
+      h(
+        'div',
+        { className: 'hv-sidebar-tools' },
+        h('div', { className: 'hv-search' }, h(Icon, { name: 'search', size: 14 }), h(TextInput, { value: search, placeholder: t('searchPlaceholder'), onChange: (event) => setSearch(event.target.value) })),
+        h('button', { type: 'button', className: 'hv-iconbtn hv-iconbtn-primary', title: t('newRequest'), onClick: app.actions.newRequest }, h(Icon, { name: 'plus' })),
+      ),
+    ),
+    !app.project
+      ? h(Empty, { icon: 'folder', title: t('noProject'), text: t('projectPathHint') },
+        h('button', { type: 'button', className: 'hv-primary-btn', onClick: onCreateProject }, h(Icon, { name: 'plus', size: 14 }), t('createProject')))
+      : mode === 'requests'
+        ? h(
+          'div',
+          { className: 'hv-list' },
+          filtered.length === 0
+            ? h(Empty, { icon: 'layers', title: t('noRequests'), text: t('selectRequestHint') })
+            : Array.from(grouped.entries()).map(([key, list]) => {
+              if (list.length === 0) return null
+              const collection = collections.find((item) => item.id === key)
+              const isCollapsed = collapsed[key] === true
+              return h(
+                'div',
+                { key, className: 'hv-group' },
+                h(
+                  'button',
+                  { type: 'button', className: 'hv-group-head', onClick: () => setCollapsed({ ...collapsed, [key]: !isCollapsed }) },
+                  h(Icon, { name: isCollapsed ? 'chevronRight' : 'chevronDown', size: 12 }),
+                  h('span', { className: 'hv-group-name' }, collection ? collection.name : t('all')),
+                  h('span', { className: 'hv-count' }, String(list.length)),
+                ),
+                isCollapsed ? null : list.map((request) => h(
+                  'div',
+                  { key: request.id, className: 'hv-request' + (request.id === app.requestId ? ' hv-request-active' : ''), onClick: () => app.actions.selectRequest(request.id), role: 'button', tabIndex: 0 },
+                  h(MethodBadge, { method: request.method }),
+                  h('div', { className: 'hv-request-main' },
+                    h('div', { className: 'hv-request-name' }, request.name),
+                    h('div', { className: 'hv-request-url' }, request.url)),
+                  h('div', { className: 'hv-request-actions' },
+                    h('button', { type: 'button', className: 'hv-iconbtn', title: t('edit'), onClick: (event) => { event.stopPropagation(); rename(request) } }, h(Icon, { name: 'edit', size: 13 })),
+                    h('button', { type: 'button', className: 'hv-iconbtn', title: t('duplicate'), onClick: (event) => { event.stopPropagation(); app.actions.duplicateRequest(request.id) } }, h(Icon, { name: 'copy', size: 13 })),
+                    h('button', { type: 'button', className: 'hv-iconbtn hv-iconbtn-danger', title: t('delete'), onClick: (event) => { event.stopPropagation(); remove(request) } }, h(Icon, { name: 'trash', size: 13 }))),
+                )),
+              )
+            }),
+        )
+        : h(
+          'div',
+          { className: 'hv-list' },
+          app.history.length === 0
+            ? h(Empty, { icon: 'history', title: t('noHistory'), text: t('historyHint') })
+            : app.history.map((entry) => h(
+              'div',
+              { key: entry.id, className: 'hv-history', onClick: () => app.actions.loadFromHistory(entry), role: 'button', tabIndex: 0 },
+              h('div', { className: 'hv-history-top' },
+                h(MethodBadge, { method: entry.method }),
+                h(StatusBadge, { status: entry.status }),
+                h('span', { className: 'hv-history-time' }, relativeTime(entry.createdAt || entry.at || '')),
+                h('span', { className: 'hv-badge hv-badge-soft' }, entry.source === 'agent' ? t('agentBadge') : t('panelBadge'))),
+              h('div', { className: 'hv-history-url' }, entry.url),
+              h('div', { className: 'hv-history-foot' },
+                h('span', null, (entry.ms || 0) + ' ms'),
+                h('button', { type: 'button', className: 'hv-link-btn', onClick: (event) => { event.stopPropagation(); app.actions.promote(entry.id) } }, t('promote'))),
+            )),
+        ),
+    h(
+      'div',
+      { className: 'hv-sidebar-foot' },
+      h('button', { type: 'button', className: 'hv-ghost-btn', onClick: onManageEnvironments }, h(Icon, { name: 'settings', size: 14 }), t('environments')),
+      mode === 'history' && app.history.length > 0
+        ? h('button', { type: 'button', className: 'hv-ghost-btn hv-danger-text', onClick: app.actions.clearHistory }, t('clearHistory'))
+        : null,
+    ),
+  )
+}
