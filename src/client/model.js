@@ -112,6 +112,33 @@ export function relativeTime(iso) {
   return new Date(then).toLocaleString()
 }
 
+export function emptyFlow(projectId) {
+  return { id: '', projectId: projectId || '', name: '', description: '', stopOnFailure: true, steps: [] }
+}
+
+export function emptyFlowStep(requestId) {
+  return { requestId: requestId || null, name: '', enabled: true, delayMs: 0, variables: [], assertions: [], extract: [] }
+}
+
+export function emptyExtractor() {
+  return { variable: '', from: 'json', path: '', header: '', regex: '', required: true, defaultValue: '' }
+}
+
+export function fromServerFlow(flow) {
+  const base = emptyFlow(flow.projectId)
+  return {
+    ...base,
+    ...flow,
+    steps: (Array.isArray(flow.steps) ? flow.steps : []).map((step) => ({
+      ...emptyFlowStep(step.requestId),
+      ...step,
+      variables: Array.isArray(step.variables) ? step.variables : [],
+      assertions: Array.isArray(step.assertions) ? step.assertions : [],
+      extract: (Array.isArray(step.extract) ? step.extract : []).map((item) => ({ ...emptyExtractor(), ...item })),
+    })),
+  }
+}
+
 export const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']
 export const BODY_TYPES = ['none', 'json', 'text', 'xml', 'urlencoded', 'formdata', 'binary']
 export const AUTH_TYPES = ['none', 'bearer', 'basic', 'apiKey']

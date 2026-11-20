@@ -87,7 +87,7 @@ test('bootstrap proposes a project for an unknown workspace', async () => {
   const res = await call('/bootstrap?cwd=' + encodeURIComponent(workspace))
   assert.equal(res.status, 200)
   assert.equal(res.json.ok, true)
-  assert.equal(res.json.state.schemaVersion, 2)
+  assert.equal(res.json.state.schemaVersion, 3)
   assert.equal(res.json.resolved.project, null)
   assert.equal(res.json.resolved.proposed.willCreate, true)
 })

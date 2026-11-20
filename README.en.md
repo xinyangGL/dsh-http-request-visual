@@ -1,6 +1,6 @@
 # API Console (dsh-http-request-visual)
 
-Visual HTTP request testing for DeepSeek Harness. Requests get names, projects follow your DSH workspace, environments hold layered variables, and responses, headers and assertions render side by side. Agents use the same engine through three structured tools.
+Visual HTTP request testing for DeepSeek Harness. Requests get names, projects follow your DSH workspace, environments hold layered variables, and responses, headers and assertions render side by side. Chain saved requests into ordered flows, extract variables between steps, and replay the whole run as a timeline. Agents use the same engine through four structured tools.
 
 ## Install
 
@@ -20,6 +20,14 @@ Restart the web UI, then open **API Console** in the sidebar.
 3. Status, timing, size, headers, body and assertions appear below.
 4. **Save** stores it in the project.
 
+## First flow
+
+1. Switch the sidebar to **Flows** → **New flow**, name it and save.
+2. **Add step**, pick a saved request; override step variables, append assertions, set delay and enabled state.
+3. Add **Extract** to a step: read a value from a JSON path, response header, status code or body regex into this run's variables.
+4. Later steps reference it as `{{token}}`; press **Run**.
+5. The timeline shows each step in order with input, output, assertions and extracted values. Failures turn red, and **stop on failure** halts the remaining steps.
+
 ## Features
 
 - Projects keyed by workspace path, with manual rename.
@@ -30,6 +38,7 @@ Restart the web UI, then open **API Console** in the sidebar.
 - Assertions: status / JSON path / body / header / time.
 - History per project (200 entries, 4KB response samples, `agent` or `panel` badge).
 - cURL import/export, Postman Collection v2 import.
+- Ordered flows over saved requests: step-level variables, extra assertions, delay, stop-on-failure, cross-step variable extraction and persisted run timelines (request, response, assertions, extracted values, errors).
 - Secrets are masked in every read path; store file is 0600.
 
 ## Agent tools
@@ -39,6 +48,7 @@ Restart the web UI, then open **API Console** in the sidebar.
 | `http_visual_send` | Send by `requestId` or inline, record history, return structured result |
 | `http_visual_save` | Save a named request into a project |
 | `http_visual_list` | List requests with optional search |
+| `http_visual_flow` | List, save or run a flow; returns per-step results, extracted variables and failure reasons |
 
 See [docs/TOOLS.md](docs/TOOLS.md) for the full contract and error codes.
 

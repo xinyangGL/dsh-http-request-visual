@@ -117,4 +117,28 @@ export const api = {
   importPostman(collection, projectId) {
     return request('/import/postman', { method: 'POST', body: { collection, projectId } })
   },
+  flows(projectId) {
+    return request('/flows' + query({ projectId }))
+  },
+  createFlow(input) {
+    return request('/flows', { method: 'POST', body: input })
+  },
+  updateFlow(id, input) {
+    return request('/flows/' + encodeURIComponent(id), { method: 'PATCH', body: input })
+  },
+  deleteFlow(id) {
+    return request('/flows/' + encodeURIComponent(id), { method: 'DELETE' })
+  },
+  runFlow(id, payload) {
+    return request('/flows/' + encodeURIComponent(id) + '/run', { method: 'POST', body: payload })
+  },
+  flowRuns(id, limit) {
+    return request('/flows/' + encodeURIComponent(id) + '/runs' + query({ limit }))
+  },
+  clearFlowRuns(id) {
+    return request('/flows/' + encodeURIComponent(id) + '/runs', { method: 'DELETE' })
+  },
+  getRun(id) {
+    return request('/runs/' + encodeURIComponent(id))
+  },
 }

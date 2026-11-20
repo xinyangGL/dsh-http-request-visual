@@ -12,6 +12,13 @@ import {
   resolveSessionCwd,
 } from './service.js'
 import { createHandler } from './routes.js'
+import {
+  createFlow,
+  listFlows,
+  resolveFlow,
+  runFlow,
+  updateFlow,
+} from './flows.js'
 import { CLIENT_ID, ROUTE_PREFIX, VERSION } from './version.js'
 import { findProject } from './projects.js'
 
@@ -405,6 +412,167 @@ function makeListTool(ctx) {
   }
 }
 
+function formatFlowRun(value) {
+  const run = value.run || {}
+  const lines = []
+  const flow = value.flow || {}
+  const statusText = run.status === 'passed' ? '通过' : '失败'
+  lines.push('流程「' + String(flow.name || run.flowName || '') + '」: ' + String(run.steps ? run.steps.length : 0) + ' 步 · ' + statusText + ' · ' + String(run.ms || 0) + 'ms' + (run.environmentName ? ' · 环境 ' + run.environmentName : ''))
+  const variables = run.variables || {}
+  const keys = Object.keys(variables)
+  if (keys.length > 0) lines.push('变量: ' + keys.map((key) => key + '=' + String(variables[key])).join(', '))
+  for (const step of run.steps || []) {
+    const prefix = String((step.index === undefined ? 0 : step.index) + 1) + '. '
+    if (step.skipped === true) {
+      lines.push(prefix + '跳过 ' + String(step.name || step.requestId || ''))
+      continue
+    }
+    const mark = step.ok === true ? '✓' : '✗'
+    const parts = [mark, String(step.method || ''), String(step.name || '')]
+    if (step.status !== null && step.status !== undefined) parts.push('→ ' + String(step.status))
+    parts.push(String(step.ms || 0) + 'ms')
+    const extracted = Object.keys(step.extract || {}).filter((key) => step.extract[key] && step.extract[key].ok === true)
+    if (extracted.length > 0) parts.push('提取 ' + extracted.join(','))
+    lines.push(prefix + parts.join(' '))
+    if (step.url) lines.push('   ' + String(step.url))
+    if (step.error) lines.push('   失败: [' + String(step.error.code || 'error') + '] ' + String(step.error.message || ''))
+    const failedAssertions = ((step.assertions && step.assertions.results) || []).filter((item) => item.passed !== true)
+    for (const item of failedAssertions) {
+      lines.push('   断言失败: ' + String(item.type) + (item.path ? ' ' + item.path : '') + ' ' + String(item.op) + ' ' + String(item.expected) + ' (实际: ' + String(item.actual) + ')')
+    }
+    for (const key of Object.keys(step.extract || {})) {
+      const item = step.extract[key]
+      if (item && item.ok !== true) lines.push('   提取失败: ' + key + ' — ' + String(item.error || ''))
+    }
+  }
+  if (value.project) lines.push('项目: ' + value.project.name + ' (' + value.project.id + ')')
+  if (run.id) lines.push('运行记录: ' + run.id)
+  return lines.join('\n')
+}
+
+function flowStepsFromArgs(args, store, projectId) {
+  const steps = []
+  for (const raw of Array.isArray(args.steps) ? args.steps : []) {
+    if (raw === null || typeof raw !== 'object') continue
+    let requestId = typeof raw.requestId === 'string' && raw.requestId !== '' ? raw.requestId : null
+    if (requestId === null && typeof raw.request === 'string' && raw.request !== '') {
+      const needle = raw.request.trim().toLowerCase()
+      const found = (store.requests || []).find((request) => request.projectId === projectId && request.id === raw.request)
+        || (store.requests || []).find((request) => request.projectId === projectId && request.name.toLowerCase() === needle)
+      if (found) requestId = found.id
+    }
+    steps.push({
+      requestId,
+      name: typeof raw.name === 'string' ? raw.name : '',
+      enabled: raw.enabled !== false,
+      delayMs: raw.delayMs,
+      variables: raw.variables,
+      assertions: raw.assertions,
+      extract: raw.extract,
+    })
+  }
+  return steps
+}
+
+function makeFlowTool(ctx) {
+  return {
+    name: 'http_visual_flow',
+    description:
+      '编排并运行「接口台」的可视化流程（场景）：按顺序调用多个已保存接口，把上一步响应里的值提取为变量供后续步骤 {{变量}} 使用，可附加断言、步骤变量、步骤间隔与失败停止，并返回每步入参/出参/断言/提取结果。action=run 运行；save 创建或更新流程；list 列出流程及最近一次运行。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        action: { type: 'string', enum: ['run', 'save', 'list'], description: '默认 run' },
+        flow: { type: 'string', description: '流程 id 或名称（run/save 更新时必填）' },
+        project: { type: 'string', description: '项目 id、项目名或工作区路径；省略时使用当前会话工作区' },
+        name: { type: 'string', description: 'save 时的流程名称' },
+        description: { type: 'string', description: 'save 时的流程说明' },
+        steps: {
+          type: 'array',
+          items: { type: 'object', additionalProperties: true },
+          description: 'save 时的步骤 [{requestId|request, name, variables, assertions, extract:[{variable,from:"json"|"header"|"status"|"body",path,header,regex,required,defaultValue}], delayMs, enabled}]',
+        },
+        variables: { type: 'object', description: 'run 时的初始变量 {name:value}' },
+        environment: { type: 'string', description: '环境 id 或名称；省略时用项目当前激活环境' },
+        stopOnFailure: { type: 'boolean', description: '失败后是否停止后续步骤' },
+      },
+      required: [],
+    },
+    output: { schema: outputObject(), render: renderSummary },
+    async execute(args, exec) {
+      try {
+        const action = args.action === 'save' || args.action === 'list' ? args.action : 'run'
+        const cwd = await sessionCwd(ctx, exec)
+        const store = loadStore()
+        const project = typeof args.project === 'string' && args.project !== ''
+          ? findProject(store, args.project)
+          : (cwd !== '' ? findProject(store, cwd) : null)
+        const projectId = project === null ? '' : project.id
+        if (action === 'list') {
+          const flows = listFlows(projectId)
+          const lines = []
+          lines.push(project === null ? '全部流程（' + flows.length + '）' : '项目 ' + project.name + ' 的流程（' + flows.length + '）')
+          for (const flow of flows) {
+            lines.push('- ' + flow.id + ' 「' + flow.name + '」 ' + flow.steps.length + ' 步' + (flow.stopOnFailure ? ' · 失败停止' : ''))
+            if (flow.description) lines.push('  说明: ' + flow.description)
+            if (flow.lastRun) lines.push('  最近运行: ' + (flow.lastRun.status === 'passed' ? '通过' : '失败') + ' · ' + flow.lastRun.ms + 'ms · ' + flow.lastRun.startedAt)
+          }
+          if (flows.length === 0) lines.push('（暂无流程；用 action=save 创建）')
+          return { ok: true, projectId: projectId || null, flows, summary: lines.join('\n') }
+        }
+        if (action === 'save') {
+          const steps = flowStepsFromArgs(args, store, projectId)
+          if (steps.length === 0) return failure(new StoreError('steps_required', 'save 需要至少一个步骤', 400))
+          const existing = resolveFlow(store, typeof args.flow === 'string' ? args.flow : '', projectId)
+          const payload = {
+            name: typeof args.name === 'string' && args.name !== '' ? args.name : (existing ? existing.name : undefined),
+            description: args.description,
+            steps,
+            stopOnFailure: args.stopOnFailure,
+          }
+          const out = existing === null
+            ? await createFlow({
+                projectRef: projectId || (cwd !== '' ? cwd : undefined),
+                input: payload,
+                sessionId: sessionIdOf(exec),
+              })
+            : await updateFlow(existing.id, payload)
+          const flow = out.flow
+          return {
+            ok: true,
+            flow,
+            project: out.project || project,
+            revision: out.revision,
+            summary: (existing === null ? '已创建流程 ' : '已更新流程 ') + flow.id + ' 「' + flow.name + '」 ' + flow.steps.length + ' 步\n' + flow.steps.map((step, index) => (index + 1) + '. ' + (step.requestId || '未绑定') + (step.extract.length ? ' · 提取 ' + step.extract.map((item) => item.variable).join(',') : '')).join('\n'),
+          }
+        }
+        const flow = resolveFlow(store, typeof args.flow === 'string' ? args.flow : '', projectId)
+        if (flow === null) return failure(new StoreError('flow_not_found', '流程不存在: ' + String(args.flow || ''), 404))
+        const out = await runFlow({
+          flowId: flow.id,
+          variables: args.variables,
+          environment: typeof args.environment === 'string' && args.environment !== '' ? args.environment : undefined,
+          stopOnFailure: args.stopOnFailure,
+          source: 'agent',
+          sessionId: sessionIdOf(exec),
+        })
+        const value = {
+          ok: out.run.status === 'passed',
+          run: out.run,
+          flow: out.flow,
+          project: out.project,
+          revision: out.revision,
+        }
+        value.summary = formatFlowRun(value)
+        return value
+      } catch (error) {
+        return failure(error)
+      }
+    },
+  }
+}
+
 export function apply(ctx) {
   try {
     loadStore()
@@ -416,8 +584,9 @@ export function apply(ctx) {
     const disposeSend = ctx.tools.register(makeSendTool(ctx))
     const disposeSave = ctx.tools.register(makeSaveTool(ctx))
     const disposeList = ctx.tools.register(makeListTool(ctx))
+    const disposeFlow = ctx.tools.register(makeFlowTool(ctx))
     return () => {
-      for (const dispose of [disposeSend, disposeSave, disposeList]) {
+      for (const dispose of [disposeSend, disposeSave, disposeList, disposeFlow]) {
         if (typeof dispose === 'function') dispose()
       }
     }

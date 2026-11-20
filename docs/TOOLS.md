@@ -1,6 +1,6 @@
 # Agent 工具契约
 
-三个工具都在插件 `apply()` 时注册；每个工具声明 `parameters`（JSON Schema）与 `output.schema`，`render` 返回一段文本摘要供模型直接阅读。
+四个工具都在插件 `apply()` 时注册；每个工具声明 `parameters`（JSON Schema）与 `output.schema`，`render` 返回一段文本摘要供模型直接阅读。
 
 ## http_visual_send
 
@@ -65,6 +65,41 @@
 ## http_visual_list
 
 列项目内请求，`query` 模糊匹配名称/URL，默认 50 条、上限 200。没有 `project` 时先按会话工作区找项目，找不到则列出全部项目。secret 已打码。
+
+## http_visual_flow
+
+列出、保存或运行流程。流程属于项目，步骤引用已保存请求；运行按顺序执行并持久化运行记录。
+
+| 参数 | 类型 | 说明 |
+| --- | --- | --- |
+| action | string | `run`（默认）\| `save` \| `list` |
+| flow | string | 流程 id 或名称；`run` 时必填 |
+| project | string | 项目 id 或工作区路径；`save`/列表作用域 |
+| name | string | `save` 时的流程名，项目内唯一 |
+| description | string | 流程说明 |
+| steps | array | `[{ requestId, name?, enabled?, delayMs?, variables?, assertions?, extract? }]` |
+| variables | object | 本次运行变量覆盖，优先级最高 |
+| environment | string | 环境 id；缺省用项目当前激活环境 |
+| stopOnFailure | boolean | 失败后停止，缺省沿用流程设置 |
+
+`steps[].extract`：`[{ variable, from: "json"|"header"|"status"|"body", path?, header?, regex?, required?, defaultValue? }]`。
+
+返回（`run`）：
+
+```json
+{
+  "ok": true,
+  "run": { "id": "run_...", "status": "passed", "variables": { "token": "..." }, "steps": [], "ms": 312 },
+  "flow": { "id": "f_...", "name": "登录后下单" },
+  "project": { "id": "p_...", "name": "..." },
+  "revision": 9,
+  "summary": "流程「登录后下单」: 2 步 · 通过 · 312ms\n变量: token=...\n1. ✓ POST 登录取 token → 200 120ms"
+}
+```
+
+- `run.status`：`passed | failed`；任一步失败即 failed。
+- `run.steps[].error.code`：`assertion_failed | extract_failed | request_not_found | aborted` 或发送引擎错误码。
+- `save` 时 `steps` 为空返回 400 `steps_required`；`run` 找不到流程返回 404 `flow_not_found`。
 
 ## 示例
 

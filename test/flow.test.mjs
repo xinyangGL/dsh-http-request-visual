@@ -1,0 +1,409 @@
+import test, { after } from 'node:test'
+import assert from 'node:assert/strict'
+import http from 'node:http'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-http-visual-flow-'))
+process.env.DSH_HTTP_VISUAL_DIR = path.join(root, 'data')
+process.env.DSH_HOME = path.join(root, 'home')
+const workspace = path.join(root, 'workspace')
+fs.mkdirSync(workspace, { recursive: true })
+
+const seen = { secure: [] }
+const target = http.createServer((req, res) => {
+  if (req.url.startsWith('/token')) {
+    res.writeHead(200, { 'content-type': 'application/json', 'x-request-id': 'req-42' })
+    res.end(JSON.stringify({ token: 'abc123', nested: { id: 'u9' }, count: 2 }))
+    return
+  }
+  if (req.url.startsWith('/secure')) {
+    const auth = req.headers['x-auth'] || ''
+    seen.secure.push(auth)
+    const ok = auth === 'abc123'
+    res.writeHead(ok ? 200 : 401, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ ok, seen: auth }))
+    return
+  }
+  if (req.url.startsWith('/fail')) {
+    res.writeHead(500, { 'content-type': 'text/plain' })
+    res.end('boom')
+    return
+  }
+  if (req.url.startsWith('/plain')) {
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end('hello world 77')
+    return
+  }
+  res.writeHead(404)
+  res.end()
+})
+await new Promise((resolve) => target.listen(0, '127.0.0.1', resolve))
+const targetBase = 'http://127.0.0.1:' + target.address().port
+
+const store = await import('../src/host/store.js')
+const service = await import('../src/host/service.js')
+const flows = await import('../src/host/flows.js')
+
+const ensured = await service.ensureProjectByCwd(workspace)
+const project = ensured.project
+
+async function makeRequest(name, url, headers) {
+  const created = await service.createRequest({
+    projectRef: project.id,
+    input: { name, method: 'GET', url, headers: headers || [] },
+  })
+  return created.request
+}
+
+const tokenRequest = await makeRequest('token', targetBase + '/token')
+const secureRequest = await makeRequest('secure', targetBase + '/secure', [
+  { key: 'x-auth', value: '{{token}}', enabled: true },
+])
+const failRequest = await makeRequest('fail', targetBase + '/fail')
+const plainRequest = await makeRequest('plain', targetBase + '/plain')
+
+const { createHandler } = await import('../src/host/routes.js')
+const plugin = http.createServer(createHandler({ version: '0.0.0-test' }))
+await new Promise((resolve) => plugin.listen(0, '127.0.0.1', resolve))
+const pluginBase = 'http://127.0.0.1:' + plugin.address().port
+const { ROUTE_PREFIX } = await import('../src/host/version.js')
+
+after(() => {
+  plugin.closeAllConnections()
+  plugin.close()
+  target.closeAllConnections()
+  target.close()
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+async function call(pathname, options = {}) {
+  const { method = 'GET', body, headers = {} } = options
+  const res = await fetch(pluginBase + ROUTE_PREFIX + pathname, {
+    method,
+    headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const text = await res.text()
+  let json = null
+  try {
+    json = text === '' ? null : JSON.parse(text)
+  } catch {
+    json = null
+  }
+  return { status: res.status, json, text }
+}
+
+function fakeResult(bodyText, extra = {}) {
+  return {
+    ok: true,
+    response: {
+      status: 200,
+      headers: [
+        { key: 'Content-Type', value: 'application/json' },
+        { key: 'X-Request-Id', value: 'req-42' },
+      ],
+      bodyText,
+      binary: false,
+      ...extra,
+    },
+  }
+}
+
+test('normalizeExtractor infers from and defaults required', () => {
+  assert.deepEqual(store.normalizeExtractor({ variable: 'token', path: 'a.b' }), {
+    variable: 'token',
+    from: 'json',
+    path: 'a.b',
+    header: '',
+    regex: '',
+    required: true,
+    defaultValue: '',
+  })
+  assert.equal(store.normalizeExtractor({ variable: 'x' }).from, 'status')
+  assert.equal(store.normalizeExtractor({ variable: 'x', from: 'body' }).from, 'body')
+  assert.equal(store.normalizeExtractor({ variable: 'x', from: 'nope' }).from, 'status')
+  assert.equal(store.normalizeExtractor({ variable: 'x', required: false }).required, false)
+})
+
+test('normalizeFlow keeps step defaults and drops unnamed extractors', () => {
+  const flow = store.normalizeFlow({
+    projectId: project.id,
+    name: '  流程一  ',
+    steps: [
+      { requestId: 'r1', extract: [{ variable: 'token', path: 'token' }, { variable: '' }], delayMs: 99999 },
+      { requestId: 'r2', enabled: false },
+    ],
+  })
+  assert.equal(flow.name, '流程一')
+  assert.equal(flow.stopOnFailure, true)
+  assert.equal(flow.steps.length, 2)
+  assert.equal(flow.steps[0].extract.length, 1)
+  assert.equal(flow.steps[0].extract[0].from, 'json')
+  assert.equal(flow.steps[0].delayMs, 10000)
+  assert.equal(flow.steps[1].enabled, false)
+  assert.equal(flow.steps[0].requestId, 'r1')
+  assert.match(flow.id, /^f_/)
+  assert.throws(() => store.normalizeFlow({ name: 'x' }), /projectId is required/)
+})
+
+test('extractValue reads json path, header, status, regex body and fallbacks', () => {
+  const result = fakeResult(JSON.stringify({ token: 'abc123', nested: { id: 'u9' }, count: 2 }))
+  assert.deepEqual(flows.extractValue({ variable: 't', from: 'json', path: 'token' }, result), { ok: true, value: 'abc123' })
+  assert.deepEqual(flows.extractValue({ variable: 'n', from: 'json', path: 'nested.id' }, result), { ok: true, value: 'u9' })
+  assert.deepEqual(flows.extractValue({ variable: 'c', from: 'json', path: 'count' }, result), { ok: true, value: '2' })
+  assert.deepEqual(flows.extractValue({ variable: 'h', from: 'header', header: 'x-request-id' }, result), { ok: true, value: 'req-42' })
+  assert.deepEqual(flows.extractValue({ variable: 's', from: 'status' }, result), { ok: true, value: '200' })
+  assert.deepEqual(flows.extractValue({ variable: 'r', from: 'body', regex: 'hello (\\w+)' }, fakeResult('hello world 77')), { ok: true, value: 'world' })
+
+  assert.equal(flows.extractValue({ variable: 't', from: 'json', path: 'missing' }, result).ok, false)
+  assert.match(flows.extractValue({ variable: 't', from: 'json', path: 'missing' }, result).error, /路径不存在/)
+  assert.equal(flows.extractValue({ variable: 'h', from: 'header', header: 'nope' }, result).ok, false)
+  assert.equal(flows.extractValue({ variable: 'h', from: 'header', header: '' }, result).error, '缺少响应头名称')
+  assert.equal(flows.extractValue({ variable: 'b', from: 'json', path: 'a' }, fakeResult('not json')).error, '响应不是合法 JSON')
+  assert.equal(flows.extractValue({ variable: 'b', from: 'body', regex: '[' }, fakeResult('x')).ok, false)
+  assert.equal(flows.extractValue({ variable: 'b', from: 'body', regex: 'zzz' }, fakeResult('x')).error, '正文未匹配正则')
+  assert.equal(flows.extractValue({ variable: 'b', from: 'json', path: 'a' }, fakeResult('{}', { binary: true })).error, '二进制响应不能按文本提取')
+  assert.equal(flows.extractValue({ variable: 'b', from: 'status' }, { ok: false, response: null }).error, '没有响应可提取')
+})
+
+test('createFlow stores steps, masks secret variables and lists lastRun', async () => {
+  const created = await flows.createFlow({
+    projectRef: project.id,
+    input: {
+      name: '创建测试',
+      description: 'desc',
+      steps: [
+        {
+          requestId: tokenRequest.id,
+          variables: [{ key: 'secret', value: 's3cret', secret: true, enabled: true }],
+        },
+      ],
+    },
+  })
+  assert.equal(created.flow.name, '创建测试')
+  assert.equal(created.flow.steps[0].variables[0].value, '***')
+  assert.equal(created.flow.steps[0].variables[0].masked, true)
+
+  const listed = flows.listFlows(project.id)
+  assert.ok(listed.some((flow) => flow.id === created.flow.id))
+  assert.equal(flows.resolveFlow(store.loadStore(), '创建测试', project.id).id, created.flow.id)
+
+  const updated = await flows.updateFlow(created.flow.id, { name: '创建测试改', stopOnFailure: false })
+  assert.equal(updated.flow.name, '创建测试改')
+  assert.equal(updated.flow.stopOnFailure, false)
+  assert.equal(updated.flow.steps.length, 1)
+})
+
+test('runFlow extracts a value and injects it into the next step', async () => {
+  const created = await flows.createFlow({
+    projectRef: project.id,
+    input: {
+      name: '认证链路',
+      steps: [
+        {
+          requestId: tokenRequest.id,
+          extract: [
+            { variable: 'token', from: 'json', path: 'token' },
+            { variable: 'rid', from: 'header', header: 'x-request-id' },
+          ],
+        },
+        {
+          requestId: secureRequest.id,
+          assertions: [{ type: 'status', op: 'eq', expected: '200', enabled: true }],
+          extract: [{ variable: 'seen', from: 'json', path: 'seen' }],
+        },
+      ],
+    },
+  })
+  const out = await flows.runFlow({ flowId: created.flow.id, source: 'agent', sessionId: 's1' })
+  assert.equal(out.run.status, 'passed')
+  assert.equal(out.run.source, 'agent')
+  assert.equal(out.run.sessionId, 's1')
+  assert.equal(out.run.steps.length, 2)
+  assert.equal(out.run.steps[0].ok, true)
+  assert.deepEqual(out.run.steps[0].extract.token, { ok: true, value: 'abc123', from: 'json' })
+  assert.equal(out.run.variables.token, 'abc123')
+  assert.equal(out.run.steps[1].ok, true)
+  assert.equal(out.run.steps[1].status, 200)
+  assert.equal(out.run.steps[1].assertions.passed, 1)
+  assert.equal(out.run.steps[0].extract.rid.value, 'req-42')
+  assert.equal(out.run.steps[1].extract.seen.value, 'abc123')
+  assert.deepEqual(seen.secure.at(-1), 'abc123')
+  assert.ok(out.run.steps[1].request.headers.length > 0)
+  assert.equal(out.run.steps[1].response.bodyText.includes('abc123'), true)
+
+  const summaries = flows.listFlowRuns(created.flow.id)
+  assert.equal(summaries.length, 1)
+  assert.equal(summaries[0].stepCount, 2)
+  assert.equal(summaries[0].executedSteps, 2)
+  assert.equal(summaries[0].passedSteps, 2)
+  assert.equal(summaries[0].steps, undefined)
+  assert.equal(summaries[0].status, 'passed')
+
+  const detail = flows.getFlowRun(summaries[0].id)
+  assert.equal(detail.steps.length, 2)
+  assert.equal(detail.variables.token, 'abc123')
+  assert.throws(() => flows.getFlowRun('run_missing'), /运行记录不存在/)
+})
+
+test('runFlow fails on assertion and stopOnFailure halts later steps', async () => {
+  const created = await flows.createFlow({
+    projectRef: project.id,
+    input: {
+      name: '失败停止',
+      stopOnFailure: true,
+      steps: [
+        { requestId: failRequest.id, assertions: [{ type: 'status', op: 'eq', expected: '200', enabled: true }] },
+        { requestId: tokenRequest.id },
+      ],
+    },
+  })
+  const out = await flows.runFlow({ flowId: created.flow.id })
+  assert.equal(out.run.status, 'failed')
+  assert.equal(out.run.steps.length, 1)
+  assert.equal(out.run.steps[0].ok, false)
+  assert.equal(out.run.steps[0].status, 500)
+  assert.equal(out.run.steps[0].error.code, 'assertion_failed')
+  assert.equal(out.run.error.code, 'flow_failed')
+
+  const relaxed = await flows.runFlow({ flowId: created.flow.id, stopOnFailure: false })
+  assert.equal(relaxed.run.status, 'failed')
+  assert.equal(relaxed.run.steps.length, 2)
+  assert.equal(relaxed.run.steps[1].ok, true)
+})
+
+test('runFlow reports extract_failed and supports optional fallback', async () => {
+  const required = await flows.createFlow({
+    projectRef: project.id,
+    input: {
+      name: '必需提取失败',
+      steps: [{ requestId: tokenRequest.id, extract: [{ variable: 'nope', from: 'json', path: 'nope' }] }],
+    },
+  })
+  const failed = await flows.runFlow({ flowId: required.flow.id })
+  assert.equal(failed.run.status, 'failed')
+  assert.equal(failed.run.steps[0].ok, false)
+  assert.equal(failed.run.steps[0].error.code, 'extract_failed')
+  assert.equal(failed.run.steps[0].extract.nope.ok, false)
+  assert.equal(failed.run.steps[0].extract.nope.required, true)
+
+  const optional = await flows.createFlow({
+    projectRef: project.id,
+    input: {
+      name: '可选提取兜底',
+      steps: [{
+        requestId: tokenRequest.id,
+        extract: [{ variable: 'nope', from: 'json', path: 'nope', required: false, defaultValue: 'fallback' }],
+      }],
+    },
+  })
+  const out = await flows.runFlow({ flowId: optional.flow.id })
+  assert.equal(out.run.status, 'passed')
+  assert.equal(out.run.variables.nope, 'fallback')
+  assert.deepEqual(out.run.steps[0].extract.nope, { ok: true, value: 'fallback', from: 'json', fallback: true })
+})
+
+test('runFlow reports request_not_found and disabled steps are skipped', async () => {
+  const missing = await flows.createFlow({
+    projectRef: project.id,
+    input: {
+      name: '缺失请求',
+      steps: [{ requestId: 'r_missing' }],
+    },
+  })
+  const out = await flows.runFlow({ flowId: missing.flow.id })
+  assert.equal(out.run.status, 'failed')
+  assert.equal(out.run.steps[0].error.code, 'request_not_found')
+  assert.equal(out.run.steps[0].requestId, 'r_missing')
+
+  const skipped = await flows.createFlow({
+    projectRef: project.id,
+    input: {
+      name: '禁用步骤',
+      steps: [
+        { requestId: tokenRequest.id, enabled: false },
+        { requestId: plainRequest.id, extract: [{ variable: 'word', from: 'body', regex: 'hello (\\w+)' }] },
+      ],
+    },
+  })
+  const skippedRun = await flows.runFlow({ flowId: skipped.flow.id })
+  assert.equal(skippedRun.run.status, 'passed')
+  assert.equal(skippedRun.run.steps[0].skipped, true)
+  assert.equal(skippedRun.run.steps[0].ok, true)
+  assert.equal(skippedRun.run.steps[1].ok, true)
+  assert.equal(skippedRun.run.variables.word, 'world')
+})
+
+test('runFlow resolves flows by name and rejects unknown flow', async () => {
+  const created = await flows.createFlow({ projectRef: project.id, input: { name: '按名运行', steps: [{ requestId: plainRequest.id }] } })
+  const out = await flows.runFlow({ flowId: created.flow.id })
+  assert.equal(out.flow.name, '按名运行')
+  await assert.rejects(flows.runFlow({ flowId: 'f_missing' }), /流程不存在/)
+})
+
+test('flow routes create, list, run, inspect runs and clear them', async () => {
+  const created = await call('/flows', {
+    method: 'POST',
+    body: {
+      projectId: project.id,
+      name: '路由流程',
+      steps: [
+        { requestId: tokenRequest.id, extract: [{ variable: 'token', from: 'json', path: 'token' }] },
+        { requestId: secureRequest.id },
+      ],
+    },
+  })
+  assert.equal(created.status, 200)
+  assert.equal(created.json.ok, true)
+  const flowId = created.json.flow.id
+
+  const listed = await call('/flows?projectId=' + encodeURIComponent(project.id))
+  assert.equal(listed.status, 200)
+  assert.ok(listed.json.flows.some((flow) => flow.id === flowId))
+
+  const ran = await call('/flows/' + flowId + '/run', { method: 'POST', body: { source: 'panel' } })
+  assert.equal(ran.status, 200)
+  assert.equal(ran.json.ok, true)
+  assert.equal(ran.json.run.status, 'passed')
+  const runId = ran.json.run.id
+
+  const runs = await call('/flows/' + flowId + '/runs?limit=5')
+  assert.equal(runs.status, 200)
+  assert.equal(runs.json.runs[0].id, runId)
+
+  const detail = await call('/runs/' + runId)
+  assert.equal(detail.status, 200)
+  assert.equal(detail.json.run.steps.length, 2)
+  assert.equal(detail.json.run.steps[1].status, 200)
+
+  const cleared = await call('/flows/' + flowId + '/runs', { method: 'DELETE' })
+  assert.equal(cleared.status, 200)
+  assert.ok(cleared.json.removed >= 1)
+
+  const gone = await call('/runs/' + runId)
+  assert.equal(gone.status, 404)
+  assert.equal(gone.json.code, 'run_not_found')
+
+  const patched = await call('/flows/' + flowId, { method: 'PATCH', body: { name: '路由流程改' } })
+  assert.equal(patched.status, 200)
+  assert.equal(patched.json.flow.name, '路由流程改')
+
+  const deleted = await call('/flows/' + flowId, { method: 'DELETE' })
+  assert.equal(deleted.status, 200)
+  assert.equal(deleted.json.deleted, true)
+})
+
+test('flow routes validate project and flow ids', async () => {
+  const missingProject = await call('/flows', { method: 'POST', body: { projectId: 'p_missing', name: 'x', steps: [{ requestId: 'r1' }] } })
+  assert.equal(missingProject.status, 404)
+  assert.equal(missingProject.json.code, 'project_not_found')
+
+  const missingRun = await call('/flows/f_missing/run', { method: 'POST', body: {} })
+  assert.equal(missingRun.status, 404)
+  assert.equal(missingRun.json.code, 'flow_not_found')
+
+  const wrongMethod = await call('/flows', { method: 'PATCH' })
+  assert.equal(wrongMethod.status, 405)
+})

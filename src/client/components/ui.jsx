@@ -15,6 +15,7 @@ const PATHS = {
   refresh: 'M13 8a5 5 0 1 1-1.5-3.5 M13 3v3h-3',
   close: 'M4 4l8 8 M12 4l-8 8',
   chevronDown: 'M4 6l4 4 4-4',
+  chevronUp: 'M4 10l4-4 4 4',
   chevronRight: 'M6 4l4 4-4 4',
   check: 'M3 8l3 3 7-7',
   edit: 'M3 13l1-3 7-7 2 2-7 7-3 1z',

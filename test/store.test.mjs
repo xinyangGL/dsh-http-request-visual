@@ -12,10 +12,10 @@ mkdirSync(process.env.DSH_HTTP_VISUAL_DIR, { recursive: true })
 const store = await import('../src/host/store.js')
 const service = await import('../src/host/service.js')
 
-test('empty store starts at revision 0 with schema 2', () => {
+test('empty store starts at revision 0 with current schema', () => {
   store.resetStoreForTests()
   const current = store.loadStore()
-  assert.equal(current.schemaVersion, 2)
+  assert.equal(current.schemaVersion, store.SCHEMA_VERSION)
   assert.equal(current.revision, 0)
   assert.deepEqual(current.projects, [])
   assert.equal(store.storeStats().projects, 0)
@@ -133,7 +133,7 @@ test('legacy v1 store migrates into an unpinned project with backup', () => {
 
   store.resetStoreForTests()
   const migrated = store.loadStore()
-  assert.equal(migrated.schemaVersion, 2)
+  assert.equal(migrated.schemaVersion, store.SCHEMA_VERSION)
   assert.equal(migrated.projects.length, 1)
   assert.equal(migrated.projects[0].name, '发包台导入')
   assert.equal(migrated.collections.length, 1)

@@ -10,11 +10,11 @@
 
 写入流程：`tmp → fsync → rename`，权限 0600；解析失败时把原文件改名为 `store.json.corrupt-<时间戳>`，以空库启动并在 UI 顶部提示。
 
-## 顶层结构（schemaVersion 2）
+## 顶层结构（schemaVersion 3）
 
 ```json
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "revision": 12,
   "updatedAt": "2026-11-20T05:00:00.000Z",
   "projects": [],
@@ -22,7 +22,15 @@
   "requests": [],
   "environments": [],
   "history": [],
-  "settings": { "activeEnvironmentByProject": {}, "migrate": {} }
+  "flows": [],
+  "flowRuns": [],
+  "settings": {
+    "historyLimit": 200,
+    "responseSampleBytes": 4096,
+    "activeEnvironmentByProject": {},
+    "legacyActiveEnvironmentId": null,
+    "migrate": null
+  }
 }
 ```
 
@@ -87,6 +95,65 @@
 - 响应样本正文最多 4KB，二进制以 base64 存 4KB。
 - 历史里的请求是**模板**（变量未替换、敏感头已打码），用于回填编辑，不复用密钥。
 
+## Flow
+
+流程属于项目，只引用已保存请求，不复制请求内容：
+
+```json
+{
+  "id": "f_...", "projectId": "p_...", "name": "登录后下单",
+  "description": "", "stopOnFailure": true,
+  "steps": [
+    {
+      "id": "s_...", "requestId": "r_login", "name": "登录取 token",
+      "enabled": true, "delayMs": 0,
+      "variables": [{ "key": "username", "value": "demo", "secret": false, "enabled": true }],
+      "assertions": [{ "type": "status", "op": "eq", "expected": "200" }],
+      "extract": [{ "variable": "token", "from": "json", "path": "token", "required": true, "defaultValue": "" }]
+    },
+    { "id": "s_...", "requestId": "r_order", "name": "", "enabled": true, "delayMs": 200,
+      "variables": [], "assertions": [], "extract": [] }
+  ],
+  "rev": 1, "createdAt": "...", "updatedAt": "..."
+}
+```
+
+- 最多 100 步；步骤名留空时显示所引用请求名。
+- `extract[].from`：`json | header | status | body`。`json` 用点路径（`a.b.0`），`header` 用响应头名（大小写不敏感），`status` 取状态码，`body` 用正则（有捕获组取第 1 组）。
+- `required` 为 true（默认）时提取失败会判该步失败；为 false 且配置了 `defaultValue` 时用默认值兜底。
+- 步骤变量只覆盖本次步骤；提取值写入运行变量，后续步骤可用 `{{var}}` 引用。
+- secret 步骤变量在读取路径（`publicFlow`）中变为 `***` 且带 `masked: true`，更新时服务端按同键还原原值。
+
+## FlowRun
+
+每次运行持久化一条，按流程保留最近 20 条、全局最多 120 条：
+
+```json
+{
+  "id": "run_...", "flowId": "f_...", "flowName": "登录后下单", "projectId": "p_...",
+  "status": "passed", "source": "panel", "sessionId": "",
+  "environmentId": "e_...", "environmentName": "Dev", "stopOnFailure": true,
+  "variables": { "token": "..." }, "startedAt": "...", "finishedAt": "...", "ms": 312,
+  "steps": [{
+    "index": 0, "stepId": "s_...", "requestId": "r_login", "name": "登录取 token",
+    "method": "POST", "url": "https://.../login", "skipped": false, "ok": true,
+    "status": 200, "ms": 120, "size": 88,
+    "assertions": { "passed": 1, "total": 1, "results": [] },
+    "extract": { "token": { "ok": true, "value": "abc", "from": "json" } },
+    "error": null, "warnings": [],
+    "request": { "method": "POST", "url": "...", "headers": [], "bodyPreview": "..." },
+    "response": { "status": 200, "headers": [], "bodyText": "…≤4KB" },
+    "startedAt": "...", "finishedAt": "..."
+  }],
+  "error": null
+}
+```
+
+- `status`：`passed | failed`；任一步失败即 failed。
+- `source`：`panel | agent`。
+- 列表接口返回 `publicRunSummary`（不含 steps 正文），详情接口返回 `publicRun`（步骤请求/响应头再打码）。
+- 失败步骤 `error.code`：`assertion_failed | extract_failed | request_not_found | aborted` 或发送引擎错误码。
+
 ## 打码规则
 
 `publicStore()` 统一投影：
@@ -95,6 +162,10 @@
 - `auth.token/password/value`：非空变 `***`；
 - 敏感请求头（authorization、cookie、x-api-key、proxy-authorization 等）：值变 `***`；
 - 面板提交 `***` 时，服务端按同键还原原值（`preserveMasked`），避免保存把密钥写成星号。
+
+## v2 → v3 迁移
+
+读取到 `schemaVersion: 2` 时原地升级：补空的 `flows` / `flowRuns` 数组，settings 缺省键回填，落盘为 v3，并在 UI 顶部提示 `migrated_v2`。旧字段不删除，可回退读取。
 
 ## v1 迁移
 

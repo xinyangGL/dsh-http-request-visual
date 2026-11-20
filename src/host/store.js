@@ -1,6 +1,6 @@
 // Persistent store for the visual HTTP workbench.
 //
-// Layout: <DSH_HOME>/http-request-visual/store.json, schemaVersion 2.
+// Layout: <DSH_HOME>/http-request-visual/store.json, schemaVersion 3.
 // Every mutation runs through a single-writer queue, bumps a revision and
 // substitutes the file atomically, so concurrent panel and agent writes are
 // serialized instead of overwriting each other.
@@ -34,7 +34,7 @@ import {
   uniqueName,
 } from './util.js'
 
-export const SCHEMA_VERSION = 2
+export const SCHEMA_VERSION = 3
 export const HISTORY_LIMIT = 200
 export const RESPONSE_SAMPLE_BYTES = 4096
 
@@ -74,6 +74,8 @@ export function emptyStore() {
     requests: [],
     environments: [],
     history: [],
+    flows: [],
+    flowRuns: [],
     settings: {
       historyLimit: HISTORY_LIMIT,
       responseSampleBytes: RESPONSE_SAMPLE_BYTES,
@@ -178,6 +180,104 @@ export function normalizeRequest(input, defaults = {}) {
   }
 }
 
+export function normalizeExtractor(input) {
+  const item = isObject(input) ? input : {}
+  const from = ['json', 'header', 'status', 'body'].includes(item.from)
+    ? item.from
+    : (str(item.path, '') !== '' ? 'json' : 'status')
+  return {
+    variable: str(item.variable, '').trim(),
+    from,
+    path: str(item.path, ''),
+    header: str(item.header, ''),
+    regex: str(item.regex, ''),
+    required: item.required !== false,
+    defaultValue: item.defaultValue === undefined ? '' : String(item.defaultValue),
+  }
+}
+
+export function normalizeFlowStep(input) {
+  const step = isObject(input) ? input : {}
+  return {
+    id: str(step.id, '') || newId('s'),
+    requestId: step.requestId === null || step.requestId === undefined || step.requestId === ''
+      ? null
+      : String(step.requestId),
+    name: str(step.name, ''),
+    enabled: step.enabled !== false,
+    delayMs: Math.min(Math.max(Number(step.delayMs) || 0, 0), 10000),
+    variables: normalizeVariableRows(step.variables),
+    assertions: normalizeAssertions(step.assertions),
+    extract: (Array.isArray(step.extract) ? step.extract : [])
+      .map(normalizeExtractor)
+      .filter((item) => item.variable !== ''),
+  }
+}
+
+export function normalizeFlow(input, defaults = {}) {
+  const source = isObject(input) ? input : {}
+  const projectId = str(source.projectId, str(defaults.projectId, ''))
+  if (projectId === '') throw new StoreError('missing_project', 'flow.projectId is required')
+  return {
+    id: str(source.id, '') || newId('f'),
+    projectId,
+    name: str(source.name, str(defaults.name, '未命名流程')).trim() || '未命名流程',
+    description: str(source.description, ''),
+    stopOnFailure: source.stopOnFailure !== false,
+    steps: (Array.isArray(source.steps) ? source.steps : []).slice(0, 100).map((step) => normalizeFlowStep(step)),
+    createdAt: str(source.createdAt, nowIso()),
+    updatedAt: nowIso(),
+    rev: 1,
+  }
+}
+
+function normalizeRunStep(input, index) {
+  const step = isObject(input) ? input : {}
+  return {
+    index: Number.isInteger(step.index) ? step.index : index,
+    stepId: str(step.stepId, ''),
+    requestId: step.requestId === null || step.requestId === undefined ? null : String(step.requestId),
+    name: str(step.name, ''),
+    method: normalizeMethod(step.method || step.request?.method),
+    url: str(step.url, str(step.request?.url, '')),
+    skipped: step.skipped === true,
+    ok: step.ok === true,
+    status: typeof step.status === 'number' ? step.status : null,
+    ms: typeof step.ms === 'number' ? step.ms : 0,
+    size: typeof step.size === 'number' ? step.size : 0,
+    assertions: isObject(step.assertions) ? step.assertions : { passed: 0, total: 0, results: [] },
+    extract: isObject(step.extract) ? step.extract : {},
+    error: step.error === undefined ? null : step.error,
+    warnings: Array.isArray(step.warnings) ? step.warnings.slice(0, 20) : [],
+    request: isObject(step.request) ? step.request : null,
+    response: isObject(step.response) ? step.response : null,
+    startedAt: str(step.startedAt, ''),
+    finishedAt: str(step.finishedAt, ''),
+  }
+}
+
+export function normalizeRun(input) {
+  const run = isObject(input) ? input : {}
+  return {
+    id: str(run.id, '') || newId('run'),
+    flowId: str(run.flowId, ''),
+    flowName: str(run.flowName, ''),
+    projectId: str(run.projectId, ''),
+    status: run.status === 'passed' ? 'passed' : 'failed',
+    source: ['panel', 'agent', 'mcp', 'import'].includes(run.source) ? run.source : 'panel',
+    sessionId: str(run.sessionId, ''),
+    environmentId: run.environmentId === null || run.environmentId === undefined ? null : String(run.environmentId),
+    environmentName: str(run.environmentName, ''),
+    stopOnFailure: run.stopOnFailure !== false,
+    variables: isObject(run.variables) ? { ...run.variables } : {},
+    startedAt: str(run.startedAt, nowIso()),
+    finishedAt: str(run.finishedAt, str(run.startedAt, nowIso())),
+    ms: typeof run.ms === 'number' ? run.ms : 0,
+    steps: (Array.isArray(run.steps) ? run.steps : []).slice(0, 100).map(normalizeRunStep),
+    error: run.error === undefined ? null : run.error,
+  }
+}
+
 export function newRequest(store, input) {
   const request = normalizeRequest(input)
   request.name = uniqueName(store, request.projectId, request.name)
@@ -187,6 +287,14 @@ export function newRequest(store, input) {
 
 export function findRequest(store, id) {
   return store.requests.find((request) => request.id === id) || null
+}
+
+export function findFlow(store, id) {
+  return (store.flows || []).find((flow) => flow.id === id) || null
+}
+
+export function findFlowRun(store, id) {
+  return (store.flowRuns || []).find((run) => run.id === id) || null
 }
 
 export function findCollection(store, id) {
@@ -252,6 +360,66 @@ export function publicHistory(entry) {
   return { ...entry, request, response }
 }
 
+export function publicFlow(flow) {
+  if (!isObject(flow)) return flow
+  return {
+    ...flow,
+    steps: (Array.isArray(flow.steps) ? flow.steps : []).map((step) => ({
+      ...step,
+      variables: Array.isArray(step.variables)
+        ? step.variables.map((variable) => (isObject(variable) && variable.secret === true
+            ? { ...variable, value: '***', masked: true }
+            : { ...variable }))
+        : [],
+      assertions: Array.isArray(step.assertions) ? step.assertions.map((item) => ({ ...item })) : [],
+      extract: Array.isArray(step.extract) ? step.extract.map((item) => ({ ...item })) : [],
+    })),
+  }
+}
+
+export function publicRunSummary(run) {
+  if (!isObject(run)) return run
+  const steps = Array.isArray(run.steps) ? run.steps : []
+  const executed = steps.filter((step) => step.skipped !== true)
+  return {
+    id: run.id,
+    flowId: run.flowId,
+    flowName: run.flowName,
+    projectId: run.projectId,
+    status: run.status,
+    source: run.source,
+    sessionId: run.sessionId,
+    environmentId: run.environmentId,
+    environmentName: run.environmentName,
+    stopOnFailure: run.stopOnFailure,
+    startedAt: run.startedAt,
+    finishedAt: run.finishedAt,
+    ms: run.ms,
+    stepCount: steps.length,
+    executedSteps: executed.length,
+    passedSteps: executed.filter((step) => step.ok === true).length,
+    failedSteps: executed.filter((step) => step.ok !== true).length,
+    error: run.error === null || run.error === undefined ? null : run.error,
+  }
+}
+
+export function publicRun(run) {
+  if (!isObject(run)) return run
+  return {
+    ...run,
+    variables: isObject(run.variables) ? { ...run.variables } : {},
+    steps: (Array.isArray(run.steps) ? run.steps : []).map((step) => ({
+      ...step,
+      request: isObject(step.request)
+        ? { ...step.request, headers: redactHeaders(step.request.headers) }
+        : step.request,
+      response: isObject(step.response)
+        ? { ...step.response, headers: redactHeaders(step.response.headers) }
+        : step.response,
+    })),
+  }
+}
+
 export function publicStore(store) {
   return {
     schemaVersion: store.schemaVersion,
@@ -262,6 +430,8 @@ export function publicStore(store) {
     requests: store.requests.map(publicRequest),
     environments: store.environments.map(publicEnvironment),
     history: store.history.map(publicHistory),
+    flows: (store.flows || []).map(publicFlow),
+    flowRuns: (store.flowRuns || []).map(publicRunSummary),
     settings: {
       historyLimit: store.settings.historyLimit,
       responseSampleBytes: store.settings.responseSampleBytes,
@@ -335,6 +505,12 @@ function normalizeStore(input) {
       response: isObject(item.response) ? item.response : null,
       assertions: isObject(item.assertions) ? item.assertions : { passed: 0, total: 0, results: [] },
     }))
+  store.flows = (Array.isArray(source.flows) ? source.flows : [])
+    .filter((item) => isObject(item) && typeof item.projectId === 'string' && item.projectId !== '')
+    .map((item) => normalizeFlow(item))
+  store.flowRuns = (Array.isArray(source.flowRuns) ? source.flowRuns : [])
+    .filter((item) => isObject(item) && typeof item.projectId === 'string' && item.projectId !== '')
+    .map((item) => normalizeRun(item))
   const settings = isObject(source.settings) ? source.settings : {}
   store.settings = {
     historyLimit: Number.isInteger(settings.historyLimit) ? settings.historyLimit : HISTORY_LIMIT,
@@ -495,6 +671,29 @@ export function migrateLegacy(sourceFile = legacyStoreFile()) {
   return { migrated: true, store, digest, sourceFile }
 }
 
+const RUN_LIMIT_PER_FLOW = 20
+const RUN_LIMIT_TOTAL = 120
+
+function pruneRuns(store) {
+  const byFlow = new Map()
+  for (const run of store.flowRuns) {
+    const list = byFlow.get(run.flowId) || []
+    list.push(run)
+    byFlow.set(run.flowId, list)
+  }
+  let keep = []
+  for (const list of byFlow.values()) {
+    list.sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)))
+    keep.push(...list.slice(0, RUN_LIMIT_PER_FLOW))
+  }
+  if (keep.length > RUN_LIMIT_TOTAL) {
+    keep.sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)))
+    keep = keep.slice(0, RUN_LIMIT_TOTAL)
+  }
+  keep.sort((a, b) => String(a.startedAt).localeCompare(String(b.startedAt)))
+  store.flowRuns = keep
+}
+
 function pruneHistory(store) {
   const limit = store.settings.historyLimit || HISTORY_LIMIT
   const byProject = new Map()
@@ -517,6 +716,10 @@ function readStoreFile(file) {
   const parsed = JSON.parse(text)
   if (!isObject(parsed)) throw new Error('store root is not an object')
   if (parsed.schemaVersion === SCHEMA_VERSION) return normalizeStore(parsed)
+  if (parsed.schemaVersion === 2) {
+    noteNotice({ code: 'migrated_v2', message: 'store 已升级到 schema v3（新增流程与运行记录）' })
+    return normalizeStore(parsed)
+  }
   if (parsed.version === 1 && parsed.schemaVersion === undefined) {
     throw new Error('v1 store at v2 path')
   }
@@ -628,6 +831,7 @@ export function mutate(worker, meta = {}) {
     draft.revision = (Number.isInteger(base.revision) ? base.revision : 0) + 1
     draft.updatedAt = nowIso()
     pruneHistory(draft)
+    pruneRuns(draft)
     saveStoreSync(draft)
     const event = {
       revision: draft.revision,

@@ -27,6 +27,11 @@
 | GET/POST | /environments | 列表 / 创建（`projectId` 为 null 即全局） |
 | PATCH/DELETE | /environments/:id | 更新 / 删除 |
 | POST | /environments/:id/activate | 激活到某项目（`projectId`） |
+| GET/POST | /flows?projectId= | 流程列表（含 `lastRun` 摘要）/ 创建 |
+| PATCH/DELETE | /flows/:id | 更新（`steps` 整体替换，`***` 还原 secret）/ 删除（连带运行记录） |
+| POST | /flows/:id/run | 顺序运行；body `{ variables, environment, stopOnFailure, source, sessionId }` |
+| GET/DELETE | /flows/:id/runs?limit= | 运行摘要列表（默认 20，上限 100）/ 清空该流程运行记录 |
+| GET | /runs/:id | 单次运行完整步骤明细 |
 | POST | /send | 发送；body 同 `http_visual_send` |
 | GET/DELETE | /history?projectId= | 历史列表 / 清空 |
 | POST | /history/:id/promote | 历史转请求，可传 `name` |
@@ -42,7 +47,7 @@
 | 304 | `/state` 的 revision 未变 |
 | 400 | 参数非法（invalid_request / invalid_url / invalid_curl） |
 | 403 | 跨源（cross_origin） |
-| 404 | 未知路由或实体不存在 |
+| 404 | 未知路由或实体不存在（含 `flow_not_found`、`run_not_found`） |
 | 405 | 方法不允许 |
 | 409 | 重名（duplicate_name）、版本冲突（revision_conflict） |
 | 413 | 请求体过大 |

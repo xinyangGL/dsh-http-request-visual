@@ -27,6 +27,16 @@ import {
   updateRequest,
 } from './service.js'
 import { parseCurl, toCurl } from './curl.js'
+import {
+  clearFlowRuns,
+  createFlow,
+  deleteFlow,
+  getFlowRun,
+  listFlowRuns,
+  listFlows,
+  runFlow,
+  updateFlow,
+} from './flows.js'
 import { VERSION, ROUTE_PREFIX } from './version.js'
 import { str } from './util.js'
 
@@ -506,6 +516,104 @@ export function createHandler(options = {}) {
           importVariables: body.importVariables,
         })
         writeJson(res, 200, { ok: true, ...imported })
+        return
+      }
+
+      if (suffix === '/flows') {
+        if (method === 'GET') {
+          const projectId = query.get('projectId') || ''
+          const store = loadStore()
+          writeJson(res, 200, { ok: true, revision: store.revision, flows: listFlows(projectId) })
+          return
+        }
+        if (method === 'POST') {
+          const body = await readJson(req)
+          const created = await createFlow({
+            projectRef: body.projectId || body.project,
+            cwd: body.cwd,
+            input: body,
+            sessionId: body.sessionId || '',
+          })
+          writeJson(res, 200, { ok: true, ...created })
+          return
+        }
+        methodNotAllowed(res, 'GET, POST')
+        return
+      }
+
+      match = /^\/flows\/([^/]+)$/.exec(suffix)
+      if (match !== null) {
+        const id = decodeId(match[1])
+        if (method === 'PATCH') {
+          const body = await readJson(req)
+          const updated = await updateFlow(id, body)
+          writeJson(res, 200, { ok: true, ...updated })
+          return
+        }
+        if (method === 'DELETE') {
+          const deleted = await deleteFlow(id)
+          writeJson(res, 200, { ok: true, ...deleted })
+          return
+        }
+        methodNotAllowed(res, 'PATCH, DELETE')
+        return
+      }
+
+      match = /^\/flows\/([^/]+)\/run$/.exec(suffix)
+      if (match !== null) {
+        if (method !== 'POST') {
+          methodNotAllowed(res, 'POST')
+          return
+        }
+        const id = decodeId(match[1])
+        const body = await readJson(req)
+        const out = await runFlow({
+          flowId: id,
+          variables: body.variables,
+          environment: body.environment || body.environmentId,
+          stopOnFailure: body.stopOnFailure,
+          source: body.source === 'agent' ? 'agent' : 'panel',
+          sessionId: body.sessionId || '',
+        })
+        writeJson(res, 200, {
+          ok: out.run.status === 'passed',
+          run: out.run,
+          flow: out.flow,
+          project: out.project,
+          revision: out.revision,
+        })
+        return
+      }
+
+      match = /^\/flows\/([^/]+)\/runs$/.exec(suffix)
+      if (match !== null) {
+        const id = decodeId(match[1])
+        if (method === 'GET') {
+          const store = loadStore()
+          writeJson(res, 200, {
+            ok: true,
+            revision: store.revision,
+            runs: listFlowRuns(id, Number(query.get('limit')) || 20),
+          })
+          return
+        }
+        if (method === 'DELETE') {
+          const cleared = await clearFlowRuns(id)
+          writeJson(res, 200, { ok: true, ...cleared })
+          return
+        }
+        methodNotAllowed(res, 'GET, DELETE')
+        return
+      }
+
+      match = /^\/runs\/([^/]+)$/.exec(suffix)
+      if (match !== null) {
+        if (method !== 'GET') {
+          methodNotAllowed(res, 'GET')
+          return
+        }
+        const id = decodeId(match[1])
+        writeJson(res, 200, { ok: true, run: getFlowRun(id) })
         return
       }
 

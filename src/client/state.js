@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api.js'
-import { emptyRequest, fromServer, toServer } from './model.js'
+import { emptyFlow, fromServerFlow, emptyRequest, fromServer, toServer } from './model.js'
 import { t } from './i18n.js'
 import { STORAGE } from './constants.js'
 
@@ -23,6 +23,12 @@ export function useApp() {
   const [response, setResponse] = useState(null)
   const [history, setHistory] = useState([])
   const [sending, setSending] = useState(false)
+  const [mode, setMode] = useState('requests')
+  const [flowId, setFlowId] = useState('')
+  const [flowDraft, setFlowDraft] = useState(null)
+  const [flowRuns, setFlowRuns] = useState([])
+  const [activeRun, setActiveRun] = useState(null)
+  const [running, setRunning] = useState(false)
   const [toast, setToast] = useState(null)
   const toastTimer = useRef(null)
   const dirtyRef = useRef(false)
@@ -54,6 +60,19 @@ export function useApp() {
       setHistory(Array.isArray(data.history) ? data.history : [])
     } catch {
       /* history is best effort */
+    }
+  }, [])
+
+  const loadFlowRuns = useCallback(async (fid) => {
+    if (!fid) {
+      setFlowRuns([])
+      return
+    }
+    try {
+      const data = await api.flowRuns(fid, 20)
+      setFlowRuns(Array.isArray(data.runs) ? data.runs : [])
+    } catch {
+      /* runs are best effort */
     }
   }, [])
 
@@ -114,6 +133,11 @@ export function useApp() {
     setDraft(emptyRequest(projectId))
     setDirty(false)
     setResponse(null)
+    setFlowId('')
+    setFlowDraft(null)
+    setFlowRuns([])
+    setActiveRun(null)
+    setRunning(false)
   }, [projectId, loadHistory])
 
   useEffect(() => {
@@ -149,6 +173,11 @@ export function useApp() {
     return (store.requests || []).filter((item) => item.projectId === projectId)
   }, [store, projectId])
   const selectedRequest = useMemo(() => requests.find((item) => item.id === requestId) || null, [requests, requestId])
+  const flows = useMemo(() => {
+    if (!store) return []
+    return (store.flows || []).filter((item) => item.projectId === projectId)
+  }, [store, projectId])
+  const selectedFlow = useMemo(() => flows.find((item) => item.id === flowId) || null, [flows, flowId])
   const environments = useMemo(() => {
     if (!store) return []
     return (store.environments || []).filter((item) => item.projectId === null || item.projectId === projectId)
@@ -168,6 +197,7 @@ export function useApp() {
     if (!store) return
     const found = (store.requests || []).find((item) => item.id === id)
     if (!found) return
+    setMode('requests')
     setRequestId(id)
     setDraft(fromServer(found))
     setDirty(false)
@@ -177,6 +207,7 @@ export function useApp() {
   const loadFromHistory = useCallback((entry) => {
     const request = fromServer(entry.request || { projectId: entry.projectId })
     request.name = request.name || entry.method + ' ' + entry.url
+    setMode('requests')
     setRequestId('')
     setDraft({ ...request, projectId: entry.projectId })
     setDirty(false)
@@ -193,6 +224,7 @@ export function useApp() {
   }, [])
 
   const newRequest = useCallback(() => {
+    setMode('requests')
     setRequestId('')
     setDraft(emptyRequest(projectRef.current))
     setDirty(true)
@@ -409,6 +441,138 @@ export function useApp() {
     }
   }, [refresh, notify])
 
+  const selectMode = useCallback((next) => {
+    setMode(next === 'flows' ? 'flows' : 'requests')
+  }, [])
+
+  const selectFlow = useCallback((id) => {
+    if (!store) return
+    const found = (store.flows || []).find((item) => item.id === id)
+    if (!found) return
+    setMode('flows')
+    setFlowId(id)
+    setFlowDraft(fromServerFlow(found))
+    setActiveRun(null)
+    loadFlowRuns(id)
+  }, [store, loadFlowRuns])
+
+  const newFlow = useCallback(() => {
+    setMode('flows')
+    setFlowId('')
+    setFlowDraft(emptyFlow(projectRef.current))
+    setActiveRun(null)
+    setFlowRuns([])
+  }, [])
+
+  const updateFlowDraft = useCallback((patch) => {
+    setFlowDraft((current) => (current ? { ...current, ...patch } : current))
+  }, [])
+
+  const setFlowSteps = useCallback((steps) => {
+    setFlowDraft((current) => (current ? { ...current, steps: Array.isArray(steps) ? steps : [] } : current))
+  }, [])
+
+  const saveFlow = useCallback(async () => {
+    const current = flowDraft
+    if (!current) return null
+    if (projectRef.current === '') {
+      notify(t('selectProjectFirst'), 'warn')
+      return null
+    }
+    if (!current.name || String(current.name).trim() === '') {
+      notify(t('flowNameRequired'), 'warn')
+      return null
+    }
+    if (!Array.isArray(current.steps) || current.steps.length === 0) {
+      notify(t('stepsEmpty'), 'warn')
+      return null
+    }
+    const payload = {
+      projectId: projectRef.current,
+      name: String(current.name).trim(),
+      description: current.description || '',
+      stopOnFailure: current.stopOnFailure !== false,
+      steps: current.steps,
+    }
+    try {
+      const out = flowId ? await api.updateFlow(flowId, payload) : await api.createFlow(payload)
+      setFlowId(out.flow.id)
+      setFlowDraft(fromServerFlow(out.flow))
+      notify(t('flowSaved'))
+      await refresh()
+      await loadFlowRuns(out.flow.id)
+      return out.flow
+    } catch (err) {
+      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+      return null
+    }
+  }, [flowDraft, flowId, refresh, loadFlowRuns, notify])
+
+  const runFlow = useCallback(async () => {
+    if (!flowId) {
+      notify(t('saveFirst'), 'warn')
+      return null
+    }
+    setRunning(true)
+    setActiveRun(null)
+    try {
+      const out = await api.runFlow(flowId, {
+        variables: {},
+        environment: activeEnvironmentId || undefined,
+        stopOnFailure: flowDraft ? flowDraft.stopOnFailure !== false : true,
+      })
+      setActiveRun(out.run || null)
+      await refresh()
+      await loadFlowRuns(flowId)
+      const passed = out.run && out.run.status === 'passed'
+      notify(passed ? t('flowRunPassed') : t('flowRunFailed'), passed ? 'info' : 'warn')
+      return out.run || null
+    } catch (err) {
+      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+      return null
+    } finally {
+      setRunning(false)
+    }
+  }, [flowId, flowDraft, activeEnvironmentId, refresh, loadFlowRuns, notify])
+
+  const removeFlow = useCallback(async (id) => {
+    try {
+      await api.deleteFlow(id)
+      if (id === flowId) {
+        setFlowId('')
+        setFlowDraft(null)
+        setActiveRun(null)
+        setFlowRuns([])
+      }
+      notify(t('flowDeleted'))
+      await refresh()
+    } catch (err) {
+      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+    }
+  }, [flowId, refresh, notify])
+
+  const loadRun = useCallback(async (runId) => {
+    try {
+      const data = await api.getRun(runId)
+      setActiveRun(data.run || null)
+      setMode('flows')
+    } catch (err) {
+      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+    }
+  }, [notify])
+
+  const clearFlowRuns = useCallback(async () => {
+    if (!flowId) return
+    try {
+      await api.clearFlowRuns(flowId)
+      setFlowRuns([])
+      setActiveRun(null)
+      notify(t('historyCleared'))
+    } catch (err) {
+      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+    }
+  }, [flowId, notify])
+
   return {
     booting,
     error,
@@ -429,6 +593,14 @@ export function useApp() {
     environments,
     activeEnvironmentId,
     activeEnvironment,
+    mode,
+    flows,
+    flowId,
+    selectedFlow,
+    flowDraft,
+    flowRuns,
+    activeRun,
+    running,
     actions: {
       notify,
       refresh,
@@ -450,6 +622,16 @@ export function useApp() {
       updateEnvironment,
       deleteEnvironment,
       activateEnvironment,
+      selectMode,
+      selectFlow,
+      newFlow,
+      updateFlowDraft,
+      setFlowSteps,
+      saveFlow,
+      runFlow,
+      removeFlow,
+      loadRun,
+      clearFlowRuns,
     },
   }
 }

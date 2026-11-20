@@ -41,13 +41,13 @@ __export(index_exports, {
   inject: () => inject
 });
 module.exports = __toCommonJS(index_exports);
-var import_react8 = __toESM(require("react"), 1);
+var import_react10 = __toESM(require("react"), 1);
 
 // src/client/styles.css
-var styles_default = ':root {\n  --hv-bg: #f6f7f9;\n  --hv-panel: #ffffff;\n  --hv-panel-soft: #fbfbfd;\n  --hv-border: #e2e6ee;\n  --hv-text: #1e2430;\n  --hv-muted: #6b7385;\n  --hv-accent: #3b6cf0;\n  --hv-accent-soft: #eaf0ff;\n  --hv-danger: #d64545;\n  --hv-ok: #1f9d63;\n  --hv-warn: #b7791f;\n  --hv-mono: ui-monospace, SFMono-Regular, "Cascadia Mono", Consolas, monospace;\n}\n\n@media (prefers-color-scheme: dark) {\n  :root {\n    --hv-bg: #171a21;\n    --hv-panel: #1d2229;\n    --hv-panel-soft: #20262e;\n    --hv-border: #2c3340;\n    --hv-text: #e6e9ef;\n    --hv-muted: #98a0b0;\n    --hv-accent: #6f94ff;\n    --hv-accent-soft: #232c44;\n    --hv-danger: #ff7b7b;\n    --hv-ok: #58d19b;\n    --hv-warn: #e0b15c;\n  }\n}\n\n.hv-app {\n  display: flex;\n  flex-direction: column;\n  height: 100%;\n  min-height: 520px;\n  width: 100%;\n  min-width: 1024px;\n  background: var(--hv-bg);\n  color: var(--hv-text);\n  font-family: var(--dsh-font-family, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);\n  font-size: 13px;\n  line-height: 1.45;\n  overflow: hidden;\n}\n\n.hv-app-center { align-items: center; justify-content: center; }\n.hv-spacer { flex: 1; }\n.hv-mono { font-family: var(--hv-mono); }\n.hv-icon { flex: none; }\n\n.hv-topbar {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  padding: 8px 12px;\n  border-bottom: 1px solid var(--hv-border);\n  background: var(--hv-panel);\n  min-height: 46px;\n}\n.hv-brand { display: flex; align-items: center; gap: 6px; font-weight: 600; letter-spacing: .2px; }\n.hv-project, .hv-env, .hv-topbar-actions { display: flex; align-items: center; gap: 4px; }\n.hv-topbar-spacer { flex: 1; }\n\n.hv-error-bar {\n  display: flex; align-items: center; gap: 8px;\n  padding: 6px 12px;\n  background: color-mix(in srgb, var(--hv-danger) 10%, transparent);\n  color: var(--hv-danger);\n  border-bottom: 1px solid var(--hv-border);\n}\n\n.hv-body { flex: 1; display: flex; min-height: 0; }\n\n.hv-sidebar {\n  width: 286px;\n  flex: none;\n  display: flex;\n  flex-direction: column;\n  border-right: 1px solid var(--hv-border);\n  background: var(--hv-panel-soft);\n  min-height: 0;\n}\n.hv-sidebar-head { padding: 8px 10px 6px; border-bottom: 1px solid var(--hv-border); }\n.hv-sidebar-tools { display: flex; gap: 6px; margin-top: 8px; }\n.hv-segment { display: flex; gap: 2px; background: var(--hv-bg); border-radius: 7px; padding: 2px; }\n.hv-segment-btn {\n  flex: 1; border: 0; background: transparent; color: var(--hv-muted);\n  padding: 5px 8px; border-radius: 5px; cursor: pointer; font-size: 12px;\n  display: inline-flex; align-items: center; justify-content: center; gap: 5px;\n}\n.hv-segment-btn:hover { color: var(--hv-text); }\n.hv-segment-active { background: var(--hv-panel); color: var(--hv-text); box-shadow: 0 1px 2px rgba(0,0,0,.08); font-weight: 600; }\n.hv-count { font-size: 11px; color: var(--hv-muted); background: var(--hv-bg); border-radius: 8px; padding: 0 5px; }\n\n.hv-search { flex: 1; display: flex; align-items: center; gap: 6px; border: 1px solid var(--hv-border); background: var(--hv-panel); border-radius: 6px; padding: 0 7px; color: var(--hv-muted); }\n.hv-search .hv-input { border: 0; background: transparent; padding: 5px 0; height: 26px; box-shadow: none; }\n\n.hv-list { flex: 1; overflow: auto; padding: 6px; min-height: 0; }\n.hv-group { margin-bottom: 6px; }\n.hv-group-head { display: flex; align-items: center; gap: 5px; width: 100%; border: 0; background: transparent; color: var(--hv-muted); padding: 5px 4px; cursor: pointer; font-size: 11.5px; text-transform: uppercase; letter-spacing: .4px; }\n.hv-group-name { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n\n.hv-request {\n  display: flex; align-items: center; gap: 7px;\n  padding: 7px 8px; border-radius: 7px; cursor: pointer;\n  border: 1px solid transparent; position: relative;\n}\n.hv-request:hover { background: var(--hv-panel); border-color: var(--hv-border); }\n.hv-request-active { background: var(--hv-accent-soft); border-color: color-mix(in srgb, var(--hv-accent) 35%, transparent); }\n.hv-request-main { min-width: 0; flex: 1; }\n.hv-request-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.hv-request-url { color: var(--hv-muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--hv-mono); }\n.hv-request-actions { display: none; gap: 1px; }\n.hv-request:hover .hv-request-actions { display: flex; }\n\n.hv-history { padding: 7px 8px; border-radius: 7px; cursor: pointer; border: 1px solid transparent; }\n.hv-history:hover { background: var(--hv-panel); border-color: var(--hv-border); }\n.hv-history-top { display: flex; align-items: center; gap: 6px; }\n.hv-history-time { color: var(--hv-muted); font-size: 11px; margin-left: auto; }\n.hv-history-url { color: var(--hv-muted); font-size: 11.5px; font-family: var(--hv-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 3px; }\n.hv-history-foot { display: flex; align-items: center; justify-content: space-between; color: var(--hv-muted); font-size: 11px; margin-top: 3px; }\n\n.hv-sidebar-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--hv-border); }\n\n.hv-main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--hv-panel); }\n.hv-main-upper { display: flex; flex-direction: column; min-height: 0; flex: 0 0 52%; overflow: hidden; }\n.hv-main-lower { flex: 1; min-height: 0; display: flex; border-top: 1px solid var(--hv-border); }\n\n.hv-editor { display: flex; flex-direction: column; min-height: 0; flex: 1; }\n.hv-sendbar { display: flex; align-items: center; gap: 8px; padding: 10px 12px 8px; }\n.hv-method-select-wrap { display: flex; align-items: center; }\n.hv-method-select {\n  width: 104px; font-weight: 700; font-family: var(--hv-mono); font-size: 12px;\n  border: 1px solid var(--hv-border); border-radius: 7px; padding: 7px 6px; background: var(--hv-panel); color: inherit;\n}\n.hv-url { flex: 1; min-width: 0; }\n.hv-url .hv-input { width: 100%; height: 34px; font-family: var(--hv-mono); font-size: 12.5px; }\n.hv-send-btn { height: 34px; }\n.hv-metabar { display: flex; align-items: center; gap: 8px; padding: 0 12px 8px; }\n.hv-name-input { height: 30px; min-width: 180px; flex: 0 1 260px; font-weight: 500; }\n.hv-collection-select { height: 30px; max-width: 180px; }\n.hv-meta-toggle { margin-left: auto; }\n.hv-metafields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; padding: 4px 12px 10px; }\n\n.hv-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }\n.hv-field-wide { grid-column: 1 / -1; }\n.hv-field-label { font-size: 11.5px; color: var(--hv-muted); }\n.hv-field-hint { font-size: 11px; color: var(--hv-muted); }\n\n.hv-input, .hv-select, .hv-textarea {\n  border: 1px solid var(--hv-border); border-radius: 6px; background: var(--hv-panel);\n  color: var(--hv-text); font: inherit; padding: 6px 8px; min-width: 0; outline: none;\n}\n.hv-input:focus, .hv-select:focus, .hv-textarea:focus { border-color: var(--hv-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--hv-accent) 20%, transparent); }\n.hv-select { height: 30px; cursor: pointer; }\n.hv-textarea { width: 100%; resize: vertical; line-height: 1.5; }\n\n.hv-tabs { display: flex; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--hv-border); overflow-x: auto; }\n.hv-tab { border: 0; background: transparent; color: var(--hv-muted); padding: 7px 9px; cursor: pointer; font-size: 12.5px; border-bottom: 2px solid transparent; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }\n.hv-tab:hover { color: var(--hv-text); }\n.hv-tab-active { color: var(--hv-accent); border-bottom-color: var(--hv-accent); font-weight: 600; }\n.hv-tab-count { font-size: 10.5px; background: var(--hv-bg); border-radius: 8px; padding: 0 5px; color: var(--hv-muted); }\n\n.hv-tabpane { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px 12px; }\n\n.hv-rows { border: 1px solid var(--hv-border); border-radius: 8px; overflow: hidden; }\n.hv-rows-head, .hv-rows-row { display: grid; align-items: center; gap: 6px; padding: 4px 6px; }\n.hv-rows-head { background: var(--hv-panel-soft); border-bottom: 1px solid var(--hv-border); font-size: 11px; color: var(--hv-muted); }\n.hv-rows-row { border-bottom: 1px solid var(--hv-border); }\n.hv-rows-row:last-of-type { border-bottom: 0; }\n.hv-rows-cell { min-width: 0; }\n.hv-rows-cell .hv-input, .hv-rows-cell .hv-select { width: 100%; height: 27px; padding: 3px 6px; font-size: 12px; }\n.hv-rows-actions { display: flex; justify-content: flex-end; }\n.hv-rows-empty { padding: 14px; color: var(--hv-muted); font-size: 12px; text-align: center; }\n.hv-rows .hv-ghost-btn { margin: 6px; }\n\n.hv-hint { color: var(--hv-muted); font-size: 11.5px; margin: 8px 2px; }\n.hv-body-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }\n.hv-body-none { padding: 18px; text-align: center; border: 1px dashed var(--hv-border); border-radius: 8px; }\n.hv-format-btn { margin-top: 6px; }\n.hv-auth { max-width: 560px; display: flex; flex-direction: column; gap: 10px; }\n.hv-auth-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }\n\n.hv-response { flex: 1; display: flex; flex-direction: column; min-height: 0; width: 100%; }\n.hv-response-loading { display: flex; align-items: center; justify-content: center; flex: 1; color: var(--hv-muted); }\n.hv-response-head { padding: 8px 12px 6px; }\n.hv-response-line { display: flex; align-items: center; gap: 8px; min-width: 0; }\n.hv-response-status { color: var(--hv-muted); font-size: 12px; }\n.hv-response-method { font-family: var(--hv-mono); font-weight: 700; font-size: 12px; }\n.hv-response-url { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--hv-mono); font-size: 11.5px; color: var(--hv-muted); }\n.hv-response-stat { display: inline-flex; align-items: center; gap: 3px; color: var(--hv-muted); font-size: 11.5px; white-space: nowrap; }\n.hv-response-failed .hv-response-status { color: var(--hv-danger); }\n.hv-assert-chips { display: flex; gap: 6px; margin-top: 6px; }\n.hv-chip { border-radius: 10px; padding: 1px 8px; font-size: 11px; }\n.hv-chip-pass { background: color-mix(in srgb, var(--hv-ok) 15%, transparent); color: var(--hv-ok); }\n.hv-chip-fail { background: color-mix(in srgb, var(--hv-danger) 15%, transparent); color: var(--hv-danger); }\n\n.hv-warnings { margin: 0 12px; display: flex; flex-direction: column; gap: 3px; }\n.hv-warning { display: flex; align-items: center; gap: 5px; color: var(--hv-warn); font-size: 11.5px; }\n.hv-error-banner { margin: 6px 12px 0; display: flex; align-items: center; gap: 6px; color: var(--hv-danger); font-size: 12px; }\n\n.hv-response-pane { flex: 1; min-height: 0; overflow: auto; padding: 8px 12px 12px; }\n.hv-response-body { display: flex; flex-direction: column; gap: 6px; }\n.hv-response-tools { display: flex; align-items: center; gap: 6px; }\n.hv-pre { margin: 0; padding: 9px 10px; border: 1px solid var(--hv-border); border-radius: 8px; background: var(--hv-panel-soft); white-space: pre-wrap; word-break: break-word; font-size: 12px; max-height: 100%; overflow: auto; }\n.hv-pre-sm { max-height: 180px; }\n.hv-table-wrap { overflow: auto; }\n.hv-table { width: 100%; border-collapse: collapse; font-size: 12px; }\n.hv-table th, .hv-table td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--hv-border); vertical-align: top; word-break: break-all; }\n.hv-table th { color: var(--hv-muted); font-weight: 500; font-size: 11px; }\n\n.hv-assert-list { display: flex; flex-direction: column; gap: 5px; }\n.hv-assert { display: flex; align-items: flex-start; gap: 7px; padding: 6px 8px; border-radius: 7px; border: 1px solid var(--hv-border); }\n.hv-assert-pass .hv-assert-mark { color: var(--hv-ok); }\n.hv-assert-fail .hv-assert-mark { color: var(--hv-danger); }\n.hv-assert-pass { border-left: 3px solid var(--hv-ok); }\n.hv-assert-fail { border-left: 3px solid var(--hv-danger); }\n.hv-assert-main { flex: 1; min-width: 0; }\n.hv-assert-title { font-size: 12px; word-break: break-word; }\n.hv-assert-hint { color: var(--hv-muted); font-size: 11px; }\n.hv-assert-actual { color: var(--hv-muted); font-size: 11px; max-width: 40%; word-break: break-word; }\n\n.hv-request-view { display: flex; flex-direction: column; gap: 6px; }\n.hv-kv { display: flex; gap: 8px; align-items: baseline; font-size: 12px; }\n.hv-kv > span:first-child { color: var(--hv-muted); min-width: 52px; }\n.hv-kv code { word-break: break-all; }\n.hv-subhead { font-size: 11px; color: var(--hv-muted); text-transform: uppercase; letter-spacing: .4px; margin-top: 6px; }\n.hv-redirect { font-family: var(--hv-mono); font-size: 11.5px; color: var(--hv-muted); }\n\n.hv-modal-backdrop { position: fixed; inset: 0; background: rgba(12, 16, 24, .45); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 24px; }\n.hv-modal { max-width: calc(100vw - 48px); max-height: calc(100vh - 48px); display: flex; flex-direction: column; background: var(--hv-panel); color: var(--hv-text); border-radius: 12px; border: 1px solid var(--hv-border); box-shadow: 0 18px 50px rgba(0,0,0,.3); overflow: hidden; }\n.hv-modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 14px 16px 10px; border-bottom: 1px solid var(--hv-border); }\n.hv-modal-title { font-size: 15px; font-weight: 600; }\n.hv-modal-subtitle { color: var(--hv-muted); font-size: 11.5px; margin-top: 2px; }\n.hv-modal-body { padding: 14px 16px; overflow: auto; display: flex; flex-direction: column; gap: 10px; }\n.hv-modal-foot { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--hv-border); }\n\n.hv-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 26px 16px; color: var(--hv-muted); text-align: center; }\n.hv-empty-icon { width: 38px; height: 38px; border-radius: 10px; display: flex; align-items: center; justify-content: center; background: var(--hv-bg); color: var(--hv-muted); }\n.hv-empty-title { color: var(--hv-text); font-weight: 500; }\n.hv-empty-text { font-size: 12px; max-width: 320px; }\n\n.hv-toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #222933; color: #fff; border-radius: 8px; padding: 7px 14px; font-size: 12.5px; z-index: 1100; box-shadow: 0 8px 24px rgba(0,0,0,.25); }\n.hv-toast-warn { background: #8a5a12; }\n.hv-toast-error { background: #8f2f2f; }\n\n.hv-spinner { display: inline-flex; align-items: center; gap: 8px; color: var(--hv-muted); font-size: 12px; }\n.hv-spinner-dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--hv-border); border-top-color: var(--hv-accent); animation: hv-spin .8s linear infinite; }\n@keyframes hv-spin { to { transform: rotate(360deg); } }\n\n.hv-primary-btn, .hv-secondary-btn, .hv-ghost-btn, .hv-danger-btn {\n  display: inline-flex; align-items: center; gap: 5px; border-radius: 7px; cursor: pointer;\n  font: inherit; font-size: 12.5px; padding: 6px 10px; border: 1px solid transparent; white-space: nowrap;\n}\n.hv-primary-btn { background: var(--hv-accent); color: #fff; }\n.hv-primary-btn:hover { filter: brightness(1.06); }\n.hv-primary-btn:disabled, .hv-secondary-btn:disabled, .hv-ghost-btn:disabled { opacity: .5; cursor: default; }\n.hv-secondary-btn { background: var(--hv-panel); color: var(--hv-text); border-color: var(--hv-border); }\n.hv-secondary-btn:hover { border-color: var(--hv-accent); }\n.hv-ghost-btn { background: transparent; color: var(--hv-muted); border-color: transparent; }\n.hv-ghost-btn:hover { background: var(--hv-bg); color: var(--hv-text); }\n.hv-danger-btn { background: transparent; color: var(--hv-danger); border-color: transparent; }\n.hv-danger-btn:hover { background: color-mix(in srgb, var(--hv-danger) 10%, transparent); }\n.hv-iconbtn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 6px; border: 0; background: transparent; color: var(--hv-muted); cursor: pointer; flex: none; }\n.hv-iconbtn:hover { background: var(--hv-bg); color: var(--hv-text); }\n.hv-iconbtn-primary { color: var(--hv-accent); }\n.hv-iconbtn-danger:hover { color: var(--hv-danger); }\n.hv-link-btn { border: 0; background: transparent; color: var(--hv-accent); cursor: pointer; font: inherit; font-size: 11.5px; padding: 0; }\n.hv-danger-text { color: var(--hv-danger); }\n\n.hv-badge { display: inline-flex; align-items: center; border-radius: 9px; padding: 0 6px; font-size: 10.5px; line-height: 17px; }\n.hv-badge-soft { background: var(--hv-bg); color: var(--hv-muted); }\n.hv-badge-dirty { background: color-mix(in srgb, var(--hv-warn) 18%, transparent); color: var(--hv-warn); }\n.hv-badge-warn { background: color-mix(in srgb, var(--hv-warn) 18%, transparent); color: var(--hv-warn); }\n\n.hv-method { font-family: var(--hv-mono); font-size: 10px; font-weight: 700; border-radius: 4px; padding: 1px 4px; min-width: 38px; text-align: center; background: var(--hv-bg); color: var(--hv-muted); }\n.hv-method-get { color: #2f7d4f; background: rgba(47,125,79,.12); }\n.hv-method-post { color: #9a5b12; background: rgba(154,91,18,.12); }\n.hv-method-put { color: #2563a8; background: rgba(37,99,168,.12); }\n.hv-method-patch { color: #7b4bb0; background: rgba(123,75,176,.12); }\n.hv-method-delete { color: #b23b3b; background: rgba(178,59,59,.12); }\n.hv-method-head, .hv-method-options { color: #55606f; }\n\n.hv-status { font-family: var(--hv-mono); font-size: 11px; font-weight: 700; border-radius: 4px; padding: 1px 5px; background: var(--hv-bg); }\n.hv-status-2xx { color: var(--hv-ok); background: color-mix(in srgb, var(--hv-ok) 13%, transparent); }\n.hv-status-3xx { color: #2563a8; background: rgba(37,99,168,.13); }\n.hv-status-4xx { color: var(--hv-warn); background: color-mix(in srgb, var(--hv-warn) 15%, transparent); }\n.hv-status-5xx { color: var(--hv-danger); background: color-mix(in srgb, var(--hv-danger) 14%, transparent); }\n.hv-status-none { color: var(--hv-muted); }\n\n.hv-env-layout { display: flex; gap: 14px; min-height: 340px; }\n.hv-env-list { width: 210px; flex: none; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--hv-border); padding-right: 10px; overflow: auto; }\n.hv-env-item { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; border: 1px solid transparent; background: transparent; color: var(--hv-text); border-radius: 7px; padding: 6px 8px; cursor: pointer; font: inherit; text-align: left; width: 100%; }\n.hv-env-item:hover { background: var(--hv-bg); }\n.hv-env-item-active { background: var(--hv-accent-soft); border-color: color-mix(in srgb, var(--hv-accent) 30%, transparent); }\n.hv-env-item-current .hv-env-name::after { content: " \u25CF"; color: var(--hv-ok); font-size: 9px; }\n.hv-env-scope { font-size: 10.5px; color: var(--hv-muted); }\n.hv-env-add { margin-top: 6px; justify-content: flex-start; }\n.hv-env-editor { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; overflow: auto; max-height: 62vh; }\n';
+var styles_default = ':root {\n  --hv-bg: #f6f7f9;\n  --hv-panel: #ffffff;\n  --hv-panel-soft: #fbfbfd;\n  --hv-border: #e2e6ee;\n  --hv-text: #1e2430;\n  --hv-muted: #6b7385;\n  --hv-accent: #3b6cf0;\n  --hv-accent-soft: #eaf0ff;\n  --hv-danger: #d64545;\n  --hv-ok: #1f9d63;\n  --hv-warn: #b7791f;\n  --hv-mono: ui-monospace, SFMono-Regular, "Cascadia Mono", Consolas, monospace;\n}\n\n@media (prefers-color-scheme: dark) {\n  :root {\n    --hv-bg: #171a21;\n    --hv-panel: #1d2229;\n    --hv-panel-soft: #20262e;\n    --hv-border: #2c3340;\n    --hv-text: #e6e9ef;\n    --hv-muted: #98a0b0;\n    --hv-accent: #6f94ff;\n    --hv-accent-soft: #232c44;\n    --hv-danger: #ff7b7b;\n    --hv-ok: #58d19b;\n    --hv-warn: #e0b15c;\n  }\n}\n\n.hv-app {\n  display: flex;\n  flex-direction: column;\n  height: 100%;\n  min-height: 520px;\n  width: 100%;\n  min-width: 1024px;\n  background: var(--hv-bg);\n  color: var(--hv-text);\n  font-family: var(--dsh-font-family, system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);\n  font-size: 13px;\n  line-height: 1.45;\n  overflow: hidden;\n}\n\n.hv-app-center { align-items: center; justify-content: center; }\n.hv-spacer { flex: 1; }\n.hv-mono { font-family: var(--hv-mono); }\n.hv-icon { flex: none; }\n\n.hv-topbar {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  padding: 8px 12px;\n  border-bottom: 1px solid var(--hv-border);\n  background: var(--hv-panel);\n  min-height: 46px;\n}\n.hv-brand { display: flex; align-items: center; gap: 6px; font-weight: 600; letter-spacing: .2px; }\n.hv-project, .hv-env, .hv-topbar-actions { display: flex; align-items: center; gap: 4px; }\n.hv-topbar-spacer { flex: 1; }\n\n.hv-error-bar {\n  display: flex; align-items: center; gap: 8px;\n  padding: 6px 12px;\n  background: color-mix(in srgb, var(--hv-danger) 10%, transparent);\n  color: var(--hv-danger);\n  border-bottom: 1px solid var(--hv-border);\n}\n\n.hv-body { flex: 1; display: flex; min-height: 0; }\n\n.hv-sidebar {\n  width: 286px;\n  flex: none;\n  display: flex;\n  flex-direction: column;\n  border-right: 1px solid var(--hv-border);\n  background: var(--hv-panel-soft);\n  min-height: 0;\n}\n.hv-sidebar-head { padding: 8px 10px 6px; border-bottom: 1px solid var(--hv-border); }\n.hv-sidebar-tools { display: flex; gap: 6px; margin-top: 8px; }\n.hv-segment { display: flex; gap: 2px; background: var(--hv-bg); border-radius: 7px; padding: 2px; }\n.hv-segment-btn {\n  flex: 1; border: 0; background: transparent; color: var(--hv-muted);\n  padding: 5px 8px; border-radius: 5px; cursor: pointer; font-size: 12px;\n  display: inline-flex; align-items: center; justify-content: center; gap: 5px;\n}\n.hv-segment-btn:hover { color: var(--hv-text); }\n.hv-segment-active { background: var(--hv-panel); color: var(--hv-text); box-shadow: 0 1px 2px rgba(0,0,0,.08); font-weight: 600; }\n.hv-count { font-size: 11px; color: var(--hv-muted); background: var(--hv-bg); border-radius: 8px; padding: 0 5px; }\n\n.hv-search { flex: 1; display: flex; align-items: center; gap: 6px; border: 1px solid var(--hv-border); background: var(--hv-panel); border-radius: 6px; padding: 0 7px; color: var(--hv-muted); }\n.hv-search .hv-input { border: 0; background: transparent; padding: 5px 0; height: 26px; box-shadow: none; }\n\n.hv-list { flex: 1; overflow: auto; padding: 6px; min-height: 0; }\n.hv-group { margin-bottom: 6px; }\n.hv-group-head { display: flex; align-items: center; gap: 5px; width: 100%; border: 0; background: transparent; color: var(--hv-muted); padding: 5px 4px; cursor: pointer; font-size: 11.5px; text-transform: uppercase; letter-spacing: .4px; }\n.hv-group-name { flex: 1; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n\n.hv-request {\n  display: flex; align-items: center; gap: 7px;\n  padding: 7px 8px; border-radius: 7px; cursor: pointer;\n  border: 1px solid transparent; position: relative;\n}\n.hv-request:hover { background: var(--hv-panel); border-color: var(--hv-border); }\n.hv-request-active { background: var(--hv-accent-soft); border-color: color-mix(in srgb, var(--hv-accent) 35%, transparent); }\n.hv-request-main { min-width: 0; flex: 1; }\n.hv-request-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.hv-request-url { color: var(--hv-muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--hv-mono); }\n.hv-request-actions { display: none; gap: 1px; }\n.hv-request:hover .hv-request-actions { display: flex; }\n\n.hv-history { padding: 7px 8px; border-radius: 7px; cursor: pointer; border: 1px solid transparent; }\n.hv-history:hover { background: var(--hv-panel); border-color: var(--hv-border); }\n.hv-history-top { display: flex; align-items: center; gap: 6px; }\n.hv-history-time { color: var(--hv-muted); font-size: 11px; margin-left: auto; }\n.hv-history-url { color: var(--hv-muted); font-size: 11.5px; font-family: var(--hv-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 3px; }\n.hv-history-foot { display: flex; align-items: center; justify-content: space-between; color: var(--hv-muted); font-size: 11px; margin-top: 3px; }\n\n.hv-sidebar-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--hv-border); }\n\n.hv-main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--hv-panel); }\n.hv-main-upper { display: flex; flex-direction: column; min-height: 0; flex: 0 0 52%; overflow: hidden; }\n.hv-main-lower { flex: 1; min-height: 0; display: flex; border-top: 1px solid var(--hv-border); }\n\n.hv-editor { display: flex; flex-direction: column; min-height: 0; flex: 1; }\n.hv-sendbar { display: flex; align-items: center; gap: 8px; padding: 10px 12px 8px; }\n.hv-method-select-wrap { display: flex; align-items: center; }\n.hv-method-select {\n  width: 104px; font-weight: 700; font-family: var(--hv-mono); font-size: 12px;\n  border: 1px solid var(--hv-border); border-radius: 7px; padding: 7px 6px; background: var(--hv-panel); color: inherit;\n}\n.hv-url { flex: 1; min-width: 0; }\n.hv-url .hv-input { width: 100%; height: 34px; font-family: var(--hv-mono); font-size: 12.5px; }\n.hv-send-btn { height: 34px; }\n.hv-metabar { display: flex; align-items: center; gap: 8px; padding: 0 12px 8px; }\n.hv-name-input { height: 30px; min-width: 180px; flex: 0 1 260px; font-weight: 500; }\n.hv-collection-select { height: 30px; max-width: 180px; }\n.hv-meta-toggle { margin-left: auto; }\n.hv-metafields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; padding: 4px 12px 10px; }\n\n.hv-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }\n.hv-field-wide { grid-column: 1 / -1; }\n.hv-field-label { font-size: 11.5px; color: var(--hv-muted); }\n.hv-field-hint { font-size: 11px; color: var(--hv-muted); }\n\n.hv-input, .hv-select, .hv-textarea {\n  border: 1px solid var(--hv-border); border-radius: 6px; background: var(--hv-panel);\n  color: var(--hv-text); font: inherit; padding: 6px 8px; min-width: 0; outline: none;\n}\n.hv-input:focus, .hv-select:focus, .hv-textarea:focus { border-color: var(--hv-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--hv-accent) 20%, transparent); }\n.hv-select { height: 30px; cursor: pointer; }\n.hv-textarea { width: 100%; resize: vertical; line-height: 1.5; }\n\n.hv-tabs { display: flex; gap: 2px; padding: 0 12px; border-bottom: 1px solid var(--hv-border); overflow-x: auto; }\n.hv-tab { border: 0; background: transparent; color: var(--hv-muted); padding: 7px 9px; cursor: pointer; font-size: 12.5px; border-bottom: 2px solid transparent; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }\n.hv-tab:hover { color: var(--hv-text); }\n.hv-tab-active { color: var(--hv-accent); border-bottom-color: var(--hv-accent); font-weight: 600; }\n.hv-tab-count { font-size: 10.5px; background: var(--hv-bg); border-radius: 8px; padding: 0 5px; color: var(--hv-muted); }\n\n.hv-tabpane { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px 12px; }\n\n.hv-rows { border: 1px solid var(--hv-border); border-radius: 8px; overflow: hidden; }\n.hv-rows-head, .hv-rows-row { display: grid; align-items: center; gap: 6px; padding: 4px 6px; }\n.hv-rows-head { background: var(--hv-panel-soft); border-bottom: 1px solid var(--hv-border); font-size: 11px; color: var(--hv-muted); }\n.hv-rows-row { border-bottom: 1px solid var(--hv-border); }\n.hv-rows-row:last-of-type { border-bottom: 0; }\n.hv-rows-cell { min-width: 0; }\n.hv-rows-cell .hv-input, .hv-rows-cell .hv-select { width: 100%; height: 27px; padding: 3px 6px; font-size: 12px; }\n.hv-rows-actions { display: flex; justify-content: flex-end; }\n.hv-rows-empty { padding: 14px; color: var(--hv-muted); font-size: 12px; text-align: center; }\n.hv-rows .hv-ghost-btn { margin: 6px; }\n\n.hv-hint { color: var(--hv-muted); font-size: 11.5px; margin: 8px 2px; }\n.hv-body-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }\n.hv-body-none { padding: 18px; text-align: center; border: 1px dashed var(--hv-border); border-radius: 8px; }\n.hv-format-btn { margin-top: 6px; }\n.hv-auth { max-width: 560px; display: flex; flex-direction: column; gap: 10px; }\n.hv-auth-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }\n\n.hv-response { flex: 1; display: flex; flex-direction: column; min-height: 0; width: 100%; }\n.hv-response-loading { display: flex; align-items: center; justify-content: center; flex: 1; color: var(--hv-muted); }\n.hv-response-head { padding: 8px 12px 6px; }\n.hv-response-line { display: flex; align-items: center; gap: 8px; min-width: 0; }\n.hv-response-status { color: var(--hv-muted); font-size: 12px; }\n.hv-response-method { font-family: var(--hv-mono); font-weight: 700; font-size: 12px; }\n.hv-response-url { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--hv-mono); font-size: 11.5px; color: var(--hv-muted); }\n.hv-response-stat { display: inline-flex; align-items: center; gap: 3px; color: var(--hv-muted); font-size: 11.5px; white-space: nowrap; }\n.hv-response-failed .hv-response-status { color: var(--hv-danger); }\n.hv-assert-chips { display: flex; gap: 6px; margin-top: 6px; }\n.hv-chip { border-radius: 10px; padding: 1px 8px; font-size: 11px; }\n.hv-chip-pass { background: color-mix(in srgb, var(--hv-ok) 15%, transparent); color: var(--hv-ok); }\n.hv-chip-fail { background: color-mix(in srgb, var(--hv-danger) 15%, transparent); color: var(--hv-danger); }\n\n.hv-warnings { margin: 0 12px; display: flex; flex-direction: column; gap: 3px; }\n.hv-warning { display: flex; align-items: center; gap: 5px; color: var(--hv-warn); font-size: 11.5px; }\n.hv-error-banner { margin: 6px 12px 0; display: flex; align-items: center; gap: 6px; color: var(--hv-danger); font-size: 12px; }\n\n.hv-response-pane { flex: 1; min-height: 0; overflow: auto; padding: 8px 12px 12px; }\n.hv-response-body { display: flex; flex-direction: column; gap: 6px; }\n.hv-response-tools { display: flex; align-items: center; gap: 6px; }\n.hv-pre { margin: 0; padding: 9px 10px; border: 1px solid var(--hv-border); border-radius: 8px; background: var(--hv-panel-soft); white-space: pre-wrap; word-break: break-word; font-size: 12px; max-height: 100%; overflow: auto; }\n.hv-pre-sm { max-height: 180px; }\n.hv-table-wrap { overflow: auto; }\n.hv-table { width: 100%; border-collapse: collapse; font-size: 12px; }\n.hv-table th, .hv-table td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--hv-border); vertical-align: top; word-break: break-all; }\n.hv-table th { color: var(--hv-muted); font-weight: 500; font-size: 11px; }\n\n.hv-assert-list { display: flex; flex-direction: column; gap: 5px; }\n.hv-assert { display: flex; align-items: flex-start; gap: 7px; padding: 6px 8px; border-radius: 7px; border: 1px solid var(--hv-border); }\n.hv-assert-pass .hv-assert-mark { color: var(--hv-ok); }\n.hv-assert-fail .hv-assert-mark { color: var(--hv-danger); }\n.hv-assert-pass { border-left: 3px solid var(--hv-ok); }\n.hv-assert-fail { border-left: 3px solid var(--hv-danger); }\n.hv-assert-main { flex: 1; min-width: 0; }\n.hv-assert-title { font-size: 12px; word-break: break-word; }\n.hv-assert-hint { color: var(--hv-muted); font-size: 11px; }\n.hv-assert-actual { color: var(--hv-muted); font-size: 11px; max-width: 40%; word-break: break-word; }\n\n.hv-request-view { display: flex; flex-direction: column; gap: 6px; }\n.hv-kv { display: flex; gap: 8px; align-items: baseline; font-size: 12px; }\n.hv-kv > span:first-child { color: var(--hv-muted); min-width: 52px; }\n.hv-kv code { word-break: break-all; }\n.hv-subhead { font-size: 11px; color: var(--hv-muted); text-transform: uppercase; letter-spacing: .4px; margin-top: 6px; }\n.hv-redirect { font-family: var(--hv-mono); font-size: 11.5px; color: var(--hv-muted); }\n\n.hv-modal-backdrop { position: fixed; inset: 0; background: rgba(12, 16, 24, .45); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 24px; }\n.hv-modal { max-width: calc(100vw - 48px); max-height: calc(100vh - 48px); display: flex; flex-direction: column; background: var(--hv-panel); color: var(--hv-text); border-radius: 12px; border: 1px solid var(--hv-border); box-shadow: 0 18px 50px rgba(0,0,0,.3); overflow: hidden; }\n.hv-modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 14px 16px 10px; border-bottom: 1px solid var(--hv-border); }\n.hv-modal-title { font-size: 15px; font-weight: 600; }\n.hv-modal-subtitle { color: var(--hv-muted); font-size: 11.5px; margin-top: 2px; }\n.hv-modal-body { padding: 14px 16px; overflow: auto; display: flex; flex-direction: column; gap: 10px; }\n.hv-modal-foot { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--hv-border); }\n\n.hv-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 26px 16px; color: var(--hv-muted); text-align: center; }\n.hv-empty-icon { width: 38px; height: 38px; border-radius: 10px; display: flex; align-items: center; justify-content: center; background: var(--hv-bg); color: var(--hv-muted); }\n.hv-empty-title { color: var(--hv-text); font-weight: 500; }\n.hv-empty-text { font-size: 12px; max-width: 320px; }\n\n.hv-toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #222933; color: #fff; border-radius: 8px; padding: 7px 14px; font-size: 12.5px; z-index: 1100; box-shadow: 0 8px 24px rgba(0,0,0,.25); }\n.hv-toast-warn { background: #8a5a12; }\n.hv-toast-error { background: #8f2f2f; }\n\n.hv-spinner { display: inline-flex; align-items: center; gap: 8px; color: var(--hv-muted); font-size: 12px; }\n.hv-spinner-dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--hv-border); border-top-color: var(--hv-accent); animation: hv-spin .8s linear infinite; }\n@keyframes hv-spin { to { transform: rotate(360deg); } }\n\n.hv-primary-btn, .hv-secondary-btn, .hv-ghost-btn, .hv-danger-btn {\n  display: inline-flex; align-items: center; gap: 5px; border-radius: 7px; cursor: pointer;\n  font: inherit; font-size: 12.5px; padding: 6px 10px; border: 1px solid transparent; white-space: nowrap;\n}\n.hv-primary-btn { background: var(--hv-accent); color: #fff; }\n.hv-primary-btn:hover { filter: brightness(1.06); }\n.hv-primary-btn:disabled, .hv-secondary-btn:disabled, .hv-ghost-btn:disabled { opacity: .5; cursor: default; }\n.hv-secondary-btn { background: var(--hv-panel); color: var(--hv-text); border-color: var(--hv-border); }\n.hv-secondary-btn:hover { border-color: var(--hv-accent); }\n.hv-ghost-btn { background: transparent; color: var(--hv-muted); border-color: transparent; }\n.hv-ghost-btn:hover { background: var(--hv-bg); color: var(--hv-text); }\n.hv-danger-btn { background: transparent; color: var(--hv-danger); border-color: transparent; }\n.hv-danger-btn:hover { background: color-mix(in srgb, var(--hv-danger) 10%, transparent); }\n.hv-iconbtn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 6px; border: 0; background: transparent; color: var(--hv-muted); cursor: pointer; flex: none; }\n.hv-iconbtn:hover { background: var(--hv-bg); color: var(--hv-text); }\n.hv-iconbtn-primary { color: var(--hv-accent); }\n.hv-iconbtn-danger:hover { color: var(--hv-danger); }\n.hv-link-btn { border: 0; background: transparent; color: var(--hv-accent); cursor: pointer; font: inherit; font-size: 11.5px; padding: 0; }\n.hv-danger-text { color: var(--hv-danger); }\n\n.hv-badge { display: inline-flex; align-items: center; border-radius: 9px; padding: 0 6px; font-size: 10.5px; line-height: 17px; }\n.hv-badge-soft { background: var(--hv-bg); color: var(--hv-muted); }\n.hv-badge-dirty { background: color-mix(in srgb, var(--hv-warn) 18%, transparent); color: var(--hv-warn); }\n.hv-badge-warn { background: color-mix(in srgb, var(--hv-warn) 18%, transparent); color: var(--hv-warn); }\n\n.hv-method { font-family: var(--hv-mono); font-size: 10px; font-weight: 700; border-radius: 4px; padding: 1px 4px; min-width: 38px; text-align: center; background: var(--hv-bg); color: var(--hv-muted); }\n.hv-method-get { color: #2f7d4f; background: rgba(47,125,79,.12); }\n.hv-method-post { color: #9a5b12; background: rgba(154,91,18,.12); }\n.hv-method-put { color: #2563a8; background: rgba(37,99,168,.12); }\n.hv-method-patch { color: #7b4bb0; background: rgba(123,75,176,.12); }\n.hv-method-delete { color: #b23b3b; background: rgba(178,59,59,.12); }\n.hv-method-head, .hv-method-options { color: #55606f; }\n\n.hv-status { font-family: var(--hv-mono); font-size: 11px; font-weight: 700; border-radius: 4px; padding: 1px 5px; background: var(--hv-bg); }\n.hv-status-2xx { color: var(--hv-ok); background: color-mix(in srgb, var(--hv-ok) 13%, transparent); }\n.hv-status-3xx { color: #2563a8; background: rgba(37,99,168,.13); }\n.hv-status-4xx { color: var(--hv-warn); background: color-mix(in srgb, var(--hv-warn) 15%, transparent); }\n.hv-status-5xx { color: var(--hv-danger); background: color-mix(in srgb, var(--hv-danger) 14%, transparent); }\n.hv-status-none { color: var(--hv-muted); }\n\n.hv-env-layout { display: flex; gap: 14px; min-height: 340px; }\n.hv-env-list { width: 210px; flex: none; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--hv-border); padding-right: 10px; overflow: auto; }\n.hv-env-item { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; border: 1px solid transparent; background: transparent; color: var(--hv-text); border-radius: 7px; padding: 6px 8px; cursor: pointer; font: inherit; text-align: left; width: 100%; }\n.hv-env-item:hover { background: var(--hv-bg); }\n.hv-env-item-active { background: var(--hv-accent-soft); border-color: color-mix(in srgb, var(--hv-accent) 30%, transparent); }\n.hv-env-item-current .hv-env-name::after { content: " \u25CF"; color: var(--hv-ok); font-size: 9px; }\n.hv-env-scope { font-size: 10.5px; color: var(--hv-muted); }\n.hv-env-add { margin-top: 6px; justify-content: flex-start; }\n.hv-env-editor { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; overflow: auto; max-height: 62vh; }\n\n/* flows */\n.hv-flow-tools-hint { flex: 1; margin: 0; }\n.hv-flow { display: flex; flex-direction: column; gap: 3px; padding: 7px 8px; border-radius: 7px; cursor: pointer; border: 1px solid transparent; }\n.hv-flow:hover { background: var(--hv-bg); }\n.hv-flow-active { background: var(--hv-accent-soft); border-color: color-mix(in srgb, var(--hv-accent) 30%, transparent); }\n.hv-flow-top { display: flex; align-items: center; gap: 6px; }\n.hv-flow-name { font-weight: 600; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.hv-flow-desc { color: var(--hv-muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.hv-flow-foot { display: flex; align-items: center; justify-content: space-between; min-height: 20px; }\n.hv-flow-flag { color: var(--hv-warn); font-size: 10.5px; }\n\n.hv-flow-upper { flex: 0 0 58%; }\n.hv-flow-lower { flex: 1; min-height: 0; display: flex; border-top: 1px solid var(--hv-border); }\n\n.hv-flow-editor { display: flex; flex-direction: column; min-height: 0; flex: 1; }\n.hv-flow-head { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--hv-border); flex-wrap: wrap; }\n.hv-flow-title { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; color: var(--hv-muted); }\n.hv-flow-name-input { height: 30px; width: 190px; font-weight: 600; }\n.hv-flow-desc-input { height: 30px; flex: 1; min-width: 160px; max-width: 360px; }\n.hv-flow-stop { white-space: nowrap; }\n.hv-flow-steps { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px 14px; display: flex; flex-direction: column; gap: 8px; }\n\n.hv-check { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--hv-muted); white-space: nowrap; cursor: pointer; }\n.hv-check input { margin: 0; }\n\n.hv-step { border: 1px solid var(--hv-border); border-radius: 9px; background: var(--hv-panel-soft); }\n.hv-step-disabled { opacity: .55; }\n.hv-step-head { display: flex; align-items: center; gap: 8px; padding: 7px 9px; flex-wrap: wrap; }\n.hv-step-index { width: 22px; height: 22px; border-radius: 50%; background: var(--hv-accent-soft); color: var(--hv-accent); display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; flex: none; }\n.hv-step-request { height: 28px; max-width: 280px; min-width: 150px; }\n.hv-step-name { height: 28px; flex: 1; min-width: 120px; }\n.hv-step-delay { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--hv-muted); white-space: nowrap; }\n.hv-delay-input { width: 72px; height: 26px; padding: 2px 6px; font-size: 12px; }\n.hv-step-tools { display: flex; align-items: center; gap: 2px; margin-left: auto; }\n.hv-step-summary { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 10px 7px 40px; }\n.hv-step-body { display: flex; flex-direction: column; gap: 10px; padding: 4px 10px 10px 40px; }\n.hv-step-section { display: flex; flex-direction: column; gap: 4px; }\n.hv-step-section-head { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--hv-muted); }\n.hv-extract-grid { overflow-x: auto; }\n.hv-extract-grid .hv-rows-head, .hv-extract-grid .hv-rows-row { min-width: 760px; }\n\n.hv-flow-run { flex: 1; min-height: 0; display: flex; flex-direction: column; }\n.hv-run-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--hv-border); flex-wrap: wrap; }\n.hv-run-status { display: inline-flex; align-items: center; gap: 4px; border-radius: 10px; padding: 2px 8px; font-size: 11px; font-weight: 600; }\n.hv-run-pass { background: color-mix(in srgb, var(--hv-ok) 15%, transparent); color: var(--hv-ok); }\n.hv-run-fail { background: color-mix(in srgb, var(--hv-danger) 15%, transparent); color: var(--hv-danger); }\n.hv-run-name { font-size: 12.5px; }\n.hv-run-vars { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; padding: 6px 12px; border-bottom: 1px solid var(--hv-border); font-size: 11.5px; }\n.hv-chip-var { background: var(--hv-accent-soft); color: var(--hv-accent); font-family: var(--hv-mono); }\n\n.hv-timeline { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px 14px; display: flex; flex-direction: column; gap: 6px; }\n.hv-tl-step { border: 1px solid var(--hv-border); border-radius: 8px; overflow: hidden; }\n.hv-tl-ok { border-left: 3px solid var(--hv-ok); }\n.hv-tl-fail { border-left: 3px solid var(--hv-danger); }\n.hv-tl-head { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: var(--hv-panel-soft); color: inherit; font: inherit; padding: 6px 9px; cursor: pointer; text-align: left; }\n.hv-tl-head:hover { background: var(--hv-bg); }\n.hv-tl-mark { width: 16px; text-align: center; font-weight: 700; }\n.hv-tl-ok .hv-tl-mark { color: var(--hv-ok); }\n.hv-tl-fail .hv-tl-mark { color: var(--hv-danger); }\n.hv-tl-index { color: var(--hv-muted); font-size: 11px; width: 16px; }\n.hv-tl-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }\n.hv-tl-ms { color: var(--hv-muted); font-size: 11px; white-space: nowrap; }\n.hv-tl-body { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 10px 32px; border-top: 1px solid var(--hv-border); }\n.hv-tl-section { display: flex; flex-direction: column; gap: 3px; }\n.hv-tl-line { display: flex; align-items: center; gap: 8px; min-width: 0; }\n.hv-tl-url { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.hv-tl-extract { display: flex; flex-direction: column; gap: 3px; }\n.hv-tl-extract-row { display: flex; align-items: center; gap: 6px; font-size: 11.5px; }\n.hv-tl-extract-row code { word-break: break-all; }\n.hv-tl-extract-bad code { color: var(--hv-danger); }\n.hv-muted { color: var(--hv-muted); font-size: 11.5px; }\n\n.hv-run-history { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }\n.hv-run-history-row { display: flex; align-items: center; gap: 8px; width: 100%; border: 1px solid var(--hv-border); background: var(--hv-panel-soft); color: inherit; font: inherit; border-radius: 7px; padding: 6px 9px; cursor: pointer; text-align: left; }\n.hv-run-history-row:hover { background: var(--hv-bg); }\n.hv-run-history-name { font-weight: 600; font-size: 12px; min-width: 90px; }\n.hv-run-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }\n.hv-run-dot-ok { background: var(--hv-ok); }\n.hv-run-dot-fail { background: var(--hv-danger); }\n\n';
 
 // src/client/App.jsx
-var import_react7 = __toESM(require("react"), 1);
+var import_react9 = __toESM(require("react"), 1);
 
 // src/client/i18n.js
 var NS = "http-request-visual";
@@ -74,6 +74,8 @@ var ZH = {
   projectName: "\u9879\u76EE\u540D\u79F0",
   rename: "\u91CD\u547D\u540D",
   delete: "\u5220\u9664",
+  edit: "\u7F16\u8F91",
+  refresh: "\u5237\u65B0",
   cancel: "\u53D6\u6D88",
   create: "\u521B\u5EFA",
   save: "\u4FDD\u5B58",
@@ -104,6 +106,7 @@ var ZH = {
   value: "\u503C",
   secret: "\u5BC6\u94A5",
   type: "\u7C7B\u578B",
+  op: "\u8FD0\u7B97\u7B26",
   none: "\u65E0",
   bearer: "Bearer Token",
   basic: "Basic",
@@ -214,7 +217,72 @@ var ZH = {
   opGt: "\u5927\u4E8E",
   opLt: "\u5C0F\u4E8E",
   opExists: "\u5B58\u5728",
-  noAssertions: "\u6CA1\u6709\u65AD\u8A00"
+  noAssertions: "\u6CA1\u6709\u65AD\u8A00",
+  flows: "\u6D41\u7A0B",
+  flow: "\u6D41\u7A0B",
+  newFlow: "\u65B0\u5EFA\u6D41\u7A0B",
+  noFlows: "\u8FD8\u6CA1\u6709\u6D41\u7A0B",
+  noFlowsHint: "\u628A\u591A\u4E2A\u63A5\u53E3\u6309\u987A\u5E8F\u4E32\u8D77\u6765\u8FD0\u884C\uFF1A\u6BCF\u4E00\u6B65\u90FD\u80FD\u770B\u5230\u5165\u53C2\u4E0E\u51FA\u53C2\uFF0C\u4E0A\u4E00\u6B65\u7684\u54CD\u5E94\u53EF\u4EE5\u63D0\u53D6\u6210\u53D8\u91CF\u7ED9\u4E0B\u4E00\u6B65\u7528\u3002",
+  flowHint: "\u6309\u987A\u5E8F\u8C03\u7528\u5DF2\u4FDD\u5B58\u7684\u63A5\u53E3\uFF0C\u63D0\u53D6\u4E0A\u4E00\u6B65\u54CD\u5E94\u7ED9\u4E0B\u4E00\u6B65\u4F7F\u7528\u3002",
+  flowName: "\u6D41\u7A0B\u540D\u79F0",
+  flowNameRequired: "\u8BF7\u586B\u5199\u6D41\u7A0B\u540D\u79F0",
+  flowDescription: "\u6D41\u7A0B\u8BF4\u660E",
+  flowSteps: "\u6B65\u9AA4",
+  addStep: "\u6DFB\u52A0\u6B65\u9AA4",
+  selectRequest: "\u9009\u62E9\u63A5\u53E3",
+  pickRequest: "\u8BF7\u9009\u62E9\u63A5\u53E3",
+  stopOnFailure: "\u5931\u8D25\u540E\u505C\u6B62",
+  runFlow: "\u8FD0\u884C\u6D41\u7A0B",
+  runningFlow: "\u8FD0\u884C\u4E2D\u2026",
+  saveFlow: "\u4FDD\u5B58\u6D41\u7A0B",
+  flowSaved: "\u6D41\u7A0B\u5DF2\u4FDD\u5B58",
+  flowRunPassed: "\u6D41\u7A0B\u901A\u8FC7",
+  flowRunFailed: "\u6D41\u7A0B\u5931\u8D25",
+  flowDeleted: "\u6D41\u7A0B\u5DF2\u5220\u9664",
+  saveFirst: "\u8BF7\u5148\u4FDD\u5B58\u6D41\u7A0B",
+  stepsEmpty: "\u81F3\u5C11\u6DFB\u52A0\u4E00\u4E2A\u6B65\u9AA4",
+  stepDelay: "\u95F4\u9694(ms)",
+  stepEnabled: "\u542F\u7528",
+  extractVars: "\u63D0\u53D6\u53D8\u91CF",
+  extractHint: "\u4ECE\u54CD\u5E94\u63D0\u53D6\u53D8\u91CF\uFF0C\u4F9B\u540E\u7EED\u6B65\u9AA4 {{\u53D8\u91CF\u540D}} \u4F7F\u7528",
+  addExtract: "\u6DFB\u52A0\u63D0\u53D6",
+  variableName: "\u53D8\u91CF\u540D",
+  fromJson: "JSON \u8DEF\u5F84",
+  fromHeader: "\u54CD\u5E94\u5934",
+  fromStatus: "\u72B6\u6001\u7801",
+  fromBody: "\u6B63\u6587\u6B63\u5219",
+  pathPlaceholder: "data.token",
+  headerPlaceholder: "x-token",
+  regexPlaceholder: 'token="([^"]+)"',
+  requiredVar: "\u5FC5\u9700",
+  defaultValue: "\u9ED8\u8BA4\u503C",
+  removeStep: "\u5220\u9664\u6B65\u9AA4",
+  moveUp: "\u4E0A\u79FB",
+  moveDown: "\u4E0B\u79FB",
+  stepVars: "\u6B65\u9AA4\u53D8\u91CF",
+  stepAssertions: "\u9644\u52A0\u65AD\u8A00",
+  runVariables: "\u8FD0\u884C\u53D8\u91CF",
+  requestInput: "\u5165\u53C2",
+  responseOutput: "\u51FA\u53C2",
+  stepSkipped: "\u5DF2\u8DF3\u8FC7",
+  extracted: "\u5DF2\u63D0\u53D6",
+  flowRuns: "\u8FD0\u884C\u8BB0\u5F55",
+  lastRun: "\u6700\u8FD1\u8FD0\u884C",
+  noRunYet: "\u672A\u8FD0\u884C",
+  noRuns: "\u8FD8\u6CA1\u6709\u8FD0\u884C\u8BB0\u5F55\uFF0C\u70B9\u51FB\u300C\u8FD0\u884C\u6D41\u7A0B\u300D\u67E5\u770B\u6BCF\u4E00\u6B65\u7684\u8BF7\u6C42\u4E0E\u54CD\u5E94\u3002",
+  runHistory: "\u5386\u53F2\u8FD0\u884C",
+  clearRuns: "\u6E05\u7A7A\u8FD0\u884C\u8BB0\u5F55",
+  stepCount: "{n} \u6B65",
+  flowStepNumber: "\u7B2C {n} \u6B65",
+  requestNotFound: "\u63A5\u53E3\u4E0D\u5B58\u5728\u6216\u5DF2\u5220\u9664",
+  extractFailed: "\u63D0\u53D6\u5931\u8D25",
+  runAt: "\u8FD0\u884C\u4E8E",
+  viewRun: "\u67E5\u770B",
+  flowTotal: "\u603B\u8017\u65F6",
+  flowEnv: "\u73AF\u5883",
+  stepOutput: "\u54CD\u5E94",
+  stepInput: "\u8BF7\u6C42",
+  openFlow: "\u6253\u5F00\u6D41\u7A0B"
 };
 var EN = {
   nav: "API Console",
@@ -239,6 +307,8 @@ var EN = {
   projectName: "Project name",
   rename: "Rename",
   delete: "Delete",
+  edit: "Edit",
+  refresh: "Refresh",
   cancel: "Cancel",
   create: "Create",
   save: "Save",
@@ -269,6 +339,7 @@ var EN = {
   value: "Value",
   secret: "Secret",
   type: "Type",
+  op: "Operator",
   none: "None",
   bearer: "Bearer Token",
   basic: "Basic",
@@ -379,7 +450,72 @@ var EN = {
   opGt: "greater than",
   opLt: "less than",
   opExists: "exists",
-  noAssertions: "No assertions"
+  noAssertions: "No assertions",
+  flows: "Flows",
+  flow: "Flow",
+  newFlow: "New flow",
+  noFlows: "No flows yet",
+  noFlowsHint: "Chain saved requests in order; each step shows its request and response, and values can be extracted for later steps.",
+  flowHint: "Run saved requests in order and pass extracted values to later steps.",
+  flowName: "Flow name",
+  flowNameRequired: "Flow name is required",
+  flowDescription: "Description",
+  flowSteps: "Steps",
+  addStep: "Add step",
+  selectRequest: "Select request",
+  pickRequest: "Pick a request",
+  stopOnFailure: "Stop on failure",
+  runFlow: "Run flow",
+  runningFlow: "Running\u2026",
+  saveFlow: "Save flow",
+  flowSaved: "Flow saved",
+  flowRunPassed: "Flow passed",
+  flowRunFailed: "Flow failed",
+  flowDeleted: "Flow deleted",
+  saveFirst: "Save the flow first",
+  stepsEmpty: "Add at least one step",
+  stepDelay: "Delay (ms)",
+  stepEnabled: "Enabled",
+  extractVars: "Extract variables",
+  extractHint: "Extract values from the response for later steps as {{name}}.",
+  addExtract: "Add extraction",
+  variableName: "Variable",
+  fromJson: "JSON path",
+  fromHeader: "Header",
+  fromStatus: "Status",
+  fromBody: "Body regex",
+  pathPlaceholder: "data.token",
+  headerPlaceholder: "x-token",
+  regexPlaceholder: 'token="([^"]+)"',
+  requiredVar: "Required",
+  defaultValue: "Default",
+  removeStep: "Remove step",
+  moveUp: "Move up",
+  moveDown: "Move down",
+  stepVars: "Step variables",
+  stepAssertions: "Extra assertions",
+  runVariables: "Run variables",
+  requestInput: "Request",
+  responseOutput: "Response",
+  stepSkipped: "Skipped",
+  extracted: "Extracted",
+  flowRuns: "Runs",
+  lastRun: "Last run",
+  noRunYet: "Not run yet",
+  noRuns: 'No runs yet. Click "Run flow" to inspect each step.',
+  runHistory: "Run history",
+  clearRuns: "Clear runs",
+  stepCount: "{n} steps",
+  flowStepNumber: "Step {n}",
+  requestNotFound: "Request missing",
+  extractFailed: "Extraction failed",
+  runAt: "Ran at",
+  viewRun: "View",
+  flowTotal: "Total",
+  flowEnv: "Environment",
+  stepOutput: "Response",
+  stepInput: "Request",
+  openFlow: "Open flow"
 };
 var lang = (typeof navigator !== "undefined" && navigator.language ? navigator.language : "zh").toLowerCase().startsWith("zh") ? "zh" : "en";
 function t(key, params) {
@@ -530,6 +666,30 @@ var api = {
   },
   importPostman(collection, projectId) {
     return request("/import/postman", { method: "POST", body: { collection, projectId } });
+  },
+  flows(projectId) {
+    return request("/flows" + query({ projectId }));
+  },
+  createFlow(input) {
+    return request("/flows", { method: "POST", body: input });
+  },
+  updateFlow(id, input) {
+    return request("/flows/" + encodeURIComponent(id), { method: "PATCH", body: input });
+  },
+  deleteFlow(id) {
+    return request("/flows/" + encodeURIComponent(id), { method: "DELETE" });
+  },
+  runFlow(id, payload) {
+    return request("/flows/" + encodeURIComponent(id) + "/run", { method: "POST", body: payload });
+  },
+  flowRuns(id, limit) {
+    return request("/flows/" + encodeURIComponent(id) + "/runs" + query({ limit }));
+  },
+  clearFlowRuns(id) {
+    return request("/flows/" + encodeURIComponent(id) + "/runs", { method: "DELETE" });
+  },
+  getRun(id) {
+    return request("/runs/" + encodeURIComponent(id));
   }
 };
 
@@ -625,6 +785,29 @@ function relativeTime(iso) {
   if (diff < 864e5) return Math.floor(diff / 36e5) + " h";
   return new Date(then).toLocaleString();
 }
+function emptyFlow(projectId) {
+  return { id: "", projectId: projectId || "", name: "", description: "", stopOnFailure: true, steps: [] };
+}
+function emptyFlowStep(requestId) {
+  return { requestId: requestId || null, name: "", enabled: true, delayMs: 0, variables: [], assertions: [], extract: [] };
+}
+function emptyExtractor() {
+  return { variable: "", from: "json", path: "", header: "", regex: "", required: true, defaultValue: "" };
+}
+function fromServerFlow(flow) {
+  const base = emptyFlow(flow.projectId);
+  return {
+    ...base,
+    ...flow,
+    steps: (Array.isArray(flow.steps) ? flow.steps : []).map((step) => ({
+      ...emptyFlowStep(step.requestId),
+      ...step,
+      variables: Array.isArray(step.variables) ? step.variables : [],
+      assertions: Array.isArray(step.assertions) ? step.assertions : [],
+      extract: (Array.isArray(step.extract) ? step.extract : []).map((item) => ({ ...emptyExtractor(), ...item }))
+    }))
+  };
+}
 var METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 var BODY_TYPES = ["none", "json", "text", "xml", "urlencoded", "formdata", "binary"];
 var AUTH_TYPES = ["none", "bearer", "basic", "apiKey"];
@@ -650,6 +833,12 @@ function useApp() {
   const [response, setResponse] = (0, import_react.useState)(null);
   const [history, setHistory] = (0, import_react.useState)([]);
   const [sending, setSending] = (0, import_react.useState)(false);
+  const [mode, setMode] = (0, import_react.useState)("requests");
+  const [flowId, setFlowId] = (0, import_react.useState)("");
+  const [flowDraft, setFlowDraft] = (0, import_react.useState)(null);
+  const [flowRuns, setFlowRuns] = (0, import_react.useState)([]);
+  const [activeRun, setActiveRun] = (0, import_react.useState)(null);
+  const [running, setRunning] = (0, import_react.useState)(false);
   const [toast, setToast] = (0, import_react.useState)(null);
   const toastTimer = (0, import_react.useRef)(null);
   const dirtyRef = (0, import_react.useRef)(false);
@@ -675,6 +864,17 @@ function useApp() {
     try {
       const data = await api.history(pid, 100);
       setHistory(Array.isArray(data.history) ? data.history : []);
+    } catch {
+    }
+  }, []);
+  const loadFlowRuns = (0, import_react.useCallback)(async (fid) => {
+    if (!fid) {
+      setFlowRuns([]);
+      return;
+    }
+    try {
+      const data = await api.flowRuns(fid, 20);
+      setFlowRuns(Array.isArray(data.runs) ? data.runs : []);
     } catch {
     }
   }, []);
@@ -732,6 +932,11 @@ function useApp() {
     setDraft(emptyRequest(projectId));
     setDirty(false);
     setResponse(null);
+    setFlowId("");
+    setFlowDraft(null);
+    setFlowRuns([]);
+    setActiveRun(null);
+    setRunning(false);
   }, [projectId, loadHistory]);
   (0, import_react.useEffect)(() => {
     const tick = () => {
@@ -764,6 +969,11 @@ function useApp() {
     return (store.requests || []).filter((item) => item.projectId === projectId);
   }, [store, projectId]);
   const selectedRequest = (0, import_react.useMemo)(() => requests.find((item) => item.id === requestId) || null, [requests, requestId]);
+  const flows = (0, import_react.useMemo)(() => {
+    if (!store) return [];
+    return (store.flows || []).filter((item) => item.projectId === projectId);
+  }, [store, projectId]);
+  const selectedFlow = (0, import_react.useMemo)(() => flows.find((item) => item.id === flowId) || null, [flows, flowId]);
   const environments = (0, import_react.useMemo)(() => {
     if (!store) return [];
     return (store.environments || []).filter((item) => item.projectId === null || item.projectId === projectId);
@@ -781,6 +991,7 @@ function useApp() {
     if (!store) return;
     const found = (store.requests || []).find((item) => item.id === id);
     if (!found) return;
+    setMode("requests");
     setRequestId(id);
     setDraft(fromServer(found));
     setDirty(false);
@@ -789,6 +1000,7 @@ function useApp() {
   const loadFromHistory = (0, import_react.useCallback)((entry) => {
     const request2 = fromServer(entry.request || { projectId: entry.projectId });
     request2.name = request2.name || entry.method + " " + entry.url;
+    setMode("requests");
     setRequestId("");
     setDraft({ ...request2, projectId: entry.projectId });
     setDirty(false);
@@ -804,6 +1016,7 @@ function useApp() {
     });
   }, []);
   const newRequest = (0, import_react.useCallback)(() => {
+    setMode("requests");
     setRequestId("");
     setDraft(emptyRequest(projectRef.current));
     setDirty(true);
@@ -1002,6 +1215,128 @@ function useApp() {
       notify(err && err.message ? err.message : t("errorGeneric"), "error");
     }
   }, [refresh, notify]);
+  const selectMode = (0, import_react.useCallback)((next) => {
+    setMode(next === "flows" ? "flows" : "requests");
+  }, []);
+  const selectFlow = (0, import_react.useCallback)((id) => {
+    if (!store) return;
+    const found = (store.flows || []).find((item) => item.id === id);
+    if (!found) return;
+    setMode("flows");
+    setFlowId(id);
+    setFlowDraft(fromServerFlow(found));
+    setActiveRun(null);
+    loadFlowRuns(id);
+  }, [store, loadFlowRuns]);
+  const newFlow = (0, import_react.useCallback)(() => {
+    setMode("flows");
+    setFlowId("");
+    setFlowDraft(emptyFlow(projectRef.current));
+    setActiveRun(null);
+    setFlowRuns([]);
+  }, []);
+  const updateFlowDraft = (0, import_react.useCallback)((patch) => {
+    setFlowDraft((current) => current ? { ...current, ...patch } : current);
+  }, []);
+  const setFlowSteps = (0, import_react.useCallback)((steps) => {
+    setFlowDraft((current) => current ? { ...current, steps: Array.isArray(steps) ? steps : [] } : current);
+  }, []);
+  const saveFlow = (0, import_react.useCallback)(async () => {
+    const current = flowDraft;
+    if (!current) return null;
+    if (projectRef.current === "") {
+      notify(t("selectProjectFirst"), "warn");
+      return null;
+    }
+    if (!current.name || String(current.name).trim() === "") {
+      notify(t("flowNameRequired"), "warn");
+      return null;
+    }
+    if (!Array.isArray(current.steps) || current.steps.length === 0) {
+      notify(t("stepsEmpty"), "warn");
+      return null;
+    }
+    const payload = {
+      projectId: projectRef.current,
+      name: String(current.name).trim(),
+      description: current.description || "",
+      stopOnFailure: current.stopOnFailure !== false,
+      steps: current.steps
+    };
+    try {
+      const out = flowId ? await api.updateFlow(flowId, payload) : await api.createFlow(payload);
+      setFlowId(out.flow.id);
+      setFlowDraft(fromServerFlow(out.flow));
+      notify(t("flowSaved"));
+      await refresh();
+      await loadFlowRuns(out.flow.id);
+      return out.flow;
+    } catch (err) {
+      notify(err && err.message ? err.message : t("errorGeneric"), "error");
+      return null;
+    }
+  }, [flowDraft, flowId, refresh, loadFlowRuns, notify]);
+  const runFlow = (0, import_react.useCallback)(async () => {
+    if (!flowId) {
+      notify(t("saveFirst"), "warn");
+      return null;
+    }
+    setRunning(true);
+    setActiveRun(null);
+    try {
+      const out = await api.runFlow(flowId, {
+        variables: {},
+        environment: activeEnvironmentId || void 0,
+        stopOnFailure: flowDraft ? flowDraft.stopOnFailure !== false : true
+      });
+      setActiveRun(out.run || null);
+      await refresh();
+      await loadFlowRuns(flowId);
+      const passed = out.run && out.run.status === "passed";
+      notify(passed ? t("flowRunPassed") : t("flowRunFailed"), passed ? "info" : "warn");
+      return out.run || null;
+    } catch (err) {
+      notify(err && err.message ? err.message : t("errorGeneric"), "error");
+      return null;
+    } finally {
+      setRunning(false);
+    }
+  }, [flowId, flowDraft, activeEnvironmentId, refresh, loadFlowRuns, notify]);
+  const removeFlow = (0, import_react.useCallback)(async (id) => {
+    try {
+      await api.deleteFlow(id);
+      if (id === flowId) {
+        setFlowId("");
+        setFlowDraft(null);
+        setActiveRun(null);
+        setFlowRuns([]);
+      }
+      notify(t("flowDeleted"));
+      await refresh();
+    } catch (err) {
+      notify(err && err.message ? err.message : t("errorGeneric"), "error");
+    }
+  }, [flowId, refresh, notify]);
+  const loadRun = (0, import_react.useCallback)(async (runId) => {
+    try {
+      const data = await api.getRun(runId);
+      setActiveRun(data.run || null);
+      setMode("flows");
+    } catch (err) {
+      notify(err && err.message ? err.message : t("errorGeneric"), "error");
+    }
+  }, [notify]);
+  const clearFlowRuns = (0, import_react.useCallback)(async () => {
+    if (!flowId) return;
+    try {
+      await api.clearFlowRuns(flowId);
+      setFlowRuns([]);
+      setActiveRun(null);
+      notify(t("historyCleared"));
+    } catch (err) {
+      notify(err && err.message ? err.message : t("errorGeneric"), "error");
+    }
+  }, [flowId, notify]);
   return {
     booting,
     error,
@@ -1022,6 +1357,14 @@ function useApp() {
     environments,
     activeEnvironmentId,
     activeEnvironment,
+    mode,
+    flows,
+    flowId,
+    selectedFlow,
+    flowDraft,
+    flowRuns,
+    activeRun,
+    running,
     actions: {
       notify,
       refresh,
@@ -1042,7 +1385,17 @@ function useApp() {
       createEnvironment,
       updateEnvironment,
       deleteEnvironment,
-      activateEnvironment
+      activateEnvironment,
+      selectMode,
+      selectFlow,
+      newFlow,
+      updateFlowDraft,
+      setFlowSteps,
+      saveFlow,
+      runFlow,
+      removeFlow,
+      loadRun,
+      clearFlowRuns
     }
   };
 }
@@ -1065,6 +1418,7 @@ var PATHS = {
   refresh: "M13 8a5 5 0 1 1-1.5-3.5 M13 3v3h-3",
   close: "M4 4l8 8 M12 4l-8 8",
   chevronDown: "M4 6l4 4 4-4",
+  chevronUp: "M4 10l4-4 4 4",
   chevronRight: "M6 4l4 4-4 4",
   check: "M3 8l3 3 7-7",
   edit: "M3 13l1-3 7-7 2 2-7 7-3 1z",
@@ -1263,7 +1617,7 @@ function Spinner({ label }) {
 // src/client/components/Sidebar.jsx
 var h2 = import_react3.default.createElement;
 function Sidebar({ app, onManageEnvironments, onCreateProject }) {
-  const [mode, setMode] = (0, import_react3.useState)("requests");
+  const mode = app.mode || "requests";
   const [search, setSearch] = (0, import_react3.useState)("");
   const [collapsed, setCollapsed] = (0, import_react3.useState)({});
   const collections = app.store ? app.store.collections || [] : [];
@@ -1310,14 +1664,20 @@ function Sidebar({ app, onManageEnvironments, onCreateProject }) {
       h2(
         "div",
         { className: "hv-segment" },
-        h2("button", { type: "button", className: "hv-segment-btn" + (mode === "requests" ? " hv-segment-active" : ""), onClick: () => setMode("requests") }, t("requests"), h2("span", { className: "hv-count" }, String(app.requests.length))),
-        h2("button", { type: "button", className: "hv-segment-btn" + (mode === "history" ? " hv-segment-active" : ""), onClick: () => setMode("history") }, t("history"), h2("span", { className: "hv-count" }, String(app.history.length)))
+        h2("button", { type: "button", className: "hv-segment-btn" + (mode === "requests" ? " hv-segment-active" : ""), onClick: () => app.actions.selectMode("requests") }, t("requests"), h2("span", { className: "hv-count" }, String(app.requests.length))),
+        h2("button", { type: "button", className: "hv-segment-btn" + (mode === "flows" ? " hv-segment-active" : ""), onClick: () => app.actions.selectMode("flows") }, t("flows"), h2("span", { className: "hv-count" }, String(app.flows.length))),
+        h2("button", { type: "button", className: "hv-segment-btn" + (mode === "history" ? " hv-segment-active" : ""), onClick: () => app.actions.selectMode("history") }, t("history"), h2("span", { className: "hv-count" }, String(app.history.length)))
       ),
       h2(
         "div",
         { className: "hv-sidebar-tools" },
-        h2("div", { className: "hv-search" }, h2(Icon, { name: "search", size: 14 }), h2(TextInput, { value: search, placeholder: t("searchPlaceholder"), onChange: (event) => setSearch(event.target.value) })),
-        h2("button", { type: "button", className: "hv-iconbtn hv-iconbtn-primary", title: t("newRequest"), onClick: app.actions.newRequest }, h2(Icon, { name: "plus" }))
+        mode === "flows" ? h2("div", { className: "hv-hint hv-flow-tools-hint" }, t("flowHint")) : h2("div", { className: "hv-search" }, h2(Icon, { name: "search", size: 14 }), h2(TextInput, { value: search, placeholder: t("searchPlaceholder"), onChange: (event) => setSearch(event.target.value) })),
+        h2("button", {
+          type: "button",
+          className: "hv-iconbtn hv-iconbtn-primary",
+          title: mode === "flows" ? t("newFlow") : t("newRequest"),
+          onClick: mode === "flows" ? app.actions.newFlow : app.actions.newRequest
+        }, h2(Icon, { name: "plus" }))
       )
     ),
     !app.project ? h2(
@@ -1370,6 +1730,34 @@ function Sidebar({ app, onManageEnvironments, onCreateProject }) {
           ))
         );
       })
+    ) : mode === "flows" ? h2(
+      "div",
+      { className: "hv-list" },
+      app.flows.length === 0 ? h2(Empty, { icon: "layers", title: t("noFlows"), text: t("noFlowsHint") }) : app.flows.map((flow) => h2(
+        "div",
+        { key: flow.id, className: "hv-flow" + (flow.id === app.flowId ? " hv-flow-active" : ""), onClick: () => app.actions.selectFlow(flow.id), role: "button", tabIndex: 0 },
+        h2(
+          "div",
+          { className: "hv-flow-top" },
+          h2("span", { className: "hv-flow-name" }, flow.name),
+          h2("span", { className: "hv-count" }, t("stepCount", { n: flow.steps.length }))
+        ),
+        flow.description ? h2("div", { className: "hv-flow-desc" }, flow.description) : null,
+        h2(
+          "div",
+          { className: "hv-flow-foot" },
+          h2("span", { className: "hv-flow-flag" }, flow.stopOnFailure ? t("stopOnFailure") : ""),
+          h2("button", {
+            type: "button",
+            className: "hv-iconbtn hv-iconbtn-danger",
+            title: t("delete"),
+            onClick: (event) => {
+              event.stopPropagation();
+              if (window.confirm(t("deleteConfirm"))) app.actions.removeFlow(flow.id);
+            }
+          }, h2(Icon, { name: "trash", size: 13 }))
+        )
+      ))
     ) : h2(
       "div",
       { className: "hv-list" },
@@ -1400,7 +1788,7 @@ function Sidebar({ app, onManageEnvironments, onCreateProject }) {
       "div",
       { className: "hv-sidebar-foot" },
       h2("button", { type: "button", className: "hv-ghost-btn", onClick: onManageEnvironments }, h2(Icon, { name: "settings", size: 14 }), t("environments")),
-      mode === "history" && app.history.length > 0 ? h2("button", { type: "button", className: "hv-ghost-btn hv-danger-text", onClick: app.actions.clearHistory }, t("clearHistory")) : null
+      mode === "history" && app.history.length > 0 ? h2("button", { type: "button", className: "hv-ghost-btn hv-danger-text", onClick: app.actions.clearHistory }, t("clearHistory")) : mode === "flows" && app.flowId !== "" && app.flowRuns.length > 0 ? h2("button", { type: "button", className: "hv-ghost-btn hv-danger-text", onClick: app.actions.clearFlowRuns }, t("clearRuns")) : null
     )
   );
 }
@@ -1417,7 +1805,7 @@ function RequestEditor({ app }) {
   const draft = app.draft;
   const actions = app.actions;
   const bodyOptions = (0, import_react4.useMemo)(() => BODY_TYPES.map((value) => ({ value, label: t(BODY_LABELS[value] || value) })), []);
-  const assertionTypeOptions = (0, import_react4.useMemo)(() => ASSERTION_TYPES.map((value) => ({ value, label: t(ASSERTION_LABELS[value]) })), []);
+  const assertionTypeOptions2 = (0, import_react4.useMemo)(() => ASSERTION_TYPES.map((value) => ({ value, label: t(ASSERTION_LABELS[value]) })), []);
   const opOptions = (0, import_react4.useMemo)(() => ASSERTION_OPS.map((value) => ({ value, label: t(OP_LABELS[value] || value) })), []);
   const authOptions = (0, import_react4.useMemo)(() => AUTH_TYPES.map((value) => ({ value, label: value === "none" ? t("none") : value === "bearer" ? t("bearer") : value === "basic" ? t("basic") : t("apiKey") })), []);
   const collections = (app.store && app.store.collections ? app.store.collections : []).filter((item) => item.projectId === app.projectId);
@@ -1566,7 +1954,7 @@ function RequestEditor({ app }) {
           addLabel: t("add"),
           emptyText: t("assertionsEmpty"),
           columns: [
-            { key: "type", header: t("type"), width: "110px", type: "select", options: assertionTypeOptions },
+            { key: "type", header: t("type"), width: "110px", type: "select", options: assertionTypeOptions2 },
             { key: "op", header: "", width: "96px", type: "select", options: opOptions },
             { key: "path", header: "JSON path", placeholder: "$.data.id" },
             { key: "header", header: "Header", placeholder: "content-type" },
@@ -1798,19 +2186,435 @@ function draftOrEmpty(app) {
   return app.draft ? app.draft.method : "";
 }
 
-// src/client/components/EnvironmentModal.jsx
+// src/client/components/FlowEditor.jsx
 var import_react6 = __toESM(require("react"), 1);
 var h5 = import_react6.default.createElement;
+function assertionTypeOptions() {
+  return ASSERTION_TYPES.map((value) => ({ value, label: t("assertion" + value.charAt(0).toUpperCase() + value.slice(1)) }));
+}
+function assertionOpOptions() {
+  return ASSERTION_OPS.map((value) => ({ value, label: t("op" + value.charAt(0).toUpperCase() + value.slice(1)) }));
+}
+function extractFromOptions() {
+  return [
+    { value: "json", label: t("fromJson") },
+    { value: "header", label: t("fromHeader") },
+    { value: "status", label: t("fromStatus") },
+    { value: "body", label: t("fromBody") }
+  ];
+}
+function requestLabel(request2) {
+  return String(request2.method || "GET") + " " + String(request2.name || request2.url || "");
+}
+function FlowEditor({ app }) {
+  const flow = app.flowDraft;
+  const requests = app.requests || [];
+  const [expanded, setExpanded] = (0, import_react6.useState)({});
+  const [busy, setBusy] = (0, import_react6.useState)(false);
+  if (!flow) {
+    return h5(Empty, { icon: "layers", title: t("noFlows"), text: t("noFlowsHint") });
+  }
+  const steps = Array.isArray(flow.steps) ? flow.steps : [];
+  const patchFlow = (patch) => app.actions.updateFlowDraft(patch);
+  const setSteps = (next) => app.actions.setFlowSteps(next);
+  const patchStep = (index, patch) => setSteps(steps.map((step, position) => position === index ? { ...step, ...patch } : step));
+  const removeStep = (index) => setSteps(steps.filter((step, position) => position !== index));
+  const moveStep = (index, delta) => {
+    const target = index + delta;
+    if (target < 0 || target >= steps.length) return;
+    const next = steps.slice();
+    const [item] = next.splice(index, 1);
+    next.splice(target, 0, item);
+    setSteps(next);
+  };
+  const addStep = () => {
+    const first = requests[0];
+    setSteps(steps.concat([emptyFlowStep(first ? first.id : null)]));
+  };
+  const toggle = (index) => setExpanded((current) => ({ ...current, [index]: !current[index] }));
+  const requestOptions = [{ value: "", label: t("pickRequest") }].concat(requests.map((request2) => ({ value: request2.id, label: requestLabel(request2) })));
+  const save = async () => {
+    setBusy(true);
+    try {
+      await app.actions.saveFlow();
+    } finally {
+      setBusy(false);
+    }
+  };
+  const run = async () => {
+    setBusy(true);
+    try {
+      await app.actions.runFlow();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return h5(
+    "div",
+    { className: "hv-flow-editor" },
+    h5(
+      "div",
+      { className: "hv-flow-head" },
+      h5("div", { className: "hv-flow-title" }, h5(Icon, { name: "layers", size: 15 }), t("flow")),
+      h5(TextInput, { className: "hv-flow-name-input", value: flow.name || "", placeholder: t("flowName"), onChange: (event) => patchFlow({ name: event.target.value }) }),
+      h5(TextInput, { className: "hv-flow-desc-input", value: flow.description || "", placeholder: t("flowDescription"), onChange: (event) => patchFlow({ description: event.target.value }) }),
+      h5(
+        "label",
+        { className: "hv-check hv-flow-stop" },
+        h5("input", { type: "checkbox", checked: flow.stopOnFailure !== false, onChange: (event) => patchFlow({ stopOnFailure: event.target.checked }) }),
+        t("stopOnFailure")
+      ),
+      h5("div", { className: "hv-spacer" }),
+      h5("button", { type: "button", className: "hv-ghost-btn", onClick: addStep }, h5(Icon, { name: "plus", size: 14 }), t("addStep")),
+      h5("button", { type: "button", className: "hv-ghost-btn", onClick: save, disabled: busy }, h5(Icon, { name: "save", size: 14 }), t("saveFlow")),
+      h5("button", { type: "button", className: "hv-primary-btn", onClick: run, disabled: busy || app.running || flow.id === "" }, h5(Icon, { name: "play", size: 14 }), app.running ? t("runningFlow") : t("runFlow"))
+    ),
+    flow.id === "" ? h5("div", { className: "hv-hint" }, t("saveFirst")) : null,
+    h5(
+      "div",
+      { className: "hv-flow-steps" },
+      steps.length === 0 ? h5(
+        Empty,
+        { icon: "layers", title: t("stepsEmpty"), text: t("flowHint") },
+        h5("button", { type: "button", className: "hv-primary-btn", onClick: addStep }, h5(Icon, { name: "plus", size: 14 }), t("addStep"))
+      ) : steps.map((step, index) => {
+        const open = expanded[index] === true;
+        const selected = requests.find((request2) => request2.id === step.requestId) || null;
+        const extract = Array.isArray(step.extract) ? step.extract : [];
+        const variables = Array.isArray(step.variables) ? step.variables : [];
+        const assertions = Array.isArray(step.assertions) ? step.assertions : [];
+        return h5(
+          "div",
+          { key: step.id || "step-" + index, className: "hv-step" + (step.enabled === false ? " hv-step-disabled" : "") },
+          h5(
+            "div",
+            { className: "hv-step-head" },
+            h5("span", { className: "hv-step-index" }, String(index + 1)),
+            h5(Select, {
+              className: "hv-step-request",
+              value: step.requestId || "",
+              options: requestOptions,
+              onChange: (event) => patchStep(index, { requestId: event.target.value === "" ? null : event.target.value })
+            }),
+            h5(TextInput, {
+              className: "hv-step-name",
+              value: step.name || "",
+              placeholder: selected ? selected.name : t("name"),
+              onChange: (event) => patchStep(index, { name: event.target.value })
+            }),
+            h5(
+              "label",
+              { className: "hv-check" },
+              h5("input", { type: "checkbox", checked: step.enabled !== false, onChange: (event) => patchStep(index, { enabled: event.target.checked }) }),
+              t("stepEnabled")
+            ),
+            h5(
+              "label",
+              { className: "hv-step-delay" },
+              h5("span", null, t("stepDelay")),
+              h5("input", {
+                type: "number",
+                className: "hv-input hv-delay-input",
+                min: 0,
+                max: 1e4,
+                step: 100,
+                value: step.delayMs || 0,
+                onChange: (event) => patchStep(index, { delayMs: Number(event.target.value) || 0 })
+              })
+            ),
+            h5(
+              "div",
+              { className: "hv-step-tools" },
+              h5("button", { type: "button", className: "hv-iconbtn", title: t("moveUp"), onClick: () => moveStep(index, -1), disabled: index === 0 }, h5(Icon, { name: "chevronUp", size: 13 })),
+              h5("button", { type: "button", className: "hv-iconbtn", title: t("moveDown"), onClick: () => moveStep(index, 1), disabled: index === steps.length - 1 }, h5(Icon, { name: "chevronDown", size: 13 })),
+              h5("button", { type: "button", className: "hv-ghost-btn", onClick: () => toggle(index) }, open ? t("close") : t("extractVars")),
+              h5("button", { type: "button", className: "hv-iconbtn hv-iconbtn-danger", title: t("removeStep"), onClick: () => removeStep(index) }, h5(Icon, { name: "trash", size: 13 }))
+            )
+          ),
+          extract.length > 0 ? h5(
+            "div",
+            { className: "hv-step-summary" },
+            h5("span", { className: "hv-badge hv-badge-soft" }, t("extractVars") + ": " + extract.map((item) => item.variable).filter(Boolean).join(", ")),
+            variables.length > 0 ? h5("span", { className: "hv-badge hv-badge-soft" }, t("stepVars") + ": " + String(variables.length)) : null,
+            assertions.length > 0 ? h5("span", { className: "hv-badge hv-badge-soft" }, t("stepAssertions") + ": " + String(assertions.length)) : null
+          ) : null,
+          open ? h5(
+            "div",
+            { className: "hv-step-body" },
+            h5(
+              "div",
+              { className: "hv-step-section" },
+              h5("div", { className: "hv-step-section-head" }, h5(Icon, { name: "download", size: 13 }), t("extractVars"), h5("span", { className: "hv-hint" }, t("extractHint"))),
+              h5(
+                "div",
+                { className: "hv-extract-grid" },
+                h5(RowsEditor, {
+                  rows: extract,
+                  emptyText: t("extractHint"),
+                  addLabel: t("addExtract"),
+                  columns: [
+                    { key: "variable", header: t("variableName"), width: "1.1fr" },
+                    { key: "from", header: t("type"), type: "select", options: extractFromOptions(), width: "1.1fr" },
+                    { key: "path", header: t("fromJson"), placeholder: t("pathPlaceholder"), width: "1.4fr" },
+                    { key: "header", header: t("fromHeader"), placeholder: t("headerPlaceholder"), width: "1fr" },
+                    { key: "regex", header: t("fromBody"), placeholder: t("regexPlaceholder"), width: "1.6fr" },
+                    { key: "required", header: t("requiredVar"), type: "checkbox" },
+                    { key: "defaultValue", header: t("defaultValue"), width: "1fr" }
+                  ],
+                  onChange: (rows) => patchStep(index, { extract: rows })
+                })
+              )
+            ),
+            h5(
+              "div",
+              { className: "hv-step-section" },
+              h5("div", { className: "hv-step-section-head" }, h5(Icon, { name: "globe", size: 13 }), t("stepVars")),
+              h5(RowsEditor, {
+                rows: variables,
+                emptyText: t("stepVars"),
+                addLabel: t("add"),
+                columns: [
+                  { key: "key", header: t("key"), width: "1.2fr" },
+                  { key: "value", header: t("value"), width: "2fr" },
+                  { key: "secret", header: t("secret"), type: "checkbox" },
+                  { key: "enabled", header: t("stepEnabled"), type: "checkbox" }
+                ],
+                onChange: (rows) => patchStep(index, { variables: rows })
+              })
+            ),
+            h5(
+              "div",
+              { className: "hv-step-section" },
+              h5("div", { className: "hv-step-section-head" }, h5(Icon, { name: "check", size: 13 }), t("stepAssertions")),
+              h5(RowsEditor, {
+                rows: assertions,
+                emptyText: t("noAssertions"),
+                addLabel: t("add"),
+                columns: [
+                  { key: "type", header: t("type"), type: "select", options: assertionTypeOptions(), width: "1fr" },
+                  { key: "op", header: t("type"), type: "select", options: assertionOpOptions(), width: "0.9fr" },
+                  { key: "path", header: t("assertionJson"), placeholder: "$.data.id", width: "1.4fr" },
+                  { key: "header", header: t("assertionHeader"), width: "1fr" },
+                  { key: "expected", header: t("expected"), width: "1.2fr" },
+                  { key: "enabled", header: t("stepEnabled"), type: "checkbox" }
+                ],
+                onChange: (rows) => patchStep(index, { assertions: rows })
+              })
+            )
+          ) : null
+        );
+      })
+    )
+  );
+}
+
+// src/client/components/FlowRunPanel.jsx
+var import_react7 = __toESM(require("react"), 1);
+var h6 = import_react7.default.createElement;
+function headersTable(rows, title) {
+  const list = Array.isArray(rows) ? rows : [];
+  if (list.length === 0) return null;
+  return h6(
+    "div",
+    { className: "hv-tl-section" },
+    h6("div", { className: "hv-subhead" }, title),
+    h6(
+      "div",
+      { className: "hv-table-wrap" },
+      h6(
+        "table",
+        { className: "hv-table" },
+        h6("tbody", null, list.map((row, index) => h6(
+          "tr",
+          { key: index },
+          h6("td", { className: "hv-mono" }, String(row.key || "")),
+          h6("td", { className: "hv-mono" }, String(row.value === void 0 ? "" : row.value))
+        )))
+      )
+    )
+  );
+}
+function stepDetail(step) {
+  const request2 = step.request || null;
+  const response = step.response || null;
+  const assertions = step.assertions || { passed: 0, total: 0, results: [] };
+  const extract = step.extract || {};
+  const extractKeys = Object.keys(extract);
+  return h6(
+    "div",
+    { className: "hv-tl-body" },
+    step.error ? h6("div", { className: "hv-error-banner" }, h6(Icon, { name: "alert", size: 13 }), (step.error.code || "error") + " \xB7 " + String(step.error.message || "")) : null,
+    step.skipped === true ? h6("div", { className: "hv-hint" }, t("stepSkipped")) : null,
+    request2 ? h6(
+      "div",
+      { className: "hv-tl-section" },
+      h6("div", { className: "hv-subhead" }, t("stepInput")),
+      h6(
+        "div",
+        { className: "hv-tl-line" },
+        h6(MethodBadge, { method: request2.method }),
+        h6("code", { className: "hv-mono hv-tl-url" }, String(request2.url || ""))
+      ),
+      headersTable(request2.headers, t("requestHeaders")),
+      h6("pre", { className: "hv-pre hv-mono hv-pre-sm" }, request2.bodyPreview ? prettyBody(request2.bodyPreview, "") : t("requestBodyEmpty"))
+    ) : null,
+    response ? h6(
+      "div",
+      { className: "hv-tl-section" },
+      h6("div", { className: "hv-subhead" }, t("stepOutput")),
+      h6(
+        "div",
+        { className: "hv-tl-line" },
+        h6(StatusBadge, { status: response.status }),
+        h6("span", { className: "hv-muted" }, String(response.statusText || "")),
+        h6("span", { className: "hv-muted" }, formatMs(response.ms || step.ms)),
+        h6("span", { className: "hv-muted" }, formatBytes(response.size))
+      ),
+      headersTable(response.headers, t("responseHeaders")),
+      h6("pre", { className: "hv-pre hv-mono hv-pre-sm" }, response.binary ? t("binaryBody") : response.bodyText ? prettyBody(response.bodyText, response.contentType) : t("responseBodyEmpty"))
+    ) : null,
+    assertions.results && assertions.results.length > 0 ? h6(
+      "div",
+      { className: "hv-tl-section" },
+      h6("div", { className: "hv-subhead" }, t("assertionsSummary") + " " + assertions.passed + "/" + assertions.total),
+      h6("div", { className: "hv-assert-list" }, assertions.results.map((item) => h6(
+        "div",
+        { key: item.index, className: "hv-assert" + (item.passed ? " hv-assert-pass" : " hv-assert-fail") },
+        h6("span", { className: "hv-assert-mark" }, h6(Icon, { name: item.passed ? "check" : "close", size: 12 })),
+        h6(
+          "div",
+          { className: "hv-assert-main" },
+          h6("div", { className: "hv-assert-title" }, item.type + (item.path ? " " + item.path : "") + (item.header ? " " + item.header : "") + " " + item.op + " " + String(item.expected)),
+          item.error ? h6("div", { className: "hv-assert-hint" }, item.error) : null
+        ),
+        h6("div", { className: "hv-assert-actual" }, t("actual") + ": " + String(item.actual))
+      )))
+    ) : null,
+    extractKeys.length > 0 ? h6(
+      "div",
+      { className: "hv-tl-section" },
+      h6("div", { className: "hv-subhead" }, t("extractVars")),
+      h6("div", { className: "hv-tl-extract" }, extractKeys.map((key) => {
+        const item = extract[key] || {};
+        return h6(
+          "div",
+          { key, className: "hv-tl-extract-row" + (item.ok === true ? "" : " hv-tl-extract-bad") },
+          h6("span", { className: "hv-badge hv-badge-soft" }, key),
+          h6("code", { className: "hv-mono" }, item.ok === true ? String(item.value) : item.error || t("extractFailed")),
+          item.from ? h6("span", { className: "hv-muted" }, item.from) : null
+        );
+      }))
+    ) : null
+  );
+}
+function FlowRunPanel({ app }) {
+  const run = app.activeRun;
+  const runs = app.flowRuns || [];
+  const [open, setOpen] = (0, import_react7.useState)({});
+  const [tab, setTab] = (0, import_react7.useState)("steps");
+  if (!run) {
+    return h6(
+      "section",
+      { className: "hv-flow-run" },
+      runs.length === 0 ? h6(Empty, { icon: "play", title: t("noRuns"), text: app.flowDraft && app.flowDraft.id === "" ? t("saveFirst") : t("flowHint") }) : h6(
+        "div",
+        { className: "hv-run-history" },
+        h6("div", { className: "hv-subhead" }, t("runHistory")),
+        runs.map((item) => h6(
+          "button",
+          {
+            key: item.id,
+            type: "button",
+            className: "hv-run-history-row",
+            onClick: () => app.actions.loadRun(item.id)
+          },
+          h6("span", { className: "hv-run-dot " + (item.status === "passed" ? "hv-run-dot-ok" : "hv-run-dot-fail") }),
+          h6("span", { className: "hv-run-history-name" }, item.flowName || ""),
+          h6("span", { className: "hv-muted" }, item.executedSteps + "/" + item.stepCount + " " + t("flowSteps")),
+          h6("span", { className: "hv-muted" }, formatMs(item.ms)),
+          h6("span", { className: "hv-muted" }, relativeTime(item.startedAt || "")),
+          h6(Icon, { name: "chevronRight", size: 13 })
+        ))
+      )
+    );
+  }
+  const passed = run.status === "passed";
+  const variables = run.variables || {};
+  const variableKeys = Object.keys(variables);
+  return h6(
+    "section",
+    { className: "hv-flow-run" },
+    h6(
+      "div",
+      { className: "hv-run-head" },
+      h6("span", { className: "hv-run-status " + (passed ? "hv-run-pass" : "hv-run-fail") }, h6(Icon, { name: passed ? "check" : "close", size: 12 }), passed ? t("flowRunPassed") : t("flowRunFailed")),
+      h6("strong", { className: "hv-run-name" }, run.flowName || ""),
+      h6("span", { className: "hv-muted" }, t("flowTotal") + " " + formatMs(run.ms)),
+      run.environmentName ? h6("span", { className: "hv-muted" }, t("flowEnv") + ": " + run.environmentName) : null,
+      h6("span", { className: "hv-badge hv-badge-soft" }, run.source === "agent" ? t("agentBadge") : t("panelBadge")),
+      h6("div", { className: "hv-spacer" }),
+      h6("button", { type: "button", className: "hv-ghost-btn", onClick: () => setTab(tab === "steps" ? "history" : "steps") }, tab === "steps" ? t("runHistory") : t("flowSteps"))
+    ),
+    variableKeys.length > 0 ? h6(
+      "div",
+      { className: "hv-run-vars" },
+      h6("span", { className: "hv-muted" }, t("runVariables") + ":"),
+      variableKeys.map((key) => h6("span", { key, className: "hv-chip hv-chip-var" }, key + "=" + String(variables[key])))
+    ) : null,
+    tab === "steps" ? h6("div", { className: "hv-timeline" }, (run.steps || []).map((step, index) => {
+      const isOpen = open[index] === true;
+      const ok = step.ok === true;
+      return h6(
+        "div",
+        { key: index, className: "hv-tl-step " + (ok ? "hv-tl-ok" : "hv-tl-fail") },
+        h6(
+          "button",
+          { type: "button", className: "hv-tl-head", onClick: () => setOpen({ ...open, [index]: !isOpen }) },
+          h6("span", { className: "hv-tl-mark" }, step.skipped === true ? "\u2013" : ok ? "\u2713" : "\u2717"),
+          h6("span", { className: "hv-tl-index" }, String(index + 1)),
+          h6(MethodBadge, { method: step.method }),
+          h6("span", { className: "hv-tl-name" }, step.name || step.requestId || ""),
+          step.status === null || step.status === void 0 ? null : h6(StatusBadge, { status: step.status }),
+          h6("span", { className: "hv-tl-ms" }, formatMs(step.ms)),
+          h6(Icon, { name: isOpen ? "chevronDown" : "chevronRight", size: 13 })
+        ),
+        isOpen ? stepDetail(step) : null
+      );
+    })) : h6(
+      "div",
+      { className: "hv-run-history" },
+      runs.length === 0 ? h6("div", { className: "hv-hint" }, t("noRuns")) : runs.map((item) => h6(
+        "button",
+        {
+          key: item.id,
+          type: "button",
+          className: "hv-run-history-row",
+          onClick: () => app.actions.loadRun(item.id)
+        },
+        h6("span", { className: "hv-run-dot " + (item.status === "passed" ? "hv-run-dot-ok" : "hv-run-dot-fail") }),
+        h6("span", { className: "hv-run-history-name" }, item.flowName || ""),
+        h6("span", { className: "hv-muted" }, item.executedSteps + "/" + item.stepCount + " " + t("flowSteps")),
+        h6("span", { className: "hv-muted" }, formatMs(item.ms)),
+        h6("span", { className: "hv-muted" }, relativeTime(item.startedAt || "")),
+        h6(Icon, { name: "chevronRight", size: 13 })
+      ))
+    )
+  );
+}
+
+// src/client/components/EnvironmentModal.jsx
+var import_react8 = __toESM(require("react"), 1);
+var h7 = import_react8.default.createElement;
 function blankEnvironment(projectId) {
   return { id: "", projectId: projectId || null, name: t("addEnvironment"), variables: [] };
 }
 function EnvironmentModal({ app, open, onClose }) {
   const environments = (app.store && Array.isArray(app.store.environments) ? app.store.environments : []).filter((environment) => environment.projectId === null || environment.projectId === app.projectId);
   const activeId = app.activeEnvironmentId || "";
-  const [selectedId, setSelectedId] = (0, import_react6.useState)(activeId);
-  const [draft, setDraft] = (0, import_react6.useState)(() => findEnv(environments, activeId) || blankEnvironment(app.projectId));
-  const [busy, setBusy] = (0, import_react6.useState)(false);
-  (0, import_react6.useEffect)(() => {
+  const [selectedId, setSelectedId] = (0, import_react8.useState)(activeId);
+  const [draft, setDraft] = (0, import_react8.useState)(() => findEnv(environments, activeId) || blankEnvironment(app.projectId));
+  const [busy, setBusy] = (0, import_react8.useState)(false);
+  (0, import_react8.useEffect)(() => {
     if (!open) return;
     const found = findEnv(environments, selectedId);
     setDraft(found ? { ...found, variables: Array.isArray(found.variables) ? found.variables : [] } : blankEnvironment(app.projectId));
@@ -1846,31 +2650,31 @@ function EnvironmentModal({ app, open, onClose }) {
     if (draft.id === "") return;
     await app.actions.activateEnvironment(draft.id);
   };
-  return h5(
+  return h7(
     Modal,
     {
       title: t("environments"),
       subtitle: t("variablesHint"),
       onClose,
       width: 860,
-      footer: h5(
-        import_react6.default.Fragment,
+      footer: h7(
+        import_react8.default.Fragment,
         null,
-        h5("button", { type: "button", className: "hv-ghost-btn", onClick: onClose }, t("close")),
-        h5("div", { className: "hv-spacer" }),
-        draft.id !== "" && draft.id === activeId ? h5("span", { className: "hv-badge hv-badge-soft" }, t("active")) : null,
-        draft.id !== "" ? h5("button", { type: "button", className: "hv-secondary-btn", onClick: activate, disabled: busy }, t("activate")) : null,
-        draft.id !== "" ? h5("button", { type: "button", className: "hv-danger-btn", onClick: remove, disabled: busy }, h5(Icon, { name: "trash", size: 13 }), t("delete")) : null,
-        h5("button", { type: "button", className: "hv-primary-btn", onClick: save, disabled: busy || String(draft.name || "").trim() === "" }, h5(Icon, { name: "save", size: 13 }), t("save"))
+        h7("button", { type: "button", className: "hv-ghost-btn", onClick: onClose }, t("close")),
+        h7("div", { className: "hv-spacer" }),
+        draft.id !== "" && draft.id === activeId ? h7("span", { className: "hv-badge hv-badge-soft" }, t("active")) : null,
+        draft.id !== "" ? h7("button", { type: "button", className: "hv-secondary-btn", onClick: activate, disabled: busy }, t("activate")) : null,
+        draft.id !== "" ? h7("button", { type: "button", className: "hv-danger-btn", onClick: remove, disabled: busy }, h7(Icon, { name: "trash", size: 13 }), t("delete")) : null,
+        h7("button", { type: "button", className: "hv-primary-btn", onClick: save, disabled: busy || String(draft.name || "").trim() === "" }, h7(Icon, { name: "save", size: 13 }), t("save"))
       )
     },
-    h5(
+    h7(
       "div",
       { className: "hv-env-layout" },
-      h5(
+      h7(
         "div",
         { className: "hv-env-list" },
-        environments.map((environment) => h5(
+        environments.map((environment) => h7(
           "button",
           {
             key: environment.id,
@@ -1878,22 +2682,22 @@ function EnvironmentModal({ app, open, onClose }) {
             className: "hv-env-item" + (environment.id === selectedId ? " hv-env-item-active" : "") + (environment.id === activeId ? " hv-env-item-current" : ""),
             onClick: () => select(environment.id)
           },
-          h5("span", { className: "hv-env-name" }, environment.name),
-          h5("span", { className: "hv-env-scope" }, environment.projectId === null ? t("all") : app.project ? app.project.name : t("project"))
+          h7("span", { className: "hv-env-name" }, environment.name),
+          h7("span", { className: "hv-env-scope" }, environment.projectId === null ? t("all") : app.project ? app.project.name : t("project"))
         )),
-        h5("button", { type: "button", className: "hv-ghost-btn hv-env-add", onClick: create }, h5(Icon, { name: "plus", size: 13 }), t("addEnvironment"))
+        h7("button", { type: "button", className: "hv-ghost-btn hv-env-add", onClick: create }, h7(Icon, { name: "plus", size: 13 }), t("addEnvironment"))
       ),
-      h5(
+      h7(
         "div",
         { className: "hv-env-editor" },
-        h5(Field, { label: t("envName") }, h5(TextInput, { value: draft.name || "", onChange: (event) => setDraft({ ...draft, name: event.target.value }) })),
-        h5(Field, { label: t("visibility") }, h5(Select, {
+        h7(Field, { label: t("envName") }, h7(TextInput, { value: draft.name || "", onChange: (event) => setDraft({ ...draft, name: event.target.value }) })),
+        h7(Field, { label: t("visibility") }, h7(Select, {
           value: draft.projectId === null ? "global" : "project",
           options: [{ value: "project", label: t("project") }, { value: "global", label: t("all") }],
           onChange: (event) => setDraft({ ...draft, projectId: event.target.value === "global" ? null : app.projectId })
         })),
-        h5("div", { className: "hv-subhead" }, t("variables")),
-        h5(RowsEditor, {
+        h7("div", { className: "hv-subhead" }, t("variables")),
+        h7(RowsEditor, {
           rows: draft.variables || [],
           onChange: (rows) => setDraft({ ...draft, variables: rows }),
           addLabel: t("add"),
@@ -1905,7 +2709,7 @@ function EnvironmentModal({ app, open, onClose }) {
             { key: "secret", header: t("secret"), width: "64px", type: "checkbox", default: false }
           ]
         }),
-        h5("div", { className: "hv-hint" }, t("variablesHint"))
+        h7("div", { className: "hv-hint" }, t("variablesHint"))
       )
     )
   );
@@ -1915,41 +2719,41 @@ function findEnv(environments, id) {
 }
 
 // src/client/App.jsx
-var h6 = import_react7.default.createElement;
+var h8 = import_react9.default.createElement;
 function App() {
   const app = useApp();
-  const [envOpen, setEnvOpen] = (0, import_react7.useState)(false);
-  const [projectOpen, setProjectOpen] = (0, import_react7.useState)(false);
-  const [curlOpen, setCurlOpen] = (0, import_react7.useState)(false);
-  const [postmanOpen, setPostmanOpen] = (0, import_react7.useState)(false);
+  const [envOpen, setEnvOpen] = (0, import_react9.useState)(false);
+  const [projectOpen, setProjectOpen] = (0, import_react9.useState)(false);
+  const [curlOpen, setCurlOpen] = (0, import_react9.useState)(false);
+  const [postmanOpen, setPostmanOpen] = (0, import_react9.useState)(false);
   if (app.booting) {
-    return h6("div", { className: "hv-app hv-app-center" }, h6(Spinner, { label: t("loading") }));
+    return h8("div", { className: "hv-app hv-app-center" }, h8(Spinner, { label: t("loading") }));
   }
   const projectOptions = app.projects.map((project) => ({ value: project.id, label: project.name }));
   const environmentOptions = (app.environments || []).map((environment) => ({ value: environment.id, label: environment.name }));
-  return h6(
+  return h8(
     "div",
     { className: "hv-app" },
-    h6(
+    h8(
       "header",
       { className: "hv-topbar" },
-      h6("div", { className: "hv-brand" }, h6(Icon, { name: "server", size: 18 }), h6("span", null, t("title"))),
-      h6(
+      h8("div", { className: "hv-brand" }, h8(Icon, { name: "server", size: 18 }), h8("span", null, t("title"))),
+      h8(
         "div",
         { className: "hv-project" },
-        h6(Select, {
+        h8(Select, {
           className: "hv-project-select",
           value: app.projectId || "",
           options: [{ value: "", label: t("noProject") }].concat(projectOptions),
           onChange: (event) => app.actions.selectProject(event.target.value)
         }),
-        h6("button", { type: "button", className: "hv-iconbtn", title: t("createProject"), onClick: () => setProjectOpen(true) }, h6(Icon, { name: "plus", size: 14 }))
+        h8("button", { type: "button", className: "hv-iconbtn", title: t("createProject"), onClick: () => setProjectOpen(true) }, h8(Icon, { name: "plus", size: 14 }))
       ),
-      h6("div", { className: "hv-topbar-spacer" }),
-      h6(
+      h8("div", { className: "hv-topbar-spacer" }),
+      h8(
         "div",
         { className: "hv-env" },
-        h6(Select, {
+        h8(Select, {
           className: "hv-env-select",
           value: app.activeEnvironmentId || "",
           options: [{ value: "", label: t("environment") }].concat(environmentOptions),
@@ -1957,45 +2761,50 @@ function App() {
             if (event.target.value) app.actions.activateEnvironment(event.target.value);
           }
         }),
-        h6("button", { type: "button", className: "hv-iconbtn", title: t("environments"), onClick: () => setEnvOpen(true) }, h6(Icon, { name: "settings", size: 14 }))
+        h8("button", { type: "button", className: "hv-iconbtn", title: t("environments"), onClick: () => setEnvOpen(true) }, h8(Icon, { name: "settings", size: 14 }))
       ),
-      h6(
+      h8(
         "div",
         { className: "hv-topbar-actions" },
-        h6("button", { type: "button", className: "hv-ghost-btn", onClick: () => setCurlOpen(true) }, h6(Icon, { name: "terminal", size: 13 }), t("curlImport")),
-        h6("button", { type: "button", className: "hv-ghost-btn", onClick: () => setPostmanOpen(true) }, h6(Icon, { name: "upload", size: 13 }), t("importPostman")),
-        h6("button", { type: "button", className: "hv-iconbtn", title: t("refresh"), onClick: app.actions.refresh }, h6(Icon, { name: "refresh", size: 14 }))
+        h8("button", { type: "button", className: "hv-ghost-btn", onClick: () => setCurlOpen(true) }, h8(Icon, { name: "terminal", size: 13 }), t("curlImport")),
+        h8("button", { type: "button", className: "hv-ghost-btn", onClick: () => setPostmanOpen(true) }, h8(Icon, { name: "upload", size: 13 }), t("importPostman")),
+        h8("button", { type: "button", className: "hv-iconbtn", title: t("refresh"), onClick: app.actions.refresh }, h8(Icon, { name: "refresh", size: 14 }))
       )
     ),
-    app.error ? h6(
+    app.error ? h8(
       "div",
       { className: "hv-error-bar" },
-      h6(Icon, { name: "alert", size: 14 }),
+      h8(Icon, { name: "alert", size: 14 }),
       String(app.error),
-      h6("button", { type: "button", className: "hv-link-btn", onClick: app.actions.refresh }, t("retry"))
+      h8("button", { type: "button", className: "hv-link-btn", onClick: app.actions.refresh }, t("retry"))
     ) : null,
-    h6(
+    h8(
       "div",
       { className: "hv-body" },
-      h6(Sidebar, { app, onManageEnvironments: () => setEnvOpen(true), onCreateProject: () => setProjectOpen(true) }),
-      h6(
+      h8(Sidebar, { app, onManageEnvironments: () => setEnvOpen(true), onCreateProject: () => setProjectOpen(true) }),
+      h8(
         "div",
         { className: "hv-main" },
-        h6("div", { className: "hv-main-upper" }, h6(RequestEditor, { app })),
-        h6("div", { className: "hv-main-lower" }, h6(ResponsePanel, { app }))
+        app.mode === "flows" ? [
+          h8("div", { key: "upper", className: "hv-main-upper hv-flow-upper" }, h8(FlowEditor, { app })),
+          h8("div", { key: "lower", className: "hv-main-lower hv-flow-lower" }, h8(FlowRunPanel, { app, key: app.activeRun ? app.activeRun.id : "no-run" }))
+        ] : [
+          h8("div", { key: "upper", className: "hv-main-upper" }, h8(RequestEditor, { app })),
+          h8("div", { key: "lower", className: "hv-main-lower" }, h8(ResponsePanel, { app }))
+        ]
       )
     ),
-    h6(EnvironmentModal, { app, open: envOpen, onClose: () => setEnvOpen(false) }),
-    h6(ProjectModal, { app, open: projectOpen, onClose: () => setProjectOpen(false) }),
-    h6(CurlModal, { app, open: curlOpen, onClose: () => setCurlOpen(false) }),
-    h6(PostmanModal, { app, open: postmanOpen, onClose: () => setPostmanOpen(false) }),
-    h6(Toast, { toast: app.toast })
+    h8(EnvironmentModal, { app, open: envOpen, onClose: () => setEnvOpen(false) }),
+    h8(ProjectModal, { app, open: projectOpen, onClose: () => setProjectOpen(false) }),
+    h8(CurlModal, { app, open: curlOpen, onClose: () => setCurlOpen(false) }),
+    h8(PostmanModal, { app, open: postmanOpen, onClose: () => setPostmanOpen(false) }),
+    h8(Toast, { toast: app.toast })
   );
 }
 function ProjectModal({ app, open, onClose }) {
-  const [path, setPath] = (0, import_react7.useState)("");
-  const [name, setName] = (0, import_react7.useState)("");
-  const [busy, setBusy] = (0, import_react7.useState)(false);
+  const [path, setPath] = (0, import_react9.useState)("");
+  const [name, setName] = (0, import_react9.useState)("");
+  const [busy, setBusy] = (0, import_react9.useState)(false);
   if (!open) return null;
   const submit = async () => {
     const target = path.trim();
@@ -2012,28 +2821,28 @@ function ProjectModal({ app, open, onClose }) {
       setBusy(false);
     }
   };
-  return h6(
+  return h8(
     Modal,
     {
       title: t("createProject"),
       subtitle: t("projectPathHint"),
       onClose,
       width: 620,
-      footer: h6(
-        import_react7.default.Fragment,
+      footer: h8(
+        import_react9.default.Fragment,
         null,
-        h6("button", { type: "button", className: "hv-ghost-btn", onClick: onClose }, t("cancel")),
-        h6("div", { className: "hv-spacer" }),
-        h6("button", { type: "button", className: "hv-primary-btn", onClick: submit, disabled: busy || path.trim() === "" }, t("create"))
+        h8("button", { type: "button", className: "hv-ghost-btn", onClick: onClose }, t("cancel")),
+        h8("div", { className: "hv-spacer" }),
+        h8("button", { type: "button", className: "hv-primary-btn", onClick: submit, disabled: busy || path.trim() === "" }, t("create"))
       )
     },
-    h6(Field, { label: t("projectPath") }, h6(TextInput, { value: path, placeholder: "C:/workspace/my-api", onChange: (event) => setPath(event.target.value) })),
-    h6(Field, { label: t("projectName") }, h6(TextInput, { value: name, placeholder: t("projectAuto"), onChange: (event) => setName(event.target.value) }))
+    h8(Field, { label: t("projectPath") }, h8(TextInput, { value: path, placeholder: "C:/workspace/my-api", onChange: (event) => setPath(event.target.value) })),
+    h8(Field, { label: t("projectName") }, h8(TextInput, { value: name, placeholder: t("projectAuto"), onChange: (event) => setName(event.target.value) }))
   );
 }
 function CurlModal({ app, open, onClose }) {
-  const [command, setCommand] = (0, import_react7.useState)("");
-  const [busy, setBusy] = (0, import_react7.useState)(false);
+  const [command, setCommand] = (0, import_react9.useState)("");
+  const [busy, setBusy] = (0, import_react9.useState)(false);
   if (!open) return null;
   const submit = async () => {
     if (command.trim() === "") return;
@@ -2051,18 +2860,18 @@ function CurlModal({ app, open, onClose }) {
       setBusy(false);
     }
   };
-  return h6(Modal, {
+  return h8(Modal, {
     title: t("curlImport"),
     onClose,
     width: 720,
-    footer: h6(
-      import_react7.default.Fragment,
+    footer: h8(
+      import_react9.default.Fragment,
       null,
-      h6("button", { type: "button", className: "hv-ghost-btn", onClick: onClose }, t("cancel")),
-      h6("div", { className: "hv-spacer" }),
-      h6("button", { type: "button", className: "hv-primary-btn", onClick: submit, disabled: busy || command.trim() === "" }, t("apply"))
+      h8("button", { type: "button", className: "hv-ghost-btn", onClick: onClose }, t("cancel")),
+      h8("div", { className: "hv-spacer" }),
+      h8("button", { type: "button", className: "hv-primary-btn", onClick: submit, disabled: busy || command.trim() === "" }, t("apply"))
     )
-  }, h6("textarea", {
+  }, h8("textarea", {
     className: "hv-textarea hv-mono",
     rows: 8,
     spellCheck: false,
@@ -2072,8 +2881,8 @@ function CurlModal({ app, open, onClose }) {
   }));
 }
 function PostmanModal({ app, open, onClose }) {
-  const [text, setText] = (0, import_react7.useState)("");
-  const [busy, setBusy] = (0, import_react7.useState)(false);
+  const [text, setText] = (0, import_react9.useState)("");
+  const [busy, setBusy] = (0, import_react9.useState)(false);
   if (!open) return null;
   const submit = async () => {
     if (text.trim() === "" || !app.projectId) {
@@ -2093,19 +2902,19 @@ function PostmanModal({ app, open, onClose }) {
       setBusy(false);
     }
   };
-  return h6(Modal, {
+  return h8(Modal, {
     title: t("importPostman"),
     subtitle: "Postman Collection v2 JSON",
     onClose,
     width: 720,
-    footer: h6(
-      import_react7.default.Fragment,
+    footer: h8(
+      import_react9.default.Fragment,
       null,
-      h6("button", { type: "button", className: "hv-ghost-btn", onClick: onClose }, t("cancel")),
-      h6("div", { className: "hv-spacer" }),
-      h6("button", { type: "button", className: "hv-primary-btn", onClick: submit, disabled: busy || text.trim() === "" }, t("apply"))
+      h8("button", { type: "button", className: "hv-ghost-btn", onClick: onClose }, t("cancel")),
+      h8("div", { className: "hv-spacer" }),
+      h8("button", { type: "button", className: "hv-primary-btn", onClick: submit, disabled: busy || text.trim() === "" }, t("apply"))
     )
-  }, h6("textarea", {
+  }, h8("textarea", {
     className: "hv-textarea hv-mono",
     rows: 12,
     spellCheck: false,
@@ -2116,7 +2925,7 @@ function PostmanModal({ app, open, onClose }) {
 }
 
 // src/client/index.jsx
-var h7 = import_react8.default.createElement;
+var h9 = import_react10.default.createElement;
 var inject = ["slots", "locale"];
 function injectStyles() {
   if (typeof document === "undefined") return;
@@ -2127,7 +2936,7 @@ function injectStyles() {
   document.head.appendChild(element);
 }
 function PanelIcon() {
-  return h7(Icon, { name: "send", size: 18 });
+  return h9(Icon, { name: "send", size: 18 });
 }
 function apply(ctx) {
   injectStyles();

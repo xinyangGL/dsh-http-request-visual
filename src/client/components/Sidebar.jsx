@@ -6,7 +6,7 @@ import { relativeTime } from '../model.js'
 const h = React.createElement
 
 export function Sidebar({ app, onManageEnvironments, onCreateProject }) {
-  const [mode, setMode] = useState('requests')
+  const mode = app.mode || 'requests'
   const [search, setSearch] = useState('')
   const [collapsed, setCollapsed] = useState({})
 
@@ -58,14 +58,22 @@ export function Sidebar({ app, onManageEnvironments, onCreateProject }) {
       h(
         'div',
         { className: 'hv-segment' },
-        h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'requests' ? ' hv-segment-active' : ''), onClick: () => setMode('requests') }, t('requests'), h('span', { className: 'hv-count' }, String(app.requests.length))),
-        h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'history' ? ' hv-segment-active' : ''), onClick: () => setMode('history') }, t('history'), h('span', { className: 'hv-count' }, String(app.history.length))),
+        h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'requests' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('requests') }, t('requests'), h('span', { className: 'hv-count' }, String(app.requests.length))),
+        h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'flows' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('flows') }, t('flows'), h('span', { className: 'hv-count' }, String(app.flows.length))),
+        h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'history' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('history') }, t('history'), h('span', { className: 'hv-count' }, String(app.history.length))),
       ),
       h(
         'div',
         { className: 'hv-sidebar-tools' },
-        h('div', { className: 'hv-search' }, h(Icon, { name: 'search', size: 14 }), h(TextInput, { value: search, placeholder: t('searchPlaceholder'), onChange: (event) => setSearch(event.target.value) })),
-        h('button', { type: 'button', className: 'hv-iconbtn hv-iconbtn-primary', title: t('newRequest'), onClick: app.actions.newRequest }, h(Icon, { name: 'plus' })),
+        mode === 'flows'
+          ? h('div', { className: 'hv-hint hv-flow-tools-hint' }, t('flowHint'))
+          : h('div', { className: 'hv-search' }, h(Icon, { name: 'search', size: 14 }), h(TextInput, { value: search, placeholder: t('searchPlaceholder'), onChange: (event) => setSearch(event.target.value) })),
+        h('button', {
+          type: 'button',
+          className: 'hv-iconbtn hv-iconbtn-primary',
+          title: mode === 'flows' ? t('newFlow') : t('newRequest'),
+          onClick: mode === 'flows' ? app.actions.newFlow : app.actions.newRequest,
+        }, h(Icon, { name: 'plus' })),
       ),
     ),
     !app.project
@@ -106,7 +114,33 @@ export function Sidebar({ app, onManageEnvironments, onCreateProject }) {
               )
             }),
         )
-        : h(
+        : mode === 'flows'
+          ? h(
+            'div',
+            { className: 'hv-list' },
+            app.flows.length === 0
+              ? h(Empty, { icon: 'layers', title: t('noFlows'), text: t('noFlowsHint') })
+              : app.flows.map((flow) => h(
+                'div',
+                { key: flow.id, className: 'hv-flow' + (flow.id === app.flowId ? ' hv-flow-active' : ''), onClick: () => app.actions.selectFlow(flow.id), role: 'button', tabIndex: 0 },
+                h('div', { className: 'hv-flow-top' },
+                  h('span', { className: 'hv-flow-name' }, flow.name),
+                  h('span', { className: 'hv-count' }, t('stepCount', { n: flow.steps.length }))),
+                flow.description ? h('div', { className: 'hv-flow-desc' }, flow.description) : null,
+                h('div', { className: 'hv-flow-foot' },
+                  h('span', { className: 'hv-flow-flag' }, flow.stopOnFailure ? t('stopOnFailure') : ''),
+                  h('button', {
+                    type: 'button',
+                    className: 'hv-iconbtn hv-iconbtn-danger',
+                    title: t('delete'),
+                    onClick: (event) => {
+                      event.stopPropagation()
+                      if (window.confirm(t('deleteConfirm'))) app.actions.removeFlow(flow.id)
+                    },
+                  }, h(Icon, { name: 'trash', size: 13 }))),
+              )),
+          )
+          : h(
           'div',
           { className: 'hv-list' },
           app.history.length === 0
@@ -131,7 +165,9 @@ export function Sidebar({ app, onManageEnvironments, onCreateProject }) {
       h('button', { type: 'button', className: 'hv-ghost-btn', onClick: onManageEnvironments }, h(Icon, { name: 'settings', size: 14 }), t('environments')),
       mode === 'history' && app.history.length > 0
         ? h('button', { type: 'button', className: 'hv-ghost-btn hv-danger-text', onClick: app.actions.clearHistory }, t('clearHistory'))
-        : null,
+        : mode === 'flows' && app.flowId !== '' && app.flowRuns.length > 0
+          ? h('button', { type: 'button', className: 'hv-ghost-btn hv-danger-text', onClick: app.actions.clearFlowRuns }, t('clearRuns'))
+          : null,
     ),
   )
 }

@@ -1,6 +1,6 @@
 # 接口台 · dsh-http-request-visual
 
-DeepSeek Harness 的可视化 HTTP 接口测试台。把「每轮对话里重写的 curl」变成磁盘上带名字的接口：按工作区分项目、按环境取变量、结果可视化、agent 与人共用同一条发送链路。
+DeepSeek Harness 的可视化 HTTP 接口测试台。把「每轮对话里重写的 curl」变成磁盘上带名字的接口：按工作区分项目、按环境取变量、结果可视化、多接口按顺序串成流程跑，agent 与人共用同一条发送链路。
 
 > 不是 Postman 的替代品，而是 agent 开发期的接口工作台：人看得到 agent 调了什么，agent 用得上人存好的接口。
 
@@ -28,6 +28,14 @@ dsh plugin --profile desktop add dsh-http-request-visual-0.1.0.tgz
 
 没有环境变量也能发；需要 `{{baseUrl}}` 时到「环境」页新建环境并添加变量。
 
+## 第一个流程
+
+1. 侧边栏切到「流程」→ **新建流程**，命名后保存。
+2. **添加步骤**，每步选一个已保存请求；可覆盖步骤变量、追加断言、设置间隔与启用状态。
+3. 在步骤里加「提取变量」：从 JSON 路径、响应头、状态码或正文正则取值，写入本次运行变量。
+4. 后续步骤用 `{{token}}` 引用提取结果，点 **运行**。
+5. 右侧时间线按执行顺序展示每步入参、出参、断言与提取值；失败步骤标红，开启「失败后停止」时后续步骤不再执行。
+
 ## 功能
 
 - **项目 = DSH 工作区**：按会话 cwd 自动派生，路径归一化后 1:1 对应；可重命名，不随目录删除而丢失。
@@ -36,6 +44,7 @@ dsh plugin --profile desktop add dsh-http-request-visual-0.1.0.tgz
 - **响应查看**：状态/耗时/大小/重定向链、响应头、正文（JSON 格式化、二进制识别、4MB 截断）、请求快照。
 - **历史与可视化**：人工与 agent 调用统一时间线，带来源徽标、会话 ID、状态、耗时；面板实时刷新（SSE，失败回退轮询）。
 - **断言**：状态码、JSON 路径、响应头、正文、耗时；结果逐条 pass/fail，历史保留摘要。
+- **流程编排**：项目内有序步骤复用已保存请求；步骤级变量、附加断言、间隔、失败后停止；跨步骤提取变量并用 `{{var}}` 串联；每次运行持久化完整时间线（入参/出参/断言/提取/错误），可回看历史运行。
 - **互操作**：cURL 导入/导出（保留 `{{var}}`）、Postman v2.1 collection 导入。
 - **零遥测**：除你显式发送的请求外，不向外发任何数据。
 
@@ -46,26 +55,28 @@ dsh plugin --profile desktop add dsh-http-request-visual-0.1.0.tgz
 | `http_visual_send` | 发送请求（临时 URL 或已保存 requestId），返回状态、头、正文与断言结果；自动进入历史。 |
 | `http_visual_save` | 把一次调用沉淀为命名请求（name / purpose / expectation），默认仅当前会话可见。 |
 | `http_visual_list` | 列出项目、集合、已保存请求、环境（值掩码）与最近历史。 |
+| `http_visual_flow` | 列出 / 保存 / 运行流程；运行返回逐步结果、提取变量与失败原因。 |
 
-典型用法：agent 先 `http_visual_list` 找已有接口；没有就 `http_visual_send` 调通；值得复跑时 `http_visual_save`。项目由调用会话的工作区自动决定，无需传 `project`。
+典型用法：agent 先 `http_visual_list` 找已有接口；没有就 `http_visual_send` 调通；值得复跑时 `http_visual_save`。多个接口有先后依赖时，用 `http_visual_flow` 保存并运行流程，提取的变量会注入后续步骤。项目由调用会话的工作区自动决定，无需传 `project`。
 
 断言示例：
 
 ```json
 [
-  { "type": "status", "op": "eq", "value": 200 },
+  { "type": "status", "op": "eq", "expected": "200" },
   { "type": "json", "path": "$.data.id", "op": "exists" },
-  { "type": "header", "name": "content-type", "op": "contains", "value": "application/json" },
-  { "type": "latency", "op": "lt", "value": 800 }
+  { "type": "header", "header": "content-type", "op": "contains", "expected": "application/json" },
+  { "type": "time", "op": "lt", "expected": "800" }
 ]
 ```
 
-支持 `eq | neq | in | exists | contains | matches | lt | lte | gt | gte | type`。
+支持 `eq | neq | contains | not_contains | matches | not_matches | gt | gte | lt | lte | exists | type | length | in`。
 
 ## 数据与隐私
 
 - 数据文件：`~/.dsh/http-request-visual/store.json`（可用 `DSH_HOME` 或 `DSH_HTTP_VISUAL_DIR` 覆盖），权限 0600。
 - 历史保存请求模板（`{{var}}` 不展开）与响应样本（每项目最多 200 条，正文样本 4KB）。
+- 流程与运行记录同样落库；每次运行最多保留 100 条步骤样本，响应样本 4KB，secret 步骤变量在读取时打码。
 - `authorization`、`cookie`、`x-api-key` 等敏感头在落库前替换为 `***`。
 - 卸载：删除依赖并移除 `bundle` 条目，重启；数据目录可手动删除，插件不会自动清除。
 

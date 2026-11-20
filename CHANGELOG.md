@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Flows: ordered steps over saved requests with step-level variables, extra
+  assertions, delay, enabled flag and stop-on-failure.
+- Cross-step variable extraction from JSON paths, response headers, status code
+  and body regex; extracted values feed `{{var}}` in later steps.
+- Sequential flow runner with persisted run records and a panel timeline showing
+  each step's request, response, assertions, extracted values and errors.
+- Fourth agent tool: `http_visual_flow` (list / save / run).
+- Store schema v3 with v2 auto-migration (`flows`, `flowRuns`).
+- New flow routes: `/flows`, `/flows/:id`, `/flows/:id/run`, `/flows/:id/runs`, `/runs/:id`.
+- Flow tests (11 cases) and docs for flows.
+
 ## 0.1.0
 
 First release.
