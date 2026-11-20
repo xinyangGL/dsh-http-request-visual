@@ -12,7 +12,7 @@ dsh plugin --profile desktop add link:C:/workspace/dsh-http-request-visual
 
 # 或发布包
 npm pack
-dsh plugin --profile desktop add dsh-http-request-visual-0.1.0.tgz
+dsh plugin --profile desktop add dsh-http-request-visual-0.2.0.tgz
 ```
 
 安装后重启 DeepSeek Harness，侧边栏出现「接口台」。要求 DSH >= 0.2.2-rc.5。

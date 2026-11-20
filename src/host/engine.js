@@ -9,6 +9,7 @@ import { lookup } from 'node:dns/promises'
 import { randomBytes } from 'node:crypto'
 import { performance } from 'node:perf_hooks'
 import { evaluateAssertions } from './assertions.js'
+import { VERSION } from './version.js'
 import {
   collectVariables,
   mergeLayers,
@@ -32,7 +33,7 @@ export const DISPLAY_BODY_LIMIT = 4 * 1024 * 1024
 export const DEFAULT_TIMEOUT_MS = 30000
 export const MAX_TIMEOUT_MS = 120000
 export const MAX_REDIRECTS = 5
-const USER_AGENT = 'dsh-http-request-visual/0.1.0'
+const USER_AGENT = 'dsh-http-request-visual/' + VERSION
 
 const TEXTUAL = /^(text\/|application\/(json|xml|javascript|graphql|x-www-form-urlencoded|sql)|image\/svg|application\/[a-z0-9.+-]+\+(json|xml))/i
 

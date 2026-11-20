@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2026-11-20
 
 - Flows: ordered steps over saved requests with step-level variables, extra
   assertions, delay, enabled flag and stop-on-failure.
