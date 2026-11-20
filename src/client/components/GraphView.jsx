@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo } from 'react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Background,
   Controls,
@@ -65,16 +65,43 @@ const nodeTypes = { request: RequestNode }
 
 function GraphCanvas({ app }) {
   const flow = app.flowDraft || app.selectedFlow
+  const [replay, setReplay] = useState({ runId: '', limit: 0 })
+  const [replayNonce, setReplayNonce] = useState(0)
+  const runId = app.activeRun && app.activeRun.id ? app.activeRun.id : ''
+  const runSteps = app.activeRun && Array.isArray(app.activeRun.steps) ? app.activeRun.steps : []
+  const runTotal = runSteps.length
+  const replayLimit = runId === '' ? null : (replay.runId === runId ? replay.limit : 0)
+  const replaying = replayLimit !== null && replayLimit < runTotal
+
+  useEffect(() => {
+    if (runId === '' || runTotal === 0) return undefined
+    setReplay({ runId, limit: 0 })
+    let current = 0
+    const interval = runTotal > 12 ? 40 : runTotal > 6 ? 120 : 260
+    const timer = setInterval(() => {
+      current += 1
+      setReplay({ runId, limit: current })
+      if (current >= runTotal) clearInterval(timer)
+    }, interval)
+    return () => clearInterval(timer)
+  }, [runId, runTotal, replayNonce])
+
+  const runView = useMemo(() => {
+    if (!app.activeRun) return null
+    if (replayLimit === null) return app.activeRun
+    return { ...app.activeRun, steps: runSteps.slice(0, replayLimit) }
+  }, [app.activeRun, replayLimit, runSteps])
+
   const computed = useMemo(() => {
     const built = buildGraph({
       requests: app.requests,
       flow,
       graph: app.graphMeta,
-      activeRun: app.activeRun,
+      activeRun: runView,
       selectedRequestId: app.graphRequestId,
     })
     return { ...built, nodes: layoutGraph(built.nodes, built.edges, app.graphLayout) }
-  }, [app.requests, flow, app.graphMeta, app.activeRun, app.graphRequestId, app.graphLayout])
+  }, [app.requests, flow, app.graphMeta, runView, app.graphRequestId, app.graphLayout])
   const [nodes, setNodes, onNodesChange] = useNodesState(computed.nodes)
   const [edges, setEdges, onEdgesChange] = useEdgesState(computed.edges)
   const { fitView } = useReactFlow()
@@ -190,6 +217,11 @@ function GraphCanvas({ app }) {
             disabled: !app.flowId || app.running,
             onClick: () => app.actions.runFlow(),
           }, h(Icon, { name: app.running ? 'clock' : 'play', size: 13 }), app.running ? t('runningFlow') : t('runFlow')),
+          app.activeRun && runTotal > 0 ? h('button', {
+            type: 'button',
+            className: 'hv-ghost-btn',
+            onClick: () => setReplayNonce((value) => value + 1),
+          }, h(Icon, { name: 'play', size: 13 }), t('replay')) : null,
           app.flowId ? h('button', {
             type: 'button',
             className: 'hv-ghost-btn',
@@ -207,6 +239,7 @@ function GraphCanvas({ app }) {
           h('span', { className: 'hv-graph-stat' }, t('graphRequests', { n: app.requests.length })),
           h('span', { className: 'hv-graph-stat' }, t('graphSteps', { n: computed.stepCount })),
           h('span', { className: 'hv-graph-stat' }, t('graphUnplannedCount', { n: computed.orphanCount })),
+          replaying ? h('span', { className: 'hv-graph-stat hv-graph-replay' }, t('replayProgress', { done: replayLimit, total: runTotal })) : null,
         ),
         h('div', { className: 'hv-graph-legend' },
           h('span', { className: 'hv-legend-item' }, h('i', { className: 'hv-legend-line hv-legend-seq' }), t('sequenceEdge')),

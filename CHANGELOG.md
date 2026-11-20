@@ -35,6 +35,8 @@
 - Added a toolbar action to restore muted graph edges.
 - The panel now calls project buckets "spaces" and marks unbound or conflicting
   spaces in the space switcher.
+- Flow runs replay on the business graph one step at a time, with a replay button
+  and a progress counter in the toolbar.
 
 ## 0.1.0
 

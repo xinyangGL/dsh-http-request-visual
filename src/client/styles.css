@@ -457,6 +457,7 @@
 .hv-graph-run { height: 28px; }
 .hv-graph-meta { gap: 10px; }
 .hv-graph-stat { color: var(--hv-muted); font-size: 11px; white-space: nowrap; }
+.hv-graph-replay { color: var(--hv-violet); font-variant-numeric: tabular-nums; }
 .hv-graph-legend { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .hv-legend-item { display: inline-flex; align-items: center; gap: 4px; color: var(--hv-muted); font-size: 10.5px; white-space: nowrap; }
 .hv-legend-line { display: inline-block; width: 18px; height: 0; border-top: 2px solid var(--hv-muted); }

@@ -71,6 +71,36 @@ test('buildGraph derives sequence, variable and manual edges', () => {
   assert.equal(stepIndexForRequest(flow, 'b'), 1)
 })
 
+test('buildGraph marks only the steps already replayed', () => {
+  const requests = [request('a'), request('b')]
+  const flow = { id: 'f_run', name: 'run', steps: [step('a'), step('b')] }
+  const partial = buildGraph({
+    requests,
+    flow,
+    activeRun: {
+      id: 'run_1',
+      steps: [{ index: 0, ok: true, ms: 3, response: { status: 200 }, extract: [{ variable: 'token' }] }],
+    },
+  })
+  const first = partial.nodes.find((node) => node.id === 'a')
+  const second = partial.nodes.find((node) => node.id === 'b')
+  assert.equal(first.data.runStep.response.status, 200)
+  assert.equal(second.data.runStep, null)
+
+  const full = buildGraph({
+    requests,
+    flow,
+    activeRun: {
+      id: 'run_1',
+      steps: [
+        { index: 0, ok: true, ms: 3, response: { status: 200 } },
+        { index: 1, ok: true, ms: 2, response: { status: 200 } },
+      ],
+    },
+  })
+  assert.equal(full.nodes.find((node) => node.id === 'b').data.runStep.response.status, 200)
+})
+
 test('buildGraph merges duplicate steps and keeps unplanned requests separate', () => {
   const requests = [request('a'), request('b'), request('c')]
   const flow = { id: 'f_2', name: 'dup', steps: [step('a'), step('a'), step('b')] }
