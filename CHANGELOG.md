@@ -14,6 +14,8 @@
 - Flow tests (12 cases), schema v2→v3 migration tests and docs for flows.
 - Fixed flow editor labels/defaults, kept agent flow saves scoped to the given
   project path, and record a cancelled step when aborted during its delay.
+- Fixed the run timeline so expanded step cards keep their full height and the
+  timeline scrolls, instead of clipping request/response details.
 
 ## 0.1.0
 

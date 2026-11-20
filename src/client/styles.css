@@ -350,7 +350,7 @@
 .hv-chip-var { background: var(--hv-accent-soft); color: var(--hv-accent); font-family: var(--hv-mono); }
 
 .hv-timeline { flex: 1; min-height: 0; overflow: auto; padding: 10px 12px 14px; display: flex; flex-direction: column; gap: 6px; }
-.hv-tl-step { border: 1px solid var(--hv-border); border-radius: 8px; overflow: hidden; }
+.hv-tl-step { flex: none; border: 1px solid var(--hv-border); border-radius: 8px; overflow: hidden; }
 .hv-tl-ok { border-left: 3px solid var(--hv-ok); }
 .hv-tl-fail { border-left: 3px solid var(--hv-danger); }
 .hv-tl-head { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: var(--hv-panel-soft); color: inherit; font: inherit; padding: 6px 9px; cursor: pointer; text-align: left; }
