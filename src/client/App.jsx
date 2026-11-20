@@ -27,7 +27,16 @@ export function App() {
     return h('div', { className: 'hv-app hv-app-center' }, h(Spinner, { label: t('loading') }))
   }
 
-  const projectOptions = app.projects.map((project) => ({ value: project.id, label: project.name }))
+  const projectOptions = app.projects.map((project) => {
+    const status = project.status === 'unbound'
+      ? t('spaceUnbound')
+      : project.status === 'missing'
+        ? t('spaceMissing')
+        : project.status === 'conflict'
+          ? t('spaceConflict')
+          : ''
+    return { value: project.id, label: status === '' ? project.name : project.name + ' · ' + status }
+  })
   const environmentOptions = (app.environments || []).map((environment) => ({ value: environment.id, label: environment.name }))
 
   return h(
@@ -41,7 +50,7 @@ export function App() {
         h(Select, {
           className: 'hv-project-select',
           value: app.projectId || '',
-          options: [{ value: '', label: t('noProject') }].concat(projectOptions),
+          options: [{ value: '', label: t('spaceSelect') }].concat(projectOptions),
           onChange: (event) => app.actions.selectProject(event.target.value),
         }),
         h('button', { type: 'button', className: 'hv-iconbtn', title: t('createProject'), onClick: () => setProjectOpen(true) }, h(Icon, { name: 'plus', size: 14 })),

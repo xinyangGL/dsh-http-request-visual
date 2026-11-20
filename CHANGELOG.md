@@ -33,6 +33,8 @@
 - Fixed graph node selection highlight, defaulted the canvas to the space's first
   flow, and serialized layout saves so rapid drags no longer conflict.
 - Added a toolbar action to restore muted graph edges.
+- The panel now calls project buckets "spaces" and marks unbound or conflicting
+  spaces in the space switcher.
 
 ## 0.1.0
 
