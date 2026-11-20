@@ -12,6 +12,18 @@
 - Store schema v3 with v2 auto-migration (`flows`, `flowRuns`).
 - New flow routes: `/flows`, `/flows/:id`, `/flows/:id/run`, `/flows/:id/runs`, `/runs/:id`.
 - Flow tests (12 cases), schema v2→v3 migration tests and docs for flows.
+- Spaces: projects now carry `kind` (workspace/imported/manual) and `status`
+  (active/unbound/missing/conflict); legacy imports stay unbound instead of being
+  silently attached to a directory.
+- Business graph: React Flow + dagre canvas with request nodes, flow sequence
+  edges, extracted-variable edges, an unplanned lane and run overlay.
+- Graph editing stays visual: drag layout, drag requests in to append steps,
+  manual annotation edges and muted edges never change execution semantics.
+- Store schema v4 (`graphs`) with a `.v3.bak` backup and v3→v4 migration;
+  deleting a space now cascades requests, flows, runs, history and graph.
+- New graph routes (`/graph`, `/graph/layout`, `/graph/annotations`,
+  `/graph/mutes`) with `layoutRev` optimistic locking.
+- Graph tests and a v3→v4 migration test (43 cases total).
 - Fixed flow editor labels/defaults, kept agent flow saves scoped to the given
   project path, and record a cancelled step when aborted during its delay.
 - Fixed the run timeline so expanded step cards keep their full height and the

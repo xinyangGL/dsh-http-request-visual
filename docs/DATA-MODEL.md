@@ -10,11 +10,11 @@
 
 写入流程：`tmp → fsync → rename`，权限 0600；解析失败时把原文件改名为 `store.json.corrupt-<时间戳>`，以空库启动并在 UI 顶部提示。
 
-## 顶层结构（schemaVersion 3）
+## 顶层结构（schemaVersion 4）
 
 ```json
 {
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "revision": 12,
   "updatedAt": "2026-11-20T05:00:00.000Z",
   "projects": [],
@@ -24,6 +24,7 @@
   "history": [],
   "flows": [],
   "flowRuns": [],
+  "graphs": {},
   "settings": {
     "historyLimit": 200,
     "responseSampleBytes": 4096,
@@ -44,9 +45,11 @@
 | name | 项目内显示名；按 cwd 派生时取目录名，重名自动加 ` (2)` |
 | path | 归一化工作区路径（realpath → 小写盘符 → `/`），可为 `null`（未归档/旧数据） |
 | key | `path` 的查找键；`null` 项目只有一个「未归档」 |
+| kind | `workspace`（工作区自动派生）/ `imported`（旧数据导入）/ `manual`（手工创建） |
+| status | `active` / `unbound`（导入但未绑定路径）/ `missing`（路径不存在）/ `conflict`（同 key 多份） |
 | order/createdAt/updatedAt | 排序与时间 |
 
-项目按 DSH 工作区 1:1 派生：agent 工具用 `workingDirectory.ensure()` 解析会话目录，面板用 bootstrap 的 cwd。
+项目在界面上称为「空间」：工作区空间按 DSH 工作区 1:1 派生（agent 工具用 `workingDirectory.ensure()` 解析会话目录，面板用 bootstrap 的 cwd）；导入空间保留原资产但默认 `unbound`，不自动绑定到任意目录。删除空间会级联删除其集合、请求、环境、流程、运行记录、历史与业务图，不留孤儿。
 
 ## Request
 
@@ -154,6 +157,29 @@
 - 列表接口返回 `publicRunSummary`（不含 steps 正文），详情接口返回 `publicRun`（步骤请求/响应头再打码）。
 - 失败步骤 `error.code`：`assertion_failed | extract_failed | request_not_found | aborted` 或发送引擎错误码。
 
+## Graph
+
+业务图是「空间内请求与流程步骤」的可视化视图，按项目存在 `graphs[projectId]`。它只持久化**声明层**：节点坐标、人工标注、静音边；执行顺序始终来自 `flow.steps`，图不参与执行。
+
+```json
+{
+  "layout": { "r_login": { "x": 24, "y": 96 } },
+  "annotations": {
+    "edges": [{ "id": "ge_...", "from": "r_login", "to": "r_order", "label": "人工依赖", "note": "", "createdAt": "..." }],
+    "notes": [{ "id": "gn_...", "x": 40, "y": 20, "text": "登录后才有订单" }]
+  },
+  "mutes": ["seq:r_login->r_order"],
+  "layoutRev": 3,
+  "updatedAt": "..."
+}
+```
+
+- 派生层（节点、顺序边、变量边、ghost 节点）每次由 `requests + flow.steps + extract` 纯函数计算，不入库。
+- 顺序边连接流程中相邻的启用步骤；变量边从 `step.extract[].variable` 指向后续使用 `{{var}}` 的步骤；同一对节点合并为一条边。
+- 人工边仅用于标注，读取时带「不参与执行」提示；不能靠画边新增执行步骤。
+- `layout` 保存拖动后的坐标，其余节点由 dagre 自动布局；`layoutRev` 用于乐观锁，`PATCH /graph/layout` 冲突返回 409 `layout_conflict`。
+- 写入只 bump store revision，SSE 的 `domains` 为 `['graph']`。
+
 ## 打码规则
 
 `publicStore()` 统一投影：
@@ -163,15 +189,19 @@
 - 敏感请求头（authorization、cookie、x-api-key、proxy-authorization 等）：值变 `***`；
 - 面板提交 `***` 时，服务端按同键还原原值（`preserveMasked`），避免保存把密钥写成星号。
 
-## v2 → v3 迁移
+## v3 → v4 迁移
 
-读取到 `schemaVersion: 2` 时原地升级：补空的 `flows` / `flowRuns` 数组，settings 缺省键回填，落盘为 v3，并在 UI 顶部提示 `migrated_v2`。旧字段不删除，可回退读取。
+读取到 `schemaVersion: 3` 时先把原文件复制为 `store.json.v3.bak`，再原地升级：补空 `graphs` 对象、项目补 `kind` / `status`（`alias: "legacy-v1"` 的旧导入标为 `imported` / `unbound`，其余为 `workspace` / `active`），落盘为 v4，并提示 `migrated_v3`。同 `key` 多份项目时，资产最多者保持 `active`，其余标 `conflict`。
+
+## v2 → v4 迁移
+
+读取到 `schemaVersion: 2` 时原地升级：补空 `flows` / `flowRuns` / `graphs`，settings 缺省键回填，落盘为 v4，并提示 `migrated_v2`。旧字段不删除，可回退读取。
 
 ## v1 迁移
 
 来源：`~/.dsh/postman-desktop/store.json`（无 schemaVersion）。
 
-1. 建 `key=null` 的项目「发包台导入」。
+1. 建 `key=null`、`kind=imported`、`status=unbound` 的项目「发包台导入」。
 2. collections → collections，requests → requests，environments → 全局环境。
 3. history 映射为 `source=panel`，响应样本截到 4KB。
 4. 原文件复制为 `store.json.v1.bak`，只读；`settings.migrate` 记录源文件 sha256，重复调用幂等。

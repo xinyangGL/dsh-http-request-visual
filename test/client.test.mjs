@@ -10,11 +10,26 @@ function loadBundle() {
   const React = {
     createElement: (type, props, ...children) => ({ type, props, children }),
     Fragment: 'Fragment',
+    createContext: () => ({ Provider: null, Consumer: null }),
+    useContext: () => ({}),
+    useState: (value) => [typeof value === 'function' ? value() : value, () => {}],
+    useReducer: (reducer, value) => [value, () => {}],
+    useRef: (value) => ({ current: value }),
+    useEffect: () => {},
+    useLayoutEffect: () => {},
+    useMemo: (fn) => fn(),
+    useCallback: (fn) => fn,
+    useImperativeHandle: () => {},
+    useId: () => 'id',
+    useSyncExternalStore: (subscribe, get) => get(),
+    forwardRef: (fn) => fn,
+    memo: (fn) => fn,
   }
   const sandbox = {
     window: { __ModuleLoader__: { load(value) { config = value } } },
     require(name) {
       if (name === 'react') return React
+      if (name === 'react-dom') return { createPortal: () => null, flushSync: (fn) => fn(), findDOMNode: () => null, unstable_batchedUpdates: (fn) => fn() }
       throw new Error('unexpected require: ' + name)
     },
     console,
@@ -26,11 +41,29 @@ function loadBundle() {
 
 test('client bundle registers the module and two slots', () => {
   let config = null
-  const React = { createElement: () => null, Fragment: 'Fragment' }
+  const React = {
+    createElement: (type, props, ...children) => ({ type, props, children }),
+    Fragment: 'Fragment',
+    createContext: () => ({ Provider: null, Consumer: null }),
+    useContext: () => ({}),
+    useState: (value) => [typeof value === 'function' ? value() : value, () => {}],
+    useReducer: (reducer, value) => [value, () => {}],
+    useRef: (value) => ({ current: value }),
+    useEffect: () => {},
+    useLayoutEffect: () => {},
+    useMemo: (fn) => fn(),
+    useCallback: (fn) => fn,
+    useImperativeHandle: () => {},
+    useId: () => 'id',
+    useSyncExternalStore: (subscribe, get) => get(),
+    forwardRef: (fn) => fn,
+    memo: (fn) => fn,
+  }
   const sandbox = {
     window: { __ModuleLoader__: { load(value) { config = value } } },
     require(name) {
       if (name === 'react') return React
+      if (name === 'react-dom') return { createPortal: () => null, flushSync: (fn) => fn(), findDOMNode: () => null, unstable_batchedUpdates: (fn) => fn() }
       throw new Error('unexpected require: ' + name)
     },
     console,

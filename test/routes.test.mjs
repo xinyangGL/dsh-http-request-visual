@@ -87,7 +87,7 @@ test('bootstrap proposes a project for an unknown workspace', async () => {
   const res = await call('/bootstrap?cwd=' + encodeURIComponent(workspace))
   assert.equal(res.status, 200)
   assert.equal(res.json.ok, true)
-  assert.equal(res.json.state.schemaVersion, 3)
+  assert.equal(res.json.state.schemaVersion, 4)
   assert.equal(res.json.resolved.project, null)
   assert.equal(res.json.resolved.proposed.willCreate, true)
 })
@@ -251,6 +251,137 @@ test('sse stream pushes the initial state', async () => {
   } finally {
     controller.abort()
   }
+})
+
+test('graph routes persist layout, annotations and mutes', async () => {
+  const second = await call('/requests', {
+    method: 'POST',
+    body: { projectId, name: 'Graph second', method: 'GET', url: targetBase + '/json' },
+  })
+  assert.equal(second.status, 200)
+  const secondId = second.json.request.id
+
+  const empty = await call('/graph?projectId=' + projectId)
+  assert.equal(empty.status, 200)
+  assert.deepEqual(empty.json.graph.layout, {})
+  assert.deepEqual(empty.json.graph.annotations, { edges: [], notes: [] })
+  assert.deepEqual(empty.json.graph.mutes, [])
+  assert.equal(empty.json.graph.layoutRev, 0)
+
+  const layout = await call('/graph/layout', {
+    method: 'PATCH',
+    body: { projectId, moves: { [requestId]: { x: 10.4, y: 20.6 } }, baseLayoutRev: 0 },
+  })
+  assert.equal(layout.status, 200)
+  assert.equal(layout.json.updated, 1)
+  assert.deepEqual(layout.json.graph.layout[requestId], { x: 10, y: 21 })
+  assert.equal(layout.json.graph.layoutRev, 1)
+
+  const conflict = await call('/graph/layout', {
+    method: 'PATCH',
+    body: { projectId, moves: { [requestId]: { x: 1, y: 2 } }, baseLayoutRev: 0 },
+  })
+  assert.equal(conflict.status, 409)
+  assert.equal(conflict.json.code, 'layout_conflict')
+  assert.equal(conflict.json.details.layoutRev, 1)
+
+  const edge = await call('/graph/annotations', {
+    method: 'POST',
+    body: { projectId, annotation: { from: requestId, to: secondId, label: '依赖', note: '' } },
+  })
+  assert.equal(edge.status, 200)
+  assert.ok(edge.json.annotation.id.startsWith('ge_'))
+  assert.equal(edge.json.annotation.from, requestId)
+  assert.equal(edge.json.annotation.to, secondId)
+
+  const note = await call('/graph/annotations', {
+    method: 'POST',
+    body: { projectId, annotation: { type: 'note', x: 3.4, y: 4.6, text: '画布备注' } },
+  })
+  assert.equal(note.status, 200)
+  assert.equal(note.json.annotation.text, '画布备注')
+  assert.deepEqual({ x: note.json.annotation.x, y: note.json.annotation.y }, { x: 3, y: 5 })
+
+  const renamed = await call('/graph/annotations/' + edge.json.annotation.id, {
+    method: 'PATCH',
+    body: { projectId, patch: { label: '新标签' } },
+  })
+  assert.equal(renamed.status, 200)
+  assert.equal(renamed.json.annotation.label, '新标签')
+
+  const key = 'seq:' + requestId + '->' + secondId
+  const muted = await call('/graph/mutes', { method: 'POST', body: { projectId, key } })
+  assert.equal(muted.status, 200)
+  assert.deepEqual(muted.json.graph.mutes, [key])
+
+  const persisted = await call('/graph?projectId=' + projectId)
+  assert.equal(persisted.json.graph.layoutRev, 1)
+  assert.equal(persisted.json.graph.annotations.edges.length, 1)
+  assert.equal(persisted.json.graph.annotations.notes.length, 1)
+  assert.deepEqual(persisted.json.graph.mutes, [key])
+
+  const unmuted = await call('/graph/mutes/' + encodeURIComponent(key) + '?projectId=' + projectId, { method: 'DELETE' })
+  assert.equal(unmuted.status, 200)
+  assert.deepEqual(unmuted.json.graph.mutes, [])
+
+  const deletedEdge = await call('/graph/annotations/' + edge.json.annotation.id + '?projectId=' + projectId, { method: 'DELETE' })
+  assert.equal(deletedEdge.status, 200)
+  const deletedNote = await call('/graph/annotations/' + note.json.annotation.id + '?projectId=' + projectId, { method: 'DELETE' })
+  assert.equal(deletedNote.status, 200)
+  const gone = await call('/graph/annotations/' + edge.json.annotation.id + '?projectId=' + projectId, { method: 'DELETE' })
+  assert.equal(gone.status, 404)
+  assert.equal(gone.json.code, 'annotation_not_found')
+
+  const missingProject = await call('/graph')
+  assert.equal(missingProject.status, 400)
+  assert.equal(missingProject.json.code, 'project_required')
+  const unknown = await call('/graph?projectId=p_missing')
+  assert.equal(unknown.status, 404)
+  assert.equal(unknown.json.code, 'project_not_found')
+})
+
+test('deleting a space cascades graph, flows, runs and history', async () => {
+  const cascadeWorkspace = path.join(root, 'cascade-workspace')
+  fs.mkdirSync(cascadeWorkspace, { recursive: true })
+  const created = await call('/projects', { method: 'POST', body: { cwd: cascadeWorkspace } })
+  const cascadeId = created.json.project.id
+
+  const request = await call('/requests', {
+    method: 'POST',
+    body: { projectId: cascadeId, name: 'Cascade request', method: 'GET', url: targetBase + '/json' },
+  })
+  const cascadeRequestId = request.json.request.id
+  const flow = await call('/flows', {
+    method: 'POST',
+    body: { projectId: cascadeId, name: 'Cascade flow', steps: [{ requestId: cascadeRequestId }] },
+  })
+  assert.equal(flow.status, 200)
+  const ran = await call('/flows/' + flow.json.flow.id + '/run', { method: 'POST', body: {} })
+  assert.equal(ran.status, 200)
+  const sent = await call('/send', { method: 'POST', body: { projectId: cascadeId, requestId: cascadeRequestId } })
+  assert.equal(sent.status, 200)
+  const layout = await call('/graph/layout', {
+    method: 'PATCH',
+    body: { projectId: cascadeId, moves: { [cascadeRequestId]: { x: 5, y: 6 } } },
+  })
+  assert.equal(layout.status, 200)
+
+  const before = await call('/state')
+  assert.ok(before.json.state.flows.some((item) => item.projectId === cascadeId))
+  assert.ok(before.json.state.flowRuns.some((item) => item.projectId === cascadeId))
+  assert.ok(before.json.state.history.some((item) => item.projectId === cascadeId))
+  assert.ok(before.json.state.graphs[cascadeId])
+
+  const deleted = await call('/projects/' + cascadeId + '?confirm=1', { method: 'DELETE' })
+  assert.equal(deleted.status, 200)
+
+  const after = await call('/state')
+  assert.equal(after.json.state.projects.some((item) => item.id === cascadeId), false)
+  assert.equal(after.json.state.requests.some((item) => item.projectId === cascadeId), false)
+  assert.equal(after.json.state.flows.some((item) => item.projectId === cascadeId), false)
+  assert.equal(after.json.state.flowRuns.some((item) => item.projectId === cascadeId), false)
+  assert.equal(after.json.state.history.some((item) => item.projectId === cascadeId), false)
+  assert.equal(after.json.state.graphs[cascadeId], undefined)
 })
 
 test('clear history and unknown routes', async () => {

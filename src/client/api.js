@@ -141,4 +141,25 @@ export const api = {
   getRun(id) {
     return request('/runs/' + encodeURIComponent(id))
   },
+  graph(projectId) {
+    return request('/graph' + query({ projectId }))
+  },
+  updateGraphLayout(projectId, moves, baseLayoutRev) {
+    return request('/graph/layout', { method: 'PATCH', body: { projectId, moves, baseLayoutRev } })
+  },
+  addGraphAnnotation(projectId, annotation) {
+    return request('/graph/annotations', { method: 'POST', body: { projectId, annotation } })
+  },
+  updateGraphAnnotation(id, projectId, patch) {
+    return request('/graph/annotations/' + encodeURIComponent(id), { method: 'PATCH', body: { projectId, ...patch } })
+  },
+  deleteGraphAnnotation(id, projectId) {
+    return request('/graph/annotations/' + encodeURIComponent(id) + query({ projectId }), { method: 'DELETE' })
+  },
+  addGraphMute(projectId, key) {
+    return request('/graph/mutes', { method: 'POST', body: { projectId, key } })
+  },
+  removeGraphMute(key, projectId) {
+    return request('/graph/mutes/' + encodeURIComponent(key) + query({ projectId }), { method: 'DELETE' })
+  },
 }

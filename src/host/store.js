@@ -1,6 +1,6 @@
 // Persistent store for the visual HTTP workbench.
 //
-// Layout: <DSH_HOME>/http-request-visual/store.json, schemaVersion 3.
+// Layout: <DSH_HOME>/http-request-visual/store.json, schemaVersion 4.
 // Every mutation runs through a single-writer queue, bumps a revision and
 // substitutes the file atomically, so concurrent panel and agent writes are
 // serialized instead of overwriting each other.
@@ -34,7 +34,7 @@ import {
   uniqueName,
 } from './util.js'
 
-export const SCHEMA_VERSION = 3
+export const SCHEMA_VERSION = 4
 export const HISTORY_LIMIT = 200
 export const RESPONSE_SAMPLE_BYTES = 4096
 
@@ -76,6 +76,7 @@ export function emptyStore() {
     history: [],
     flows: [],
     flowRuns: [],
+    graphs: {},
     settings: {
       historyLimit: HISTORY_LIMIT,
       responseSampleBytes: RESPONSE_SAMPLE_BYTES,
@@ -432,6 +433,7 @@ export function publicStore(store) {
     history: store.history.map(publicHistory),
     flows: (store.flows || []).map(publicFlow),
     flowRuns: (store.flowRuns || []).map(publicRunSummary),
+    graphs: clone(store.graphs || {}),
     settings: {
       historyLimit: store.settings.historyLimit,
       responseSampleBytes: store.settings.responseSampleBytes,
@@ -448,9 +450,90 @@ function normalizeProject(input) {
     path: typeof source.path === 'string' ? source.path : null,
     name: str(source.name, '未命名项目'),
     alias: typeof source.alias === 'string' && source.alias !== '' ? source.alias : null,
+    kind: ['workspace', 'imported', 'manual'].includes(source.kind)
+      ? source.kind
+      : (source.alias === 'legacy-v1' ? 'imported' : 'workspace'),
+    status: ['active', 'unbound', 'missing', 'conflict'].includes(source.status)
+      ? source.status
+      : (source.alias === 'legacy-v1' ? 'unbound' : 'active'),
     createdAt: str(source.createdAt, nowIso()),
     lastSeenAt: str(source.lastSeenAt, str(source.createdAt, nowIso())),
     rev: 1,
+  }
+}
+
+export function emptyGraph() {
+  return {
+    layout: {},
+    annotations: { edges: [], notes: [] },
+    mutes: [],
+    layoutRev: 0,
+    updatedAt: nowIso(),
+  }
+}
+
+export function normalizeGraph(input) {
+  const source = isObject(input) ? input : {}
+  const graph = emptyGraph()
+  const layout = isObject(source.layout) ? source.layout : {}
+  for (const [requestId, position] of Object.entries(layout)) {
+    if (requestId === '' || !isObject(position)) continue
+    const x = Number(position.x)
+    const y = Number(position.y)
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue
+    graph.layout[requestId] = { x: Math.round(x), y: Math.round(y) }
+  }
+  const annotations = isObject(source.annotations) ? source.annotations : {}
+  graph.annotations.edges = (Array.isArray(annotations.edges) ? annotations.edges : [])
+    .filter((edge) => isObject(edge) && str(edge.from, '') !== '' && str(edge.to, '') !== '')
+    .slice(0, 500)
+    .map((edge) => ({
+      id: str(edge.id, '') || newId('ge'),
+      from: str(edge.from, ''),
+      to: str(edge.to, ''),
+      label: str(edge.label, '').slice(0, 120),
+      note: str(edge.note, '').slice(0, 500),
+      createdAt: str(edge.createdAt, nowIso()),
+    }))
+  graph.annotations.notes = (Array.isArray(annotations.notes) ? annotations.notes : [])
+    .filter((note) => isObject(note))
+    .slice(0, 200)
+    .map((note) => ({
+      id: str(note.id, '') || newId('gn'),
+      x: Number.isFinite(Number(note.x)) ? Math.round(Number(note.x)) : 0,
+      y: Number.isFinite(Number(note.y)) ? Math.round(Number(note.y)) : 0,
+      text: str(note.text, '').slice(0, 1000),
+    }))
+  graph.mutes = Array.from(new Set((Array.isArray(source.mutes) ? source.mutes : [])
+    .filter((key) => typeof key === 'string' && key !== '')
+    .slice(0, 1000)))
+  graph.layoutRev = Number.isInteger(source.layoutRev) && source.layoutRev >= 0 ? source.layoutRev : 0
+  graph.updatedAt = str(source.updatedAt, nowIso())
+  return graph
+}
+
+function projectAssetCount(store, projectId) {
+  return store.requests.filter((item) => item.projectId === projectId).length
+    + store.flows.filter((item) => item.projectId === projectId).length * 2
+    + store.history.filter((item) => item.projectId === projectId).length
+}
+
+function markProjectConflicts(store) {
+  const groups = new Map()
+  for (const project of store.projects) {
+    if (typeof project.key !== 'string' || project.key === '') continue
+    const list = groups.get(project.key) || []
+    list.push(project)
+    groups.set(project.key, list)
+  }
+  for (const list of groups.values()) {
+    if (list.length < 2) continue
+    list.sort((a, b) => (
+      projectAssetCount(store, b.id) - projectAssetCount(store, a.id)
+      || String(a.createdAt).localeCompare(String(b.createdAt))
+    ))
+    if (list[0].status === 'unbound') list[0].status = 'active'
+    for (const project of list.slice(1)) project.status = 'conflict'
   }
 }
 
@@ -511,6 +594,15 @@ function normalizeStore(input) {
   store.flowRuns = (Array.isArray(source.flowRuns) ? source.flowRuns : [])
     .filter((item) => isObject(item) && typeof item.projectId === 'string' && item.projectId !== '')
     .map((item) => normalizeRun(item))
+  store.graphs = {}
+  if (isObject(source.graphs)) {
+    for (const [projectId, graph] of Object.entries(source.graphs)) {
+      if (typeof projectId === 'string' && projectId !== '' && isObject(graph)) {
+        store.graphs[projectId] = normalizeGraph(graph)
+      }
+    }
+  }
+  markProjectConflicts(store)
   const settings = isObject(source.settings) ? source.settings : {}
   store.settings = {
     historyLimit: Number.isInteger(settings.historyLimit) ? settings.historyLimit : HISTORY_LIMIT,
@@ -716,8 +808,17 @@ function readStoreFile(file) {
   const parsed = JSON.parse(text)
   if (!isObject(parsed)) throw new Error('store root is not an object')
   if (parsed.schemaVersion === SCHEMA_VERSION) return normalizeStore(parsed)
+  if (parsed.schemaVersion === 3) {
+    try {
+      copyFileSync(file, file + '.v3.bak')
+    } catch {
+      /* backup is best effort */
+    }
+    noteNotice({ code: 'migrated_v3', message: 'store 已升级到 schema v4（新增空间元数据与业务图）' })
+    return normalizeStore(parsed)
+  }
   if (parsed.schemaVersion === 2) {
-    noteNotice({ code: 'migrated_v2', message: 'store 已升级到 schema v3（新增流程与运行记录）' })
+    noteNotice({ code: 'migrated_v2', message: 'store 已升级到 schema v4（新增流程、运行记录与业务图）' })
     return normalizeStore(parsed)
   }
   if (parsed.version === 1 && parsed.schemaVersion === undefined) {

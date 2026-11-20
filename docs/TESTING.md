@@ -3,7 +3,7 @@
 ## 运行
 
 ```bash
-npm test          # node --test，5 个文件 40 个用例
+npm test          # node --test，6 个文件 48 个用例
 npm run smoke     # 用 fake ctx 验证插件契约（4 工具 + 1 条 prefix 路由）
 npm run build     # esbuild 打包 src/client/index.jsx -> client.js
 ```
@@ -14,11 +14,12 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 
 | 文件 | 用例 | 重点 |
 | --- | --- | --- |
-| test/store.test.mjs | 6 | 空库 revision/schema；项目+请求 CRUD；重名 409 带 id；baseRev 冲突 409；公开投影打码而原始存储保留明文；历史裁剪到 200；v1 迁移幂等 + 备份；v2→v3 升级保留数据、流程数组为空并落盘 |
+| test/store.test.mjs | 7 | 空库 revision/schema；项目+请求 CRUD；重名 409 带 id；baseRev 冲突 409；公开投影打码而原始存储保留明文；历史裁剪到 200；v1 迁移幂等 + 备份；v2→v4 升级保留数据、流程/图数组为空并落盘；v3→v4 备份 `.v3.bak`、补 `graphs` 与空间 kind/status |
 | test/engine.test.mjs | 9 | 真实 127.0.0.1 HTTP 服务：GET + 断言；断言失败 actual/expected；缺变量不发网络；303 POST→GET；307 保方法保 body；超时；内网拒绝；404 保留 body；Authorization 打码 |
-| test/routes.test.mjs | 12 | health、跨源 403、bootstrap 提议项目、同路径幂等、请求 CRUD + 409、send + 历史、/state 304、promote、curl 互转、Postman 导入、SSE 首帧、清空历史 + 未知路由 404 |
+| test/routes.test.mjs | 14 | health、跨源 403、bootstrap 提议项目、同路径幂等、请求 CRUD + 409、send + 历史、/state 304、promote、curl 互转、Postman 导入、SSE 首帧、业务图 layout/annotations/mutes 与 layout_conflict、删除空间级联图/流程/运行/历史、清空历史 + 未知路由 404 |
 | test/client.test.mjs | 1 | 用 vm + fake `window.__ModuleLoader__` 加载 client.js：模块 id、`inject=['slots','locale']`、2 个插槽注册、order 52、main key |
 | test/flow.test.mjs | 12 | normalizeFlow/normalizeExtractor 默认值与上限；extractValue 的 json/header/status/regex 与全部失败分支；createFlow 掩码与 listFlows lastRun；真实本机 HTTP 上跑通「提取 token → 下一步注入头」；断言失败 + stopOnFailure；extract_failed 与 defaultValue 兜底；request_not_found；禁用步骤跳过；/flows 与 /runs 路由全链路（创建/列表/运行/摘要/明细/清空/改名/删除/404/405）；http_visual_flow 工具按项目路径 save/list/run 与 project_not_found |
+| test/graph.test.mjs | 5 | 纯函数派生：顺序边/变量边/人工边、步骤级变量间接依赖、重复步骤合并、未编排泳道、静音顺序边与变量边；布局保留已保存坐标、两次结果一致、200 节点链式布局耗时上限 |
 
 ## 约定
 
@@ -43,3 +44,7 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 12. 第二步断言改错 → 运行失败，步骤标红并显示 expected/actual；开启失败后停止时后续步骤不执行。
 13. 运行历史可切换，展开任一步能看到入参、出参与提取值；刷新页面后记录仍在。
 14. agent 调 `http_visual_flow { action: "run", flow: "<名称>" }`，面板运行记录出现 `agent` 来源条目。
+15. 切到「业务图」：节点包含全部请求，流程步骤有顺序边与步骤号，`{{var}}` 依赖显示紫色变量边，未编排请求在右侧泳道。
+16. 拖动节点后刷新页面坐标保持；从左侧拖请求进画布会追加为流程步骤；双击顺序边可静音，双击人工边可删除。
+17. 运行流程后节点显示步骤号/状态/耗时；点节点右侧检查器显示该步入参与出参；点底部运行抽屉的步骤会聚焦对应节点。
+18. 删除空间后，其请求、流程、运行记录、历史与业务图一并消失，其他空间不受影响。

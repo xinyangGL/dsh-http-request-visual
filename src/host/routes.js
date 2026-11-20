@@ -28,6 +28,15 @@ import {
 } from './service.js'
 import { parseCurl, toCurl } from './curl.js'
 import {
+  addAnnotation,
+  addMute,
+  deleteAnnotation,
+  getGraph,
+  removeMute,
+  updateAnnotation,
+  updateLayout,
+} from './graph.js'
+import {
   clearFlowRuns,
   createFlow,
   deleteFlow,
@@ -212,6 +221,95 @@ export function createHandler(options = {}) {
         return
       }
 
+      let match = null
+
+      if (suffix === '/graph' && method === 'GET') {
+        const projectId = query.get('projectId') || query.get('project') || ''
+        if (projectId === '') throw new StoreError('project_required', '需要 projectId', 400)
+        writeJson(res, 200, { ok: true, ...getGraph(projectId) })
+        return
+      }
+
+      if (suffix === '/graph/layout') {
+        if (method !== 'PATCH') {
+          methodNotAllowed(res, 'PATCH')
+          return
+        }
+        const body = await readJson(req)
+        const out = await updateLayout({
+          projectId: body.projectId || body.project,
+          moves: body.moves,
+          baseLayoutRev: body.baseLayoutRev,
+        })
+        writeJson(res, 200, { ok: true, ...out })
+        return
+      }
+
+      if (suffix === '/graph/annotations') {
+        if (method !== 'POST') {
+          methodNotAllowed(res, 'POST')
+          return
+        }
+        const body = await readJson(req)
+        const out = await addAnnotation({
+          projectId: body.projectId || body.project,
+          annotation: body.annotation || body,
+        })
+        writeJson(res, 200, { ok: true, ...out })
+        return
+      }
+
+      match = /^\/graph\/annotations\/([^/]+)$/.exec(suffix)
+      if (match !== null) {
+        const id = decodeId(match[1])
+        if (method === 'PATCH') {
+          const body = await readJson(req)
+          const out = await updateAnnotation(id, {
+            projectId: body.projectId || body.project,
+            patch: body.patch || body,
+          })
+          writeJson(res, 200, { ok: true, ...out })
+          return
+        }
+        if (method === 'DELETE') {
+          const out = await deleteAnnotation(id, {
+            projectId: query.get('projectId') || query.get('project') || '',
+          })
+          writeJson(res, 200, { ok: true, ...out })
+          return
+        }
+        methodNotAllowed(res, 'PATCH, DELETE')
+        return
+      }
+
+      if (suffix === '/graph/mutes') {
+        if (method !== 'POST') {
+          methodNotAllowed(res, 'POST')
+          return
+        }
+        const body = await readJson(req)
+        const out = await addMute({
+          projectId: body.projectId || body.project,
+          key: body.key,
+        })
+        writeJson(res, 200, { ok: true, ...out })
+        return
+      }
+
+      match = /^\/graph\/mutes\/(.+)$/.exec(suffix)
+      if (match !== null) {
+        if (method !== 'DELETE') {
+          methodNotAllowed(res, 'DELETE')
+          return
+        }
+        const key = decodeId(match[1])
+        const out = await removeMute(key, {
+          projectId: query.get('projectId') || query.get('project') || '',
+        })
+        writeJson(res, 200, { ok: true, ...out })
+        return
+      }
+
       if (suffix === '/projects') {
         if (method === 'GET') {
           const store = loadStore()
@@ -238,7 +336,7 @@ export function createHandler(options = {}) {
         return
       }
 
-      let match = /^\/projects\/([^/]+)$/.exec(suffix)
+      match = /^\/projects\/([^/]+)$/.exec(suffix)
       if (match !== null) {
         const id = decodeId(match[1])
         if (method === 'PATCH') {

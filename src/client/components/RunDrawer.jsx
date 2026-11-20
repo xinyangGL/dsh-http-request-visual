@@ -1,0 +1,59 @@
+import React from 'react'
+import { t } from '../i18n.js'
+import { formatMs } from '../model.js'
+import { Empty, Icon, MethodBadge, StatusBadge } from './ui.jsx'
+
+const h = React.createElement
+
+export function RunDrawer({ app }) {
+  const run = app.activeRun
+  if (!run) {
+    return h('div', { className: 'hv-run-drawer hv-run-drawer-empty' },
+      h(Empty, { icon: 'play', title: t('noRunYet'), text: t('graphRunHint') }))
+  }
+  const steps = Array.isArray(run.steps) ? run.steps : []
+  const total = Number(run.ms) || steps.reduce((sum, step) => sum + (Number(step.ms) || 0), 0) || 1
+  return h('div', { className: 'hv-run-drawer' },
+    h('div', { className: 'hv-run-drawer-head' },
+      h('span', { className: 'hv-run-status ' + (run.status === 'passed' ? 'hv-run-pass' : 'hv-run-fail') },
+        h(Icon, { name: run.status === 'passed' ? 'check' : 'close', size: 13 }),
+        run.status === 'passed' ? t('flowRunPassed') : t('flowRunFailed')),
+      h('span', { className: 'hv-run-drawer-title' }, run.flowName || ''),
+      h('span', { className: 'hv-run-drawer-total' }, t('flowTotal') + ' ' + formatMs(total)),
+      run.environmentName ? h('span', { className: 'hv-badge hv-badge-soft' }, run.environmentName) : null,
+      h('span', { className: 'hv-run-drawer-spacer' }),
+      h('span', { className: 'hv-run-drawer-hint' }, t('graphRunHint'))),
+    run.variables && Object.keys(run.variables).length > 0
+      ? h('div', { className: 'hv-run-vars hv-run-drawer-vars' }, Object.entries(run.variables).map(([key, value]) => h(
+        'span',
+        { key, className: 'hv-chip hv-chip-var' },
+        h('b', null, key),
+        '=',
+        String(value),
+      )))
+      : null,
+    h('div', { className: 'hv-run-gantt' },
+      steps.map((step) => {
+        const ms = Number(step.ms) || 0
+        const width = Math.max(3, Math.round((ms / total) * 100))
+        const active = app.graphRequestId === step.requestId
+        return h('button', {
+          key: step.index,
+          type: 'button',
+          className: 'hv-run-gantt-row' + (active ? ' hv-run-gantt-active' : '') + (step.ok === false ? ' hv-run-gantt-fail' : ''),
+          onClick: () => { if (step.requestId) app.actions.focusGraphRequest(step.requestId) },
+        },
+          h('span', { className: 'hv-run-gantt-index' }, step.index + 1),
+          step.request ? h(MethodBadge, { method: step.request.method }) : h('span', { className: 'hv-badge hv-badge-soft' }, t('ghostNode')),
+          h('span', { className: 'hv-run-gantt-name' }, step.name || (step.request && step.request.name) || ''),
+          h('span', { className: 'hv-run-gantt-bar-wrap' }, h('i', { className: 'hv-run-gantt-bar', style: { width: width + '%' } })),
+          step.response && step.response.status ? h(StatusBadge, { status: step.response.status }) : null,
+          h('span', { className: 'hv-run-gantt-ms' }, step.skipped ? t('stepSkipped') : formatMs(ms)),
+          step.extract && step.extract.length > 0
+            ? h('span', { className: 'hv-run-gantt-vars' }, step.extract.map((item) => item.variable).filter(Boolean).join(', '))
+            : null,
+        )
+      }),
+    ),
+  )
+}

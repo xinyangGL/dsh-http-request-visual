@@ -7,6 +7,9 @@ import { RequestEditor } from './components/RequestEditor.jsx'
 import { ResponsePanel } from './components/ResponsePanel.jsx'
 import { FlowEditor } from './components/FlowEditor.jsx'
 import { FlowRunPanel } from './components/FlowRunPanel.jsx'
+import { GraphView } from './components/GraphView.jsx'
+import { Inspector } from './components/Inspector.jsx'
+import { RunDrawer } from './components/RunDrawer.jsx'
 import { EnvironmentModal } from './components/EnvironmentModal.jsx'
 import { Icon, Modal, Field, TextInput, Select, Toast, Spinner } from './components/ui.jsx'
 import { fromServer } from './model.js'
@@ -68,15 +71,20 @@ export function App() {
       { className: 'hv-body' },
       h(Sidebar, { app, onManageEnvironments: () => setEnvOpen(true), onCreateProject: () => setProjectOpen(true) }),
       h('div', { className: 'hv-main' },
-        app.mode === 'flows'
-          ? [
-            h('div', { key: 'upper', className: 'hv-main-upper hv-flow-upper' }, h(FlowEditor, { app })),
-            h('div', { key: 'lower', className: 'hv-main-lower hv-flow-lower' }, h(FlowRunPanel, { app, key: app.activeRun ? app.activeRun.id : 'no-run' })),
-          ]
-          : [
-            h('div', { key: 'upper', className: 'hv-main-upper' }, h(RequestEditor, { app })),
-            h('div', { key: 'lower', className: 'hv-main-lower' }, h(ResponsePanel, { app })),
-          ],
+        app.mode === 'graph'
+          ? h('div', { className: 'hv-graph-layout' },
+            h('div', { className: 'hv-graph-cell hv-graph-canvas-cell' }, h(GraphView, { app })),
+            h('div', { className: 'hv-graph-cell hv-graph-inspector-cell' }, h(Inspector, { app })),
+            h('div', { className: 'hv-graph-cell hv-graph-drawer-cell' }, h(RunDrawer, { app })))
+          : app.mode === 'flows'
+            ? [
+              h('div', { key: 'upper', className: 'hv-main-upper hv-flow-upper' }, h(FlowEditor, { app })),
+              h('div', { key: 'lower', className: 'hv-main-lower hv-flow-lower' }, h(FlowRunPanel, { app, key: app.activeRun ? app.activeRun.id : 'no-run' })),
+            ]
+            : [
+              h('div', { key: 'upper', className: 'hv-main-upper' }, h(RequestEditor, { app })),
+              h('div', { key: 'lower', className: 'hv-main-lower' }, h(ResponsePanel, { app })),
+            ],
       ),
     ),
     h(EnvironmentModal, { app, open: envOpen, onClose: () => setEnvOpen(false) }),

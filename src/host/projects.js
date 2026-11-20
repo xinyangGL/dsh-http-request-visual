@@ -81,6 +81,8 @@ export function createProject(store, options = {}) {
     path: options.path === undefined ? (cwd === null ? null : cwd) : options.path,
     name: projectName(store, key, options.name || (cwd === null ? '未归档' : displayNameForCwd(cwd))),
     alias: null,
+    kind: options.kind || 'workspace',
+    status: options.status || 'active',
     createdAt: nowIso(),
     lastSeenAt: nowIso(),
     rev: 1,

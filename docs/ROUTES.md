@@ -32,6 +32,12 @@
 | POST | /flows/:id/run | 顺序运行；body `{ variables, environment, stopOnFailure, source, sessionId }` |
 | GET/DELETE | /flows/:id/runs?limit= | 运行摘要列表（默认 20，上限 100）/ 清空该流程运行记录 |
 | GET | /runs/:id | 单次运行完整步骤明细 |
+| GET | /graph?projectId= | 空间业务图：`{ project, graph, revision }`（layout/annotations/mutes/layoutRev） |
+| PATCH | /graph/layout | 保存节点坐标；body `{ projectId, moves, baseLayoutRev }`，冲突 409 `layout_conflict` |
+| POST | /graph/annotations | 新增人工边或便签；body `{ projectId, annotation }` |
+| PATCH/DELETE | /graph/annotations/:id | 修改 / 删除标注（DELETE 用 `?projectId=`） |
+| POST | /graph/mutes | 静音派生边；body `{ projectId, key }` |
+| DELETE | /graph/mutes/:key?projectId= | 取消静音 |
 | POST | /send | 发送；body 同 `http_visual_send` |
 | GET/DELETE | /history?projectId= | 历史列表 / 清空 |
 | POST | /history/:id/promote | 历史转请求，可传 `name` |
@@ -47,8 +53,8 @@
 | 304 | `/state` 的 revision 未变 |
 | 400 | 参数非法（invalid_request / invalid_url / invalid_curl） |
 | 403 | 跨源（cross_origin） |
-| 404 | 未知路由或实体不存在（含 `flow_not_found`、`run_not_found`） |
+| 404 | 未知路由或实体不存在（含 `flow_not_found`、`run_not_found`、`annotation_not_found`） |
 | 405 | 方法不允许 |
-| 409 | 重名（duplicate_name）、版本冲突（revision_conflict） |
+| 409 | 重名（duplicate_name）、版本冲突（revision_conflict）、布局冲突（layout_conflict） |
 | 413 | 请求体过大 |
 | 500 | 未预期错误（internal） |
