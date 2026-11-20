@@ -83,6 +83,7 @@ export function buildGraph(options = {}) {
       id: nodeId,
       type: 'request',
       position: { x: 0, y: 0 },
+      selected: request ? request.id === selectedRequestId : false,
       data: {
         request,
         requestId: step.requestId,
@@ -106,6 +107,7 @@ export function buildGraph(options = {}) {
       id: request.id,
       type: 'request',
       position: { x: 0, y: 0 },
+      selected: request.id === selectedRequestId,
       data: {
         request,
         requestId: request.id,

@@ -21,8 +21,7 @@ export function RunDrawer({ app }) {
       h('span', { className: 'hv-run-drawer-title' }, run.flowName || ''),
       h('span', { className: 'hv-run-drawer-total' }, t('flowTotal') + ' ' + formatMs(total)),
       run.environmentName ? h('span', { className: 'hv-badge hv-badge-soft' }, run.environmentName) : null,
-      h('span', { className: 'hv-run-drawer-spacer' }),
-      h('span', { className: 'hv-run-drawer-hint' }, t('graphRunHint'))),
+      h('span', { className: 'hv-run-drawer-spacer' })),
     run.variables && Object.keys(run.variables).length > 0
       ? h('div', { className: 'hv-run-vars hv-run-drawer-vars' }, Object.entries(run.variables).map(([key, value]) => h(
         'span',

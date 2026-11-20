@@ -32,6 +32,8 @@ export function useApp() {
   const [graphRequestId, setGraphRequestId] = useState('')
   const [graphFocusToken, setGraphFocusToken] = useState(0)
   const [layoutPatch, setLayoutPatch] = useState({})
+  const layoutRevRef = useRef(0)
+  const layoutQueueRef = useRef(Promise.resolve())
   const [toast, setToast] = useState(null)
   const toastTimer = useRef(null)
   const dirtyRef = useRef(false)
@@ -143,6 +145,16 @@ export function useApp() {
     setRunning(false)
     setGraphRequestId('')
     setLayoutPatch({})
+    if (mode === 'graph') {
+      const flows = store && Array.isArray(store.flows) ? store.flows : []
+      const first = flows.find((item) => item.projectId === projectId)
+      if (first) {
+        setFlowId(first.id)
+        setFlowDraft(fromServerFlow(first))
+        setActiveRun(null)
+        loadFlowRuns(first.id)
+      }
+    }
   }, [projectId, loadHistory])
 
   useEffect(() => {
@@ -200,6 +212,9 @@ export function useApp() {
     const saved = graphMeta && graphMeta.layout && typeof graphMeta.layout === 'object' ? graphMeta.layout : {}
     return { ...saved, ...layoutPatch }
   }, [graphMeta, layoutPatch])
+  useEffect(() => {
+    if (graphMeta) layoutRevRef.current = Number(graphMeta.layoutRev) || 0
+  }, [graphMeta])
   const selectedGraphRequest = useMemo(() => requests.find((item) => item.id === graphRequestId) || null, [requests, graphRequestId])
 
   const selectProject = useCallback((id) => {
@@ -456,8 +471,19 @@ export function useApp() {
   }, [refresh, notify])
 
   const selectMode = useCallback((next) => {
-    setMode(next === 'flows' ? 'flows' : next === 'history' ? 'history' : next === 'graph' ? 'graph' : 'requests')
-  }, [])
+    const normalized = next === 'flows' ? 'flows' : next === 'history' ? 'history' : next === 'graph' ? 'graph' : 'requests'
+    setMode(normalized)
+    if (normalized === 'graph' && mode !== 'graph' && !flowId) {
+      const flows = store && Array.isArray(store.flows) ? store.flows : []
+      const first = flows.find((item) => item.projectId === projectRef.current) || flows[0]
+      if (first) {
+        setFlowId(first.id)
+        setFlowDraft(fromServerFlow(first))
+        setActiveRun(null)
+        loadFlowRuns(first.id)
+      }
+    }
+  }, [mode, flowId, store, loadFlowRuns])
 
   const selectFlow = useCallback((id) => {
     if (!store) return
@@ -675,23 +701,31 @@ export function useApp() {
     setGraphFocusToken((value) => value + 1)
   }, [])
 
-  const saveGraphLayout = useCallback(async (moves) => {
-    if (!projectRef.current || !moves || Object.keys(moves).length === 0) return
+  const saveGraphLayout = useCallback((moves) => {
+    const pid = projectRef.current
+    if (!pid || !moves || Object.keys(moves).length === 0) return Promise.resolve()
     setLayoutPatch((current) => ({ ...current, ...moves }))
-    try {
-      await api.updateGraphLayout(projectRef.current, moves, graphMeta ? graphMeta.layoutRev : 0)
-      setLayoutPatch({})
-      await refresh()
-    } catch (err) {
-      if (err && err.code === 'layout_conflict') {
-        notify(t('layoutConflict'), 'warn')
+    const task = layoutQueueRef.current.then(async () => {
+      try {
+        const out = await api.updateGraphLayout(pid, moves, layoutRevRef.current)
+        if (out && out.graph) layoutRevRef.current = Number(out.graph.layoutRev) || layoutRevRef.current
+        await refresh()
+      } catch (err) {
+        if (pid !== projectRef.current) return
+        if (err && err.code === 'layout_conflict') {
+          const nextRev = err.details ? Number(err.details.layoutRev) : NaN
+          if (Number.isInteger(nextRev)) layoutRevRef.current = nextRev
+          notify(t('layoutConflict'), 'warn')
+        } else {
+          notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+        }
         setLayoutPatch({})
         await refresh()
-      } else {
-        notify(err && err.message ? err.message : t('errorGeneric'), 'error')
       }
-    }
-  }, [graphMeta, refresh, notify])
+    })
+    layoutQueueRef.current = task.catch(() => {})
+    return task
+  }, [refresh, notify])
 
   const addGraphAnnotation = useCallback(async (annotation) => {
     if (!projectRef.current) return null

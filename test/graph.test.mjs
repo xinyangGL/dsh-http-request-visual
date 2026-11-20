@@ -52,8 +52,11 @@ test('buildGraph derives sequence, variable and manual edges', () => {
     annotations: { edges: [{ id: 'ge_1', from: 'a', to: 'c', label: 'note' }], notes: [] },
     mutes: [],
   }
-  const built = buildGraph({ requests, flow, graph })
+  const built = buildGraph({ requests, flow, graph, selectedRequestId: 'b' })
   assert.equal(built.nodes.length, 3)
+  assert.equal(built.nodes.find((node) => node.id === 'b').selected, true)
+  assert.equal(built.nodes.find((node) => node.id === 'b').data.selected, true)
+  assert.equal(built.nodes.find((node) => node.id === 'a').selected, false)
   assert.equal(built.orphanCount, 0)
   assert.equal(built.stepCount, 3)
   const ids = built.edges.map((edge) => edge.id)
