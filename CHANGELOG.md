@@ -25,7 +25,7 @@
   deleting a space now cascades requests, flows, runs, history and graph.
 - New graph routes (`/graph`, `/graph/layout`, `/graph/annotations`,
   `/graph/mutes`) with `layoutRev` optimistic locking.
-- Graph tests and a v3→v4 migration test (48 cases total).
+- Graph tests, replay coverage and a v3→v4 migration test (49 cases total).
 - Fixed flow editor labels/defaults, kept agent flow saves scoped to the given
   project path, and record a cancelled step when aborted during its delay.
 - Fixed the run timeline so expanded step cards keep their full height and the
@@ -37,6 +37,8 @@
   spaces in the space switcher.
 - Flow runs replay on the business graph one step at a time, with a replay button
   and a progress counter in the toolbar.
+- The space switcher now has a delete action with a confirmation dialog; deleting a
+  space cascades its requests, flows, runs, history and graph.
 
 ## 0.1.0
 

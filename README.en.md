@@ -35,7 +35,7 @@ Restart the web UI, then open **API Console** in the sidebar.
 3. Drag from a node handle to add a manual annotation edge; double-click sequence/variable edges to mute them, or a manual edge to delete it.
 4. **Run** replays nodes one step at a time with step number, status and timing; **Replay** in the toolbar runs the sequence again. Select a node to inspect its request/response; click a step in the run drawer to focus it.
 
-The graph is not a low-code workflow platform: no conditions, branches, parallel/loop/retry, and no way to change execution order from the canvas. Imported spaces stay **unbound** instead of being silently attached to a directory; deleting a space cascades its requests, flows, runs, history and graph.
+The graph is not a low-code workflow platform: no conditions, branches, parallel/loop/retry, and no way to change execution order from the canvas. Imported spaces stay **unbound** instead of being silently attached to a directory; the trash button next to the space switcher asks for confirmation, then cascades its requests, flows, runs, history and graph.
 
 ## Features
 

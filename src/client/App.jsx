@@ -54,6 +54,16 @@ export function App() {
           onChange: (event) => app.actions.selectProject(event.target.value),
         }),
         h('button', { type: 'button', className: 'hv-iconbtn', title: t('createProject'), onClick: () => setProjectOpen(true) }, h(Icon, { name: 'plus', size: 14 })),
+        h('button', {
+          type: 'button',
+          className: 'hv-iconbtn hv-iconbtn-danger',
+          title: t('deleteSpace'),
+          disabled: !app.projectId,
+          onClick: () => {
+            if (!app.projectId) return
+            if (window.confirm(t('deleteProjectConfirm'))) app.actions.deleteProject(app.projectId)
+          },
+        }, h(Icon, { name: 'trash', size: 14 })),
       ),
       h('div', { className: 'hv-topbar-spacer' }),
       h('div', { className: 'hv-env' },

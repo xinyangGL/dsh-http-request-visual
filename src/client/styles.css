@@ -267,6 +267,7 @@
 .hv-danger-btn:hover { background: color-mix(in srgb, var(--hv-danger) 10%, transparent); }
 .hv-iconbtn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 6px; border: 0; background: transparent; color: var(--hv-muted); cursor: pointer; flex: none; }
 .hv-iconbtn:hover { background: var(--hv-bg); color: var(--hv-text); }
+.hv-iconbtn:disabled { opacity: .4; cursor: not-allowed; }
 .hv-iconbtn-primary { color: var(--hv-accent); }
 .hv-iconbtn-danger:hover { color: var(--hv-danger); }
 .hv-link-btn { border: 0; background: transparent; color: var(--hv-accent); cursor: pointer; font: inherit; font-size: 11.5px; padding: 0; }
