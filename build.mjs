@@ -5,12 +5,13 @@
 // envelope. React is left external and resolved through the loader's require.
 import { build } from 'esbuild'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = dirname(fileURLToPath(import.meta.url))
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const watch = process.argv.includes('--watch')
+const outName = (process.argv.find((arg) => arg.startsWith('--out=')) || '').slice(6) || 'client.js'
 
 const options = {
   entryPoints: [join(root, 'src/client/index.jsx')],
@@ -48,8 +49,8 @@ function emit(result) {
     '});',
     '',
   ].join('\n')
-  writeFileSync(join(root, 'client.js'), out)
-  console.log('client.js written, ' + out.length + ' bytes')
+  writeFileSync(resolve(root, outName), out)
+  console.log(outName + ' written, ' + out.length + ' bytes')
 }
 
 if (watch) {
