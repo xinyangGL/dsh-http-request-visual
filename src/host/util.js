@@ -118,7 +118,7 @@ export function isSensitiveHeader(name) {
 
 const VARIABLE_PLACEHOLDER = /\{\{[^{}]+\}\}/g
 
-function redactHeaderValue(value) {
+export function redactHeaderValue(value) {
   const text = str(value, '')
   if (!text.includes('{{')) return '***'
   let out = ''
@@ -163,6 +163,11 @@ const SENSITIVE_PARAM_NAMES = new Set([
   'pwd',
   'auth',
   'authorization',
+  'x-auth',
+  'x-token',
+  'x-auth-token',
+  'x-access-token',
+  'x-api-key',
   'signature',
   'sig',
   'code',

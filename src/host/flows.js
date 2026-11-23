@@ -376,6 +376,19 @@ export async function runFlow(options) {
         error: { code: 'internal_error', message: String(error && error.message ? error.message : error) },
       }
     }
+    if (signal && signal.aborted) {
+      // The request was aborted while it was in flight. Record the step as
+      // cancelled instead of a failure and stop the run.
+      aborted = true
+      failed = true
+      const cancelledStep = abortedStep(step, index, request, label)
+      cancelledStep.ms = (result.timing && result.timing.ms) || 0
+      cancelledStep.request = result.request || null
+      cancelledStep.startedAt = stepStartedAt
+      cancelledStep.finishedAt = nowIso()
+      steps.push(cancelledStep)
+      break
+    }
     const extract = {}
     let extractFailed = false
     for (const extractor of step.extract) {

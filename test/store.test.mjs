@@ -97,6 +97,67 @@ test('public projections mask secrets but raw storage keeps them', async () => {
   assert.equal(stored.variables.find((item) => item.key === 'apiKey').value, 'secret-value')
 })
 
+test('masked header templates survive a request update round-trip', async () => {
+  const current = store.loadStore({ reload: true })
+  const project = current.projects[0]
+  const created = await service.createRequest({
+    projectRef: project.id,
+    input: {
+      name: '掩码头回写',
+      url: 'https://example.com/secure',
+      headers: [{ key: 'X-Token', value: 'prefix-{{token}}' }],
+    },
+  })
+  const masked = created.request.headers.find((item) => item.key.toLowerCase() === 'x-token')
+  assert.equal(masked.value, '***{{token}}')
+  const updated = await service.updateRequest(created.request.id, {
+    headers: created.request.headers,
+    baseRev: created.request.rev,
+  })
+  const stillMasked = updated.request.headers.find((item) => item.key.toLowerCase() === 'x-token')
+  assert.equal(stillMasked.value, '***{{token}}')
+  const raw = store.loadStore({ reload: true }).requests.find((item) => item.id === created.request.id)
+  assert.equal(raw.headers.find((item) => item.key.toLowerCase() === 'x-token').value, 'prefix-{{token}}')
+})
+
+test('publicRun masks x-auth names in variables, urls and extract', () => {
+  const run = {
+    variables: { 'x-auth': 'plain-a', 'x-token': 'plain-b', ok: 'visible' },
+    steps: [{
+      url: 'https://example.com/secure?x-auth=plain-a&x-token=plain-b&ok=visible',
+      extract: {
+        'x-auth': { ok: true, value: 'plain-a', from: 'json' },
+        'x-token': { ok: true, value: 'plain-b', from: 'json' },
+        token: { ok: true, value: 'plain-c', from: 'json' },
+      },
+      request: { url: 'https://example.com/secure?x-auth=plain-a', headers: [] },
+      response: { headers: [] },
+    }],
+  }
+  const out = store.publicRun(run)
+  assert.equal(out.variables['x-auth'], '***')
+  assert.equal(out.variables['x-token'], '***')
+  assert.equal(out.variables.ok, 'visible')
+  assert.match(out.steps[0].url, /x-auth=\*\*\*/)
+  assert.match(out.steps[0].url, /x-token=\*\*\*/)
+  assert.match(out.steps[0].url, /ok=visible/)
+  assert.equal(out.steps[0].extract['x-auth'].value, '***')
+  assert.equal(out.steps[0].extract['x-token'].value, '***')
+  assert.equal(out.steps[0].extract.token.value, '***')
+
+  const legacy = store.publicRun({
+    variables: {},
+    steps: [{
+      url: '',
+      extract: [{ variable: 'x-auth', value: 'plain-a' }, { variable: 'safe', value: 'visible' }],
+      request: null,
+      response: null,
+    }],
+  })
+  assert.equal(legacy.steps[0].extract[0].value, '***')
+  assert.equal(legacy.steps[0].extract[1].value, 'visible')
+})
+
 test('history is pruned to 200 entries per store', async () => {
   const current = store.loadStore()
   const project = current.projects[0]

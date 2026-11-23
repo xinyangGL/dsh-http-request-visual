@@ -12,6 +12,7 @@ const workspace = path.join(root, 'workspace')
 fs.mkdirSync(workspace, { recursive: true })
 
 const seen = { secure: [] }
+let slowStarted = 0
 const target = http.createServer((req, res) => {
   if (req.url.startsWith('/token')) {
     res.writeHead(200, { 'content-type': 'application/json', 'x-request-id': 'req-42' })
@@ -24,6 +25,16 @@ const target = http.createServer((req, res) => {
     const ok = auth === 'abc123'
     res.writeHead(ok ? 200 : 401, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ ok, seen: auth }))
+    return
+  }
+  if (req.url.startsWith('/slow')) {
+    slowStarted += 1
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.write('{"ok":')
+    const timer = setTimeout(() => {
+      if (!res.writableEnded) res.end('true}')
+    }, 900)
+    req.on('close', () => clearTimeout(timer))
     return
   }
   if (req.url.startsWith('/fail')) {
@@ -144,6 +155,12 @@ test('normalizeFlow keeps step defaults and drops unnamed extractors', () => {
   assert.equal(flow.steps[0].delayMs, 10000)
   assert.equal(flow.steps[1].enabled, false)
   assert.equal(flow.steps[0].requestId, 'r1')
+  const duplicate = store.normalizeFlow({
+    projectId: project.id,
+    steps: [{ id: 'same', requestId: 'r1' }, { id: 'same', requestId: 'r2' }],
+  })
+  assert.equal(duplicate.steps[0].id, 'same')
+  assert.notEqual(duplicate.steps[1].id, 'same')
   assert.match(flow.id, /^f_/)
   assert.throws(() => store.normalizeFlow({ name: 'x' }), /projectId is required/)
 })
@@ -309,6 +326,48 @@ test('runFlow records cancellation and leaves remaining steps not run', async ()
   assert.equal(summary.cancelledSteps, 1)
   assert.equal(summary.notRunSteps, 1)
   assert.equal(summary.executedSteps, 0)
+})
+
+test('runFlow marks an in-flight request cancelled and stops remaining steps', async () => {
+  const slowProject = (await service.ensureProjectByCwd(path.join(workspace, 'slow-cancel'))).project
+  const slowCreated = await service.createRequest({
+    projectRef: slowProject.id,
+    input: { name: 'slow', method: 'GET', url: targetBase + '/slow' },
+  })
+  const slowRequest = slowCreated.request
+  for (const stopOnFailure of [true, false]) {
+    const created = await flows.createFlow({
+      projectRef: slowProject.id,
+      input: {
+        name: '在途取消 ' + stopOnFailure,
+        stopOnFailure,
+        steps: [{ requestId: slowRequest.id }, { requestId: tokenRequest.id }],
+      },
+    })
+    const before = slowStarted
+    const controller = new AbortController()
+    const pending = flows.runFlow({ flowId: created.flow.id, signal: controller.signal })
+    const deadline = Date.now() + 3000
+    while (slowStarted === before && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    assert.equal(slowStarted, before + 1)
+    controller.abort()
+    const out = await pending
+    assert.equal(out.run.status, 'cancelled')
+    assert.equal(out.run.steps.length, 2)
+    assert.equal(out.run.steps[0].cancelled, true)
+    assert.equal(out.run.steps[0].notRun, false)
+    assert.equal(out.run.steps[0].error.code, 'cancelled')
+    assert.equal(out.run.steps[0].ms >= 0, true)
+    assert.equal(out.run.steps[1].notRun, true)
+    assert.equal(out.run.steps[1].reason, 'cancelled')
+    const summary = flows.listFlowRuns(created.flow.id)[0]
+    assert.equal(summary.cancelledSteps, 1)
+    assert.equal(summary.notRunSteps, 1)
+    assert.equal(summary.failedSteps, 0)
+    assert.equal(summary.executedSteps, 0)
+  }
 })
 
 test('runFlow reports extract_failed and supports optional fallback', async () => {

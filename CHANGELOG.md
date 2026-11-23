@@ -11,15 +11,22 @@
 - Failed and cancelled runs persist every planned step: later steps become
   `notRun` with a `reason` (`stop_on_failure` / `cancelled`), and summaries report
   `notRunSteps` and `cancelledSteps` instead of counting only executed steps.
+- Aborting a request that is already in flight records that step as `cancelled`
+  (not failed) and stops the remaining steps for both stop-on-failure modes.
+- Flow step ids are deduplicated on write, so a hand-crafted duplicate id cannot
+  merge two graph nodes.
 - Assertions expose all 14 operators plus an enabled toggle in the request editor.
 - Running a flow saves the current draft first and sends `baseRev`; a stale
   revision returns `flow_rev_conflict`.
 - `publicRun` masks sensitive values in `run.variables`, request URLs, extracted
   values and sensitive request/response headers (`authorization`, `cookie`,
-  `x-auth`, `x-token`, ...); `{{var}}` templates inside masked headers stay
-  visible so graph dependency detection still works.
-- Tests: 51 cases across 6 files, including step-node graph derivation, duplicate
-  steps, notRun accounting and extract normalization.
+  `x-auth`, `x-token`, ...); the same names are masked in URLs, variables and
+  extract, and `{{var}}` templates inside masked headers stay visible so graph
+  dependency detection still works. Saving a masked template back restores the
+  original value instead of storing `***{{var}}`.
+- Tests: 54 cases across 6 files, including step-node graph derivation, duplicate
+  steps, notRun accounting, in-flight cancellation, masked template round-trip and
+  extract normalization.
 
 ## 0.2.0 - 2026-11-20
 

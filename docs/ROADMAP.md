@@ -28,8 +28,10 @@
 - [x] 失败/取消运行补齐全部计划步骤：`notRun` + `reason`，摘要输出 `notRunSteps` / `cancelledSteps`
 - [x] 断言 14 个操作符 + enabled；请求编辑器不再只支持 7 个
 - [x] 运行前保存当前 draft 并携带 `baseRev`，冲突返回 `flow_rev_conflict`
-- [x] `publicRun` 对 URL query、`variables` 与敏感 `extract` 值打码
-- [x] 51 用例、构建与文档同步
+- [x] `publicRun` 对 URL query、`variables` 与敏感 `extract` 值打码，`x-auth`/`x-token` 在三个面统一覆盖
+- [x] 在途请求取消记为 `cancelled`；`stopOnFailure` 两种取值都停止后续步骤
+- [x] 掩码模板回写恢复原值；重复 stepId 写入时去重
+- [x] 54 用例、构建与文档同步
 
 ## 0.2.2（下一步）
 

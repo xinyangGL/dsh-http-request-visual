@@ -222,13 +222,27 @@ export function normalizeFlow(input, defaults = {}) {
   const source = isObject(input) ? input : {}
   const projectId = str(source.projectId, str(defaults.projectId, ''))
   if (projectId === '') throw new StoreError('missing_project', 'flow.projectId is required')
+  const steps = (Array.isArray(source.steps) ? source.steps : []).slice(0, 100).map((step) => normalizeFlowStep(step))
+  const seen = new Set()
+  for (let index = 0; index < steps.length; index += 1) {
+    const step = steps[index]
+    if (!seen.has(step.id)) {
+      seen.add(step.id)
+      continue
+    }
+    let candidate = step.id + '#' + index
+    let suffix = 1
+    while (seen.has(candidate)) candidate = step.id + '#' + index + '-' + suffix++
+    step.id = candidate
+    seen.add(candidate)
+  }
   return {
     id: str(source.id, '') || newId('f'),
     projectId,
     name: str(source.name, str(defaults.name, '未命名流程')).trim() || '未命名流程',
     description: str(source.description, ''),
     stopOnFailure: source.stopOnFailure !== false,
-    steps: (Array.isArray(source.steps) ? source.steps : []).slice(0, 100).map((step) => normalizeFlowStep(step)),
+    steps,
     createdAt: str(source.createdAt, nowIso()),
     updatedAt: nowIso(),
     rev: 1,
@@ -414,7 +428,13 @@ export function publicRunSummary(run) {
 }
 
 function redactExtract(extract) {
-  if (Array.isArray(extract)) return extract.map((item) => ({ ...item }))
+  if (Array.isArray(extract)) {
+    return extract.map((item) => (
+      isObject(item) && isSensitiveName(item.variable)
+        ? { ...item, value: '***', masked: true }
+        : (isObject(item) ? { ...item } : item)
+    ))
+  }
   if (!isObject(extract)) return extract
   const out = {}
   for (const [name, value] of Object.entries(extract)) {

@@ -29,7 +29,7 @@ import {
   resolveSessionCwd,
 } from './projects.js'
 import { randomUUID } from 'node:crypto'
-import { clone, isObject, isSensitiveHeader, nextOrder, normalizeRows, normalizeVariableRows, nowIso, str, uniqueName } from './util.js'
+import { clone, isObject, isSensitiveHeader, nextOrder, normalizeRows, normalizeVariableRows, nowIso, redactHeaderValue, str, uniqueName } from './util.js'
 import { executeRequest, historyResponseSample } from './engine.js'
 import { importPostman } from './postman.js'
 
@@ -259,9 +259,15 @@ function preserveMasked(existing, incoming) {
   }
   if (Array.isArray(incoming.headers) && Array.isArray(existing.headers)) {
     next.headers = incoming.headers.map((row) => {
-      if (isObject(row) && isSensitiveHeader(row.key) && row.value === '***') {
+      if (isObject(row) && isSensitiveHeader(row.key)) {
         const previous = existing.headers.find((item) => String(item.key).toLowerCase() === String(row.key).toLowerCase())
-        if (previous !== undefined) return { ...row, value: previous.value }
+        if (previous !== undefined) {
+          const previousValue = str(previous.value, '')
+          const incomingValue = str(row.value, '')
+          if (incomingValue === '***' || (incomingValue.includes('***') && incomingValue === redactHeaderValue(previousValue))) {
+            return { ...row, value: previous.value }
+          }
+        }
       }
       return row
     })
