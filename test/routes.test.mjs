@@ -632,6 +632,52 @@ test('suite select=case and failed-only use stable step ids', async () => {
   assert.equal(retryFailedCaseFinished.steps.length, 1)
   assert.equal(retryFailedCaseFinished.steps[0].stepId, failingStepId)
 
+  const secondFailingCase = await call('/cases', {
+    method: 'POST',
+    body: {
+      projectId,
+      key: 'select-failing-two',
+      name: 'Select failing case two',
+      requestId,
+      assertions: [{ type: 'status', op: 'eq', expected: '500' }],
+    },
+  })
+  assert.equal(secondFailingCase.status, 200)
+  const secondFailingId = secondFailingCase.json.case.id
+  const twoFailingSuite = await call('/suites', {
+    method: 'POST',
+    body: {
+      projectId,
+      key: 'two-failing-suite',
+      name: 'Two failing suite',
+      stopOnFailure: false,
+      steps: [
+        { caseId: failingId, enabled: true },
+        { caseId: secondFailingId, enabled: true },
+      ],
+    },
+  })
+  assert.equal(twoFailingSuite.status, 200)
+  const twoFailingSuiteId = twoFailingSuite.json.suite.id
+  const twoAll = await call('/suites/' + twoFailingSuiteId + '/run', { method: 'POST', body: { select: 'all' } })
+  const twoAllFinished = await finishRun(twoAll)
+  assert.ok(twoAllFinished)
+  assert.equal(twoAllFinished.status, 'failed')
+  assert.equal(twoAllFinished.steps.length, 2)
+  const twoFailedStepIds = twoAllFinished.steps.map((step) => step.stepId).sort()
+
+  const twoPartial = await call('/suites/' + twoFailingSuiteId + '/run', { method: 'POST', body: { select: 'case', caseId: failingId } })
+  const twoPartialFinished = await finishRun(twoPartial)
+  assert.ok(twoPartialFinished)
+  assert.equal(twoPartialFinished.status, 'failed')
+  assert.equal(twoPartialFinished.steps.length, 1)
+
+  const twoRetry = await call('/suites/' + twoFailingSuiteId + '/run', { method: 'POST', body: { select: 'failed' } })
+  const twoRetryFinished = await finishRun(twoRetry)
+  assert.ok(twoRetryFinished)
+  assert.equal(twoRetryFinished.steps.length, 2)
+  assert.deepEqual(twoRetryFinished.steps.map((step) => step.stepId).sort(), twoFailedStepIds)
+
   const legacySelected = await call('/suites/' + fullSuiteId + '/run', { method: 'POST', body: { select: 'case', case: passingId } })
   assert.equal(legacySelected.status, 202)
   let legacyFinished = null

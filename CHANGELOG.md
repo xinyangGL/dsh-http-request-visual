@@ -9,6 +9,9 @@
   variables are ignored, secret values are masked on read, and a PATCH with a
   masked value keeps the stored secret. Cases without rows keep the previous
   single-step behavior.
+- Failed-only suite runs now always read the latest `all` / `failed`
+  baseline for step selection, so a partial `case` / `tag` failure cannot hide
+  the other failing steps. The report baseline follows the same rule.
 - Run reports gain a baseline and history: each report returns `baseline`
   (previous comparable run), `comparison` (newFailures / fixed / stillFailing /
   newSteps / removedSteps / durationDeltaMs), and per-step `baseline` plus

@@ -933,8 +933,6 @@ function latestSuiteRun(store, suiteId, options = {}) {
   const latestFull = latestSelection === 'all'
     || (latestSelection === '' && enabledSteps > 0 && latestSteps.length >= enabledSteps)
   if (latestSelection === 'failed' || latestFull) return latest
-  const latestFailed = latestSteps.some((step) => step.ok === false && step.notRun !== true && step.cancelled !== true && step.skipped !== true)
-  if (latestFailed) return latest
   const baseline = runs.find((run) => {
     const selection = str(run.suiteSelection, '')
     if (selection === 'all' || selection === 'failed') return true
