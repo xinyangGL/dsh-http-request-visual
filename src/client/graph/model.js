@@ -44,6 +44,11 @@ export function stepIndexForRequest(flow, requestId) {
   return flow.steps.findIndex((step) => step.requestId === requestId && step.enabled !== false)
 }
 
+export function stepIndexForStepId(flow, stepId) {
+  if (!flow || !Array.isArray(flow.steps) || typeof stepId !== 'string' || stepId === '') return -1
+  return flow.steps.findIndex((step) => step.id === stepId)
+}
+
 export function buildGraph(options = {}) {
   const {
     requests = [],
@@ -51,6 +56,7 @@ export function buildGraph(options = {}) {
     graph = null,
     activeRun = null,
     selectedRequestId = '',
+    selectedStepId = '',
   } = options
   const requestById = new Map(requests.map((request) => [request.id, request]))
   const steps = flow && Array.isArray(flow.steps) ? flow.steps : []
@@ -62,63 +68,83 @@ export function buildGraph(options = {}) {
   const layout = graph && graph.layout && typeof graph.layout === 'object' ? graph.layout : {}
   const mutes = new Set(graph && Array.isArray(graph.mutes) ? graph.mutes : [])
   const nodes = []
-  const seen = new Set()
-  const stepByRequest = new Map()
   const stepNodeByIndex = new Map()
+  const nodeIds = new Set()
+  const firstNodeByRequest = new Map()
+  const occurrenceByRequest = new Map()
+  const totalByRequest = new Map()
+
+  for (const step of steps) {
+    if (step && typeof step.requestId === 'string' && step.requestId !== '') {
+      totalByRequest.set(step.requestId, (totalByRequest.get(step.requestId) || 0) + 1)
+    }
+  }
 
   for (let index = 0; index < steps.length; index += 1) {
     const step = steps[index]
     const request = requestById.get(step.requestId) || null
-    const nodeId = request ? request.id : 'ghost_' + index
+    const nodeId = step && typeof step.id === 'string' && step.id !== '' ? step.id : 'step_' + index
     const runStep = runByIndex.get(index) || null
-    if (request && stepByRequest.has(request.id)) {
-      // A request may legitimately appear twice in a flow. Keep the first node
-      // but retain this step's run status for the inspector.
-      const existing = stepByRequest.get(request.id)
-      existing.duplicates = (existing.duplicates || 0) + 1
-      stepNodeByIndex.set(index, existing.id)
-      continue
-    }
+    const occurrence = request ? (occurrenceByRequest.get(request.id) || 0) + 1 : 1
+    if (request) occurrenceByRequest.set(request.id, occurrence)
+    const occurrences = request ? (totalByRequest.get(request.id) || 1) : 1
+    const saved = layout[nodeId] || (occurrence === 1 && request ? layout[request.id] : null)
+    const selected = selectedStepId !== ''
+      ? nodeId === selectedStepId
+      : (request ? request.id === selectedRequestId && occurrence === 1 : false)
     const node = {
       id: nodeId,
       type: 'request',
-      position: { x: 0, y: 0 },
-      selected: request ? request.id === selectedRequestId : false,
+      position: saved
+        ? { x: Number(saved.x) || 0, y: Number(saved.y) || 0 }
+        : { x: 0, y: 0 },
+      selected,
       data: {
         request,
         requestId: step.requestId,
         step,
         stepIndex: index + 1,
+        occurrence,
+        occurrences,
+        duplicates: Math.max(0, occurrences - 1),
         runStep,
         flowName: flow ? flow.name : '',
         orphan: false,
-        selected: request ? request.id === selectedRequestId : false,
+        selected,
       },
     }
     nodes.push(node)
-    seen.add(nodeId)
+    nodeIds.add(nodeId)
     stepNodeByIndex.set(index, nodeId)
-    if (request) stepByRequest.set(request.id, node)
+    if (request && !firstNodeByRequest.has(request.id)) firstNodeByRequest.set(request.id, nodeId)
   }
 
   for (const request of requests) {
-    if (seen.has(request.id)) continue
+    if (firstNodeByRequest.has(request.id)) continue
+    const saved = layout[request.id] || null
+    const selected = selectedStepId === '' && request.id === selectedRequestId
     nodes.push({
       id: request.id,
       type: 'request',
-      position: { x: 0, y: 0 },
-      selected: request.id === selectedRequestId,
+      position: saved
+        ? { x: Number(saved.x) || 0, y: Number(saved.y) || 0 }
+        : { x: 0, y: 0 },
+      selected,
       data: {
         request,
         requestId: request.id,
         step: null,
         stepIndex: 0,
+        occurrence: 1,
+        occurrences: 1,
+        duplicates: 0,
         runStep: null,
         flowName: flow ? flow.name : '',
         orphan: true,
-        selected: request.id === selectedRequestId,
+        selected,
       },
     })
+    nodeIds.add(request.id)
   }
 
   const edges = []
@@ -193,14 +219,16 @@ export function buildGraph(options = {}) {
     ? graph.annotations.edges
     : []
   for (const edge of annotations) {
-    if (!requestById.has(edge.from) || !requestById.has(edge.to)) continue
+    const fromNode = nodeIds.has(edge.from) ? edge.from : firstNodeByRequest.get(edge.from)
+    const toNode = nodeIds.has(edge.to) ? edge.to : firstNodeByRequest.get(edge.to)
+    if (!fromNode || !toNode || fromNode === toNode) continue
     edges.push({
       id: 'manual:' + edge.id,
-      source: edge.from,
-      target: edge.to,
+      source: fromNode,
+      target: toNode,
       type: 'straight',
       label: edge.label || '',
-      data: { kind: 'manual', annotation: edge },
+      data: { kind: 'manual', annotation: edge, from: edge.from, to: edge.to },
       style: { stroke: 'var(--hv-warn)', strokeDasharray: '2 4' },
     })
   }

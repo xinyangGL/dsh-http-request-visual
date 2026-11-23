@@ -121,6 +121,12 @@ export async function updateFlow(id, patch) {
     const flow = findFlow(draft, id)
     if (flow === null) throw new StoreError('flow_not_found', '流程不存在: ' + id, 404)
     const payload = isObject(patch) ? patch : {}
+    if (payload.baseRev !== undefined && payload.baseRev !== null && payload.baseRev !== '') {
+      const expected = Number(payload.baseRev)
+      if (!Number.isInteger(expected) || expected !== flow.rev) {
+        throw new StoreError('flow_rev_conflict', '流程已被其他窗口修改', 409, { rev: flow.rev })
+      }
+    }
     if (typeof payload.name === 'string' && payload.name.trim() !== '') {
       flow.name = uniqueFlowName(draft, flow.projectId, payload.name.trim(), flow.id)
     }
@@ -212,19 +218,49 @@ function abortedStep(step, index, request, label) {
     name: label,
     method: request === null ? 'GET' : request.method,
     url: request === null ? '' : request.url,
-    skipped: true,
+    skipped: false,
+    cancelled: true,
+    notRun: false,
+    reason: 'cancelled',
     ok: false,
     status: null,
     ms: 0,
     size: 0,
     assertions: { passed: 0, total: 0, results: [] },
     extract: {},
-    error: { code: 'aborted', message: '运行已取消' },
+    error: { code: 'cancelled', message: '运行已取消' },
     warnings: [],
     request: null,
     response: null,
     startedAt: nowIso(),
     finishedAt: nowIso(),
+  }
+}
+
+function notRunStep(step, index, request, label, reason) {
+  return {
+    index,
+    stepId: step.id,
+    requestId: step.requestId,
+    name: label,
+    method: request === null ? 'GET' : request.method,
+    url: request === null ? '' : request.url,
+    skipped: false,
+    cancelled: false,
+    notRun: true,
+    reason,
+    ok: false,
+    status: null,
+    ms: 0,
+    size: 0,
+    assertions: { passed: 0, total: 0, results: [] },
+    extract: {},
+    error: null,
+    warnings: [],
+    request: null,
+    response: null,
+    startedAt: '',
+    finishedAt: '',
   }
 }
 
@@ -281,7 +317,8 @@ export async function runFlow(options) {
         index, stepId: step.id, requestId: step.requestId, name: label,
         method: request === null ? 'GET' : request.method,
         url: request === null ? '' : request.url,
-        skipped: true, ok: true, status: null, ms: 0, size: 0,
+        skipped: true, cancelled: false, notRun: false, reason: 'disabled',
+        ok: true, status: null, ms: 0, size: 0,
         assertions: { passed: 0, total: 0, results: [] }, extract: {},
         error: null, warnings: [], request: null, response: null,
         startedAt: nowIso(), finishedAt: nowIso(),
@@ -391,13 +428,22 @@ export async function runFlow(options) {
       if (stop) break
     }
   }
+  const notRunReason = aborted ? 'cancelled' : (failed && stop ? 'stop_on_failure' : '')
+  if (notRunReason !== '') {
+    for (let index = steps.length; index < flow.steps.length; index += 1) {
+      const step = flow.steps[index]
+      const request = step.requestId === null ? null : findRequest(store, step.requestId)
+      const label = step.name || (request === null ? '未绑定请求' : request.name)
+      steps.push(notRunStep(step, index, request, label, notRunReason))
+    }
+  }
   const finishedAt = nowIso()
   const run = {
     id: newId('run'),
     flowId: flow.id,
     flowName: flow.name,
     projectId: project.id,
-    status: failed ? 'failed' : 'passed',
+    status: aborted ? 'cancelled' : (failed ? 'failed' : 'passed'),
     source,
     sessionId,
     environmentId: collected.selectedId,
@@ -409,7 +455,7 @@ export async function runFlow(options) {
     ms: Date.now() - startedMs,
     steps,
     error: aborted
-      ? { code: 'aborted', message: '运行已取消' }
+      ? { code: 'cancelled', message: '运行已取消' }
       : (failed ? { code: 'flow_failed', message: '流程存在失败步骤' } : null),
   }
   const saved = await mutate((draft) => {

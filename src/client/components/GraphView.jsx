@@ -17,6 +17,7 @@ import { t } from '../i18n.js'
 import { buildGraph } from '../graph/model.js'
 import { layoutGraph } from '../graph/layout.js'
 import { formatMs } from '../model.js'
+import { extractEntries } from '../run.js'
 import { Empty, Icon, MethodBadge, Select, StatusBadge } from './ui.jsx'
 
 const h = React.createElement
@@ -24,8 +25,8 @@ const h = React.createElement
 function RequestNode({ data, selected }) {
   const request = data.request
   const run = data.runStep
-  const failed = run && run.ok === false && run.skipped !== true
-  const skipped = run && run.skipped === true
+  const failed = run && run.ok === false && run.skipped !== true && run.cancelled !== true && run.notRun !== true
+  const skipped = run && (run.skipped === true || run.cancelled === true || run.notRun === true)
   const classes = [
     'hv-node',
     selected ? 'hv-node-selected' : '',
@@ -52,9 +53,12 @@ function RequestNode({ data, selected }) {
     h(
       'div',
       { className: 'hv-node-foot' },
-      run ? h('span', { className: run.ok === false ? 'hv-node-run-bad' : 'hv-node-run-ok' }, skipped ? t('stepSkipped') : formatMs(run.ms)) : h('span', null, data.flowName || ''),
-      run && Array.isArray(run.extract) && run.extract.length > 0
-        ? h('span', { className: 'hv-node-vars' }, run.extract.map((item) => item.variable).filter(Boolean).join(', '))
+      run
+        ? h('span', { className: run.ok === false ? 'hv-node-run-bad' : 'hv-node-run-ok' },
+          run.cancelled === true ? t('stepCancelled') : (run.notRun === true ? t('stepNotRun') : (skipped ? t('stepSkipped') : formatMs(run.ms))))
+        : h('span', null, data.flowName || ''),
+      extractEntries(run).length > 0
+        ? h('span', { className: 'hv-node-vars' }, extractEntries(run).map((item) => item.variable).join(', '))
         : null,
     ),
     h(Handle, { type: 'source', position: Position.Right, className: 'hv-node-handle' }),
@@ -99,9 +103,10 @@ function GraphCanvas({ app }) {
       graph: app.graphMeta,
       activeRun: runView,
       selectedRequestId: app.graphRequestId,
+      selectedStepId: app.graphStepId,
     })
     return { ...built, nodes: layoutGraph(built.nodes, built.edges, app.graphLayout) }
-  }, [app.requests, flow, app.graphMeta, runView, app.graphRequestId, app.graphLayout])
+  }, [app.requests, flow, app.graphMeta, runView, app.graphRequestId, app.graphStepId, app.graphLayout])
   const [nodes, setNodes, onNodesChange] = useNodesState(computed.nodes)
   const [edges, setEdges, onEdgesChange] = useEdgesState(computed.edges)
   const { fitView } = useReactFlow()
@@ -112,21 +117,24 @@ function GraphCanvas({ app }) {
   }, [computed, setNodes, setEdges])
 
   useEffect(() => {
-    if (app.graphFocusToken > 0 && app.graphRequestId) {
+    const focusId = app.graphStepId || app.graphRequestId
+    if (app.graphFocusToken > 0 && focusId) {
       try {
-        fitView({ nodes: [{ id: app.graphRequestId }], duration: 280, padding: 2, maxZoom: 1.25 })
+        fitView({ nodes: [{ id: focusId }], duration: 280, padding: 2, maxZoom: 1.25 })
       } catch {
         /* node may not exist yet */
       }
     }
-  }, [app.graphFocusToken, app.graphRequestId, fitView])
+  }, [app.graphFocusToken, app.graphRequestId, app.graphStepId, fitView])
 
   const onNodeClick = useCallback((event, node) => {
-    app.actions.selectGraphRequest(node.id)
+    const requestId = node.data && node.data.requestId ? node.data.requestId : node.id
+    const stepId = node.data && node.data.orphan ? '' : node.id
+    app.actions.selectGraphRequest(requestId, stepId)
   }, [app.actions])
 
   const onNodeDragStop = useCallback((event, node) => {
-    if (!node || String(node.id).startsWith('ghost_')) return
+    if (!node || String(node.id).startsWith('step_')) return
     app.actions.saveGraphLayout({ [node.id]: { x: Math.round(node.position.x), y: Math.round(node.position.y) } })
   }, [app.actions])
 
@@ -144,7 +152,7 @@ function GraphCanvas({ app }) {
 
   const onConnect = useCallback((connection) => {
     if (!connection.source || !connection.target || connection.source === connection.target) return
-    if (String(connection.source).startsWith('ghost_') || String(connection.target).startsWith('ghost_')) return
+    if (String(connection.source).startsWith('step_') || String(connection.target).startsWith('step_')) return
     app.actions.addGraphAnnotation({ from: connection.source, to: connection.target, label: t('manualEdge'), note: '' })
   }, [app.actions])
 

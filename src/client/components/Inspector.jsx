@@ -1,7 +1,8 @@
 import React from 'react'
 import { t } from '../i18n.js'
 import { formatBytes, formatMs, prettyBody } from '../model.js'
-import { stepIndexForRequest } from '../graph/model.js'
+import { stepIndexForRequest, stepIndexForStepId } from '../graph/model.js'
+import { extractEntries } from '../run.js'
 import { Empty, Icon, MethodBadge, StatusBadge } from './ui.jsx'
 
 const h = React.createElement
@@ -28,11 +29,13 @@ export function Inspector({ app }) {
       h(Empty, { icon: 'info', title: t('graphInspectorEmpty'), text: t('graphInspectorHint') }))
   }
   const flow = app.flowDraft || app.selectedFlow
-  const stepIndex = stepIndexForRequest(flow, request.id)
+  const stepIndexById = stepIndexForStepId(flow, app.graphStepId)
+  const stepIndex = stepIndexById >= 0 ? stepIndexById : stepIndexForRequest(flow, request.id)
   const step = stepIndex >= 0 && flow && Array.isArray(flow.steps) ? flow.steps[stepIndex] : null
+  const stepId = step && step.id ? step.id : ''
   const runStep = stepIndex >= 0 ? runStepFor(app, stepIndex) : null
   const edges = app.graphMeta && app.graphMeta.annotations && Array.isArray(app.graphMeta.annotations.edges)
-    ? app.graphMeta.annotations.edges.filter((edge) => edge.from === request.id || edge.to === request.id)
+    ? app.graphMeta.annotations.edges.filter((edge) => edge.from === request.id || edge.to === request.id || (stepId !== '' && (edge.from === stepId || edge.to === stepId)))
     : []
 
   return h('aside', { className: 'hv-inspector' },
@@ -74,6 +77,8 @@ export function Inspector({ app }) {
         h('div', { className: 'hv-inspector-label' }, t('lastRunStep')),
         h('div', { className: 'hv-inspector-step' },
           runStep.skipped ? h('span', { className: 'hv-badge hv-badge-warn' }, t('stepSkipped')) : null,
+          runStep.notRun ? h('span', { className: 'hv-badge hv-badge-warn' }, t('stepNotRun')) : null,
+          runStep.cancelled ? h('span', { className: 'hv-badge hv-badge-warn' }, t('stepCancelled')) : null,
           runStep.response && runStep.response.status ? h(StatusBadge, { status: runStep.response.status }) : null,
           h('span', { className: 'hv-inspector-muted' }, formatMs(runStep.ms || 0)),
           runStep.response ? h('span', { className: 'hv-inspector-muted' }, formatBytes(runStep.response.size || 0)) : null),
@@ -101,10 +106,10 @@ export function Inspector({ app }) {
               h('span', { className: 'hv-assert-type' }, item.type),
               h('span', { className: 'hv-assert-expr' }, [item.path, item.op, item.expected].filter(Boolean).join(' ')))))
           : null,
-        runStep.extract && runStep.extract.length > 0
+        extractEntries(runStep).length > 0
           ? h('div', { className: 'hv-inspector-section' },
             h('div', { className: 'hv-inspector-label' }, t('extracted')),
-            runStep.extract.map((item, index) => h('div', { key: index, className: 'hv-inspector-extract' },
+            extractEntries(runStep).map((item, index) => h('div', { key: index, className: 'hv-inspector-extract' },
               h('span', { className: 'hv-badge hv-badge-soft' }, item.variable),
               item.error
                 ? h('span', { className: 'hv-node-run-bad' }, item.error)
@@ -115,7 +120,7 @@ export function Inspector({ app }) {
       ? h('div', { className: 'hv-inspector-section' },
         h('div', { className: 'hv-inspector-label' }, t('manualEdges')),
         edges.map((edge) => h('div', { key: edge.id, className: 'hv-inspector-edge' },
-          h('span', null, (edge.from === request.id ? '→ ' : '← ') + (edge.label || t('manualEdge'))),
+          h('span', null, ((edge.from === request.id || edge.from === stepId) ? '→ ' : '← ') + (edge.label || t('manualEdge'))),
           h('button', {
             type: 'button',
             className: 'hv-iconbtn hv-iconbtn-danger',

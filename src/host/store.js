@@ -24,12 +24,15 @@ import { homedir } from 'node:os'
 import {
   clone,
   isObject,
+  isSensitiveName,
   newId,
   normalizeMethod,
   normalizeRows,
   normalizeVariableRows,
   nowIso,
   redactHeaders,
+  redactUrl,
+  redactVariables,
   str,
   uniqueName,
 } from './util.js'
@@ -242,6 +245,9 @@ function normalizeRunStep(input, index) {
     method: normalizeMethod(step.method || step.request?.method),
     url: str(step.url, str(step.request?.url, '')),
     skipped: step.skipped === true,
+    notRun: step.notRun === true,
+    cancelled: step.cancelled === true,
+    reason: str(step.reason, ''),
     ok: step.ok === true,
     status: typeof step.status === 'number' ? step.status : null,
     ms: typeof step.ms === 'number' ? step.ms : 0,
@@ -264,7 +270,7 @@ export function normalizeRun(input) {
     flowId: str(run.flowId, ''),
     flowName: str(run.flowName, ''),
     projectId: str(run.projectId, ''),
-    status: run.status === 'passed' ? 'passed' : 'failed',
+    status: run.status === 'passed' || run.status === 'cancelled' ? run.status : 'failed',
     source: ['panel', 'agent', 'mcp', 'import'].includes(run.source) ? run.source : 'panel',
     sessionId: str(run.sessionId, ''),
     environmentId: run.environmentId === null || run.environmentId === undefined ? null : String(run.environmentId),
@@ -381,7 +387,7 @@ export function publicFlow(flow) {
 export function publicRunSummary(run) {
   if (!isObject(run)) return run
   const steps = Array.isArray(run.steps) ? run.steps : []
-  const executed = steps.filter((step) => step.skipped !== true)
+  const executed = steps.filter((step) => step.skipped !== true && step.notRun !== true && step.cancelled !== true)
   return {
     id: run.id,
     flowId: run.flowId,
@@ -400,19 +406,40 @@ export function publicRunSummary(run) {
     executedSteps: executed.length,
     passedSteps: executed.filter((step) => step.ok === true).length,
     failedSteps: executed.filter((step) => step.ok !== true).length,
+    skippedSteps: steps.filter((step) => step.skipped === true).length,
+    notRunSteps: steps.filter((step) => step.notRun === true).length,
+    cancelledSteps: steps.filter((step) => step.cancelled === true).length,
     error: run.error === null || run.error === undefined ? null : run.error,
   }
+}
+
+function redactExtract(extract) {
+  if (Array.isArray(extract)) return extract.map((item) => ({ ...item }))
+  if (!isObject(extract)) return extract
+  const out = {}
+  for (const [name, value] of Object.entries(extract)) {
+    out[name] = isObject(value) && isSensitiveName(name)
+      ? { ...value, value: '***', masked: true }
+      : (isObject(value) ? { ...value } : value)
+  }
+  return out
 }
 
 export function publicRun(run) {
   if (!isObject(run)) return run
   return {
     ...run,
-    variables: isObject(run.variables) ? { ...run.variables } : {},
+    variables: redactVariables(run.variables),
     steps: (Array.isArray(run.steps) ? run.steps : []).map((step) => ({
       ...step,
+      url: redactUrl(step.url),
+      extract: redactExtract(step.extract),
       request: isObject(step.request)
-        ? { ...step.request, headers: redactHeaders(step.request.headers) }
+        ? {
+            ...step.request,
+            url: redactUrl(step.request.url),
+            headers: redactHeaders(step.request.headers),
+          }
         : step.request,
       response: isObject(step.response)
         ? { ...step.response, headers: redactHeaders(step.response.headers) }

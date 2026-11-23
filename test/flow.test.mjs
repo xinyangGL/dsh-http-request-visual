@@ -194,6 +194,13 @@ test('createFlow stores steps, masks secret variables and lists lastRun', async 
   assert.equal(updated.flow.name, '创建测试改')
   assert.equal(updated.flow.stopOnFailure, false)
   assert.equal(updated.flow.steps.length, 1)
+
+  await assert.rejects(
+    flows.updateFlow(created.flow.id, { name: '过期写入', baseRev: created.flow.rev }),
+    (err) => err.code === 'flow_rev_conflict' && err.status === 409 && err.details.rev === updated.flow.rev,
+  )
+  const fresh = await flows.updateFlow(created.flow.id, { name: '创建测试再改', baseRev: updated.flow.rev })
+  assert.equal(fresh.flow.name, '创建测试再改')
 })
 
 test('runFlow extracts a value and injects it into the next step', async () => {
@@ -223,8 +230,8 @@ test('runFlow extracts a value and injects it into the next step', async () => {
   assert.equal(out.run.sessionId, 's1')
   assert.equal(out.run.steps.length, 2)
   assert.equal(out.run.steps[0].ok, true)
-  assert.deepEqual(out.run.steps[0].extract.token, { ok: true, value: 'abc123', from: 'json' })
-  assert.equal(out.run.variables.token, 'abc123')
+  assert.deepEqual(out.run.steps[0].extract.token, { ok: true, value: '***', from: 'json', masked: true })
+  assert.equal(out.run.variables.token, '***')
   assert.equal(out.run.steps[1].ok, true)
   assert.equal(out.run.steps[1].status, 200)
   assert.equal(out.run.steps[1].assertions.passed, 1)
@@ -244,7 +251,7 @@ test('runFlow extracts a value and injects it into the next step', async () => {
 
   const detail = flows.getFlowRun(summaries[0].id)
   assert.equal(detail.steps.length, 2)
-  assert.equal(detail.variables.token, 'abc123')
+  assert.equal(detail.variables.token, '***')
   assert.throws(() => flows.getFlowRun('run_missing'), /运行记录不存在/)
 })
 
@@ -262,16 +269,44 @@ test('runFlow fails on assertion and stopOnFailure halts later steps', async () 
   })
   const out = await flows.runFlow({ flowId: created.flow.id })
   assert.equal(out.run.status, 'failed')
-  assert.equal(out.run.steps.length, 1)
+  assert.equal(out.run.steps.length, 2)
   assert.equal(out.run.steps[0].ok, false)
   assert.equal(out.run.steps[0].status, 500)
   assert.equal(out.run.steps[0].error.code, 'assertion_failed')
+  assert.equal(out.run.steps[1].notRun, true)
+  assert.equal(out.run.steps[1].reason, 'stop_on_failure')
   assert.equal(out.run.error.code, 'flow_failed')
+
+  const summary = flows.listFlowRuns(created.flow.id)[0]
+  assert.equal(summary.stepCount, 2)
+  assert.equal(summary.executedSteps, 1)
+  assert.equal(summary.failedSteps, 1)
+  assert.equal(summary.notRunSteps, 1)
 
   const relaxed = await flows.runFlow({ flowId: created.flow.id, stopOnFailure: false })
   assert.equal(relaxed.run.status, 'failed')
   assert.equal(relaxed.run.steps.length, 2)
   assert.equal(relaxed.run.steps[1].ok, true)
+})
+
+test('runFlow records cancellation and leaves remaining steps not run', async () => {
+  const created = await flows.createFlow({
+    projectRef: project.id,
+    input: { name: '取消流程', steps: [{ requestId: tokenRequest.id }, { requestId: plainRequest.id }] },
+  })
+  const controller = new AbortController()
+  controller.abort()
+  const out = await flows.runFlow({ flowId: created.flow.id, signal: controller.signal })
+  assert.equal(out.run.status, 'cancelled')
+  assert.equal(out.run.steps.length, 2)
+  assert.equal(out.run.steps[0].cancelled, true)
+  assert.equal(out.run.steps[0].notRun, false)
+  assert.equal(out.run.steps[1].notRun, true)
+  assert.equal(out.run.steps[1].reason, 'cancelled')
+  const summary = flows.listFlowRuns(created.flow.id)[0]
+  assert.equal(summary.cancelledSteps, 1)
+  assert.equal(summary.notRunSteps, 1)
+  assert.equal(summary.executedSteps, 0)
 })
 
 test('runFlow reports extract_failed and supports optional fallback', async () => {

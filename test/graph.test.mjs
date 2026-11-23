@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildGraph, stepUsesVariable, stepIndexForRequest } from '../src/client/graph/model.js'
+import { buildGraph, stepUsesVariable, stepIndexForRequest, stepIndexForStepId } from '../src/client/graph/model.js'
+import { extractEntries, extractPreview } from '../src/client/run.js'
 import { layoutGraph, NODE_WIDTH, NODE_HEIGHT } from '../src/client/graph/layout.js'
 
 function request(id, overrides = {}) {
@@ -54,21 +55,22 @@ test('buildGraph derives sequence, variable and manual edges', () => {
   }
   const built = buildGraph({ requests, flow, graph, selectedRequestId: 'b' })
   assert.equal(built.nodes.length, 3)
-  assert.equal(built.nodes.find((node) => node.id === 'b').selected, true)
-  assert.equal(built.nodes.find((node) => node.id === 'b').data.selected, true)
-  assert.equal(built.nodes.find((node) => node.id === 'a').selected, false)
+  assert.equal(built.nodes.find((node) => node.id === 's_b').selected, true)
+  assert.equal(built.nodes.find((node) => node.id === 's_b').data.selected, true)
+  assert.equal(built.nodes.find((node) => node.id === 's_a').selected, false)
   assert.equal(built.orphanCount, 0)
   assert.equal(built.stepCount, 3)
   const ids = built.edges.map((edge) => edge.id)
-  assert.ok(ids.includes('seq:a->b'))
-  assert.ok(ids.includes('seq:b->c'))
-  assert.ok(ids.includes('var:a->b'))
-  assert.ok(ids.includes('var:a->c'))
+  assert.ok(ids.includes('seq:s_a->s_b'))
+  assert.ok(ids.includes('seq:s_b->s_c'))
+  assert.ok(ids.includes('var:s_a->s_b'))
+  assert.ok(ids.includes('var:s_a->s_c'))
   assert.ok(ids.includes('manual:ge_1'))
-  const variable = built.edges.find((edge) => edge.id === 'var:a->b')
+  const variable = built.edges.find((edge) => edge.id === 'var:s_a->s_b')
   assert.deepEqual(variable.data.variables, ['token'])
   assert.equal(variable.animated, true)
   assert.equal(stepIndexForRequest(flow, 'b'), 1)
+  assert.equal(stepIndexForStepId(flow, 's_b'), 1)
 })
 
 test('buildGraph marks only the steps already replayed', () => {
@@ -82,8 +84,8 @@ test('buildGraph marks only the steps already replayed', () => {
       steps: [{ index: 0, ok: true, ms: 3, response: { status: 200 }, extract: [{ variable: 'token' }] }],
     },
   })
-  const first = partial.nodes.find((node) => node.id === 'a')
-  const second = partial.nodes.find((node) => node.id === 'b')
+  const first = partial.nodes.find((node) => node.id === 's_a')
+  const second = partial.nodes.find((node) => node.id === 's_b')
   assert.equal(first.data.runStep.response.status, 200)
   assert.equal(second.data.runStep, null)
 
@@ -98,24 +100,31 @@ test('buildGraph marks only the steps already replayed', () => {
       ],
     },
   })
-  assert.equal(full.nodes.find((node) => node.id === 'b').data.runStep.response.status, 200)
+  assert.equal(full.nodes.find((node) => node.id === 's_b').data.runStep.response.status, 200)
 })
 
-test('buildGraph merges duplicate steps and keeps unplanned requests separate', () => {
+test('buildGraph keeps every occurrence of a repeated request as its own step node', () => {
   const requests = [request('a'), request('b'), request('c')]
-  const flow = { id: 'f_2', name: 'dup', steps: [step('a'), step('a'), step('b')] }
+  const flow = { id: 'f_2', name: 'dup', steps: [step('a', { id: 's1' }), step('a', { id: 's2' }), step('b', { id: 's3' })] }
   const built = buildGraph({ requests, flow })
-  const nodeA = built.nodes.find((node) => node.id === 'a')
-  const nodeB = built.nodes.find((node) => node.id === 'b')
+  const firstA = built.nodes.find((node) => node.id === 's1')
+  const secondA = built.nodes.find((node) => node.id === 's2')
+  const nodeB = built.nodes.find((node) => node.id === 's3')
   const nodeC = built.nodes.find((node) => node.id === 'c')
-  assert.equal(built.nodes.length, 3)
-  assert.equal(nodeA.duplicates, 1)
-  assert.equal(nodeA.data.stepIndex, 1)
+  assert.equal(built.nodes.length, 4)
+  assert.equal(firstA.data.occurrence, 1)
+  assert.equal(secondA.data.occurrence, 2)
+  assert.equal(firstA.data.duplicates, 1)
+  assert.equal(secondA.data.duplicates, 1)
+  assert.equal(firstA.data.stepIndex, 1)
+  assert.equal(secondA.data.stepIndex, 2)
   assert.equal(nodeB.data.orphan, false)
   assert.equal(nodeC.data.orphan, true)
   assert.equal(built.orphanCount, 1)
-  const sequence = built.edges.find((edge) => edge.id === 'seq:a->b')
-  assert.deepEqual(sequence.data.steps, [2])
+  const first = built.edges.find((edge) => edge.id === 'seq:s1->s2')
+  const second = built.edges.find((edge) => edge.id === 'seq:s2->s3')
+  assert.deepEqual(first.data.steps, [1])
+  assert.deepEqual(second.data.steps, [2])
 })
 
 test('buildGraph includes step-level variable dependencies and honors mutes', () => {
@@ -129,11 +138,11 @@ test('buildGraph includes step-level variable dependencies and honors mutes', ()
     ],
   }
   const withEdge = buildGraph({ requests, flow })
-  assert.ok(withEdge.edges.some((edge) => edge.id === 'var:a->b'))
-  const muted = buildGraph({ requests, flow, graph: { mutes: ['var:a->b'] } })
-  assert.equal(muted.edges.some((edge) => edge.id === 'var:a->b'), false)
-  const sequenceMuted = buildGraph({ requests, flow, graph: { mutes: ['seq:a->b'] } })
-  assert.equal(sequenceMuted.edges.some((edge) => edge.id === 'seq:a->b'), false)
+  assert.ok(withEdge.edges.some((edge) => edge.id === 'var:s_a->s_b'))
+  const muted = buildGraph({ requests, flow, graph: { mutes: ['var:s_a->s_b'] } })
+  assert.equal(muted.edges.some((edge) => edge.id === 'var:s_a->s_b'), false)
+  const sequenceMuted = buildGraph({ requests, flow, graph: { mutes: ['seq:s_a->s_b'] } })
+  assert.equal(sequenceMuted.edges.some((edge) => edge.id === 'seq:s_a->s_b'), false)
   assert.equal(stepUsesVariable(flow.steps[1], requests[1], 'token'), true)
   assert.equal(stepUsesVariable(flow.steps[0], requests[0], 'token'), false)
 })
@@ -142,9 +151,9 @@ test('layoutGraph is deterministic and keeps saved positions', () => {
   const requests = [request('a'), request('b'), request('c')]
   const flow = { id: 'f_4', name: 'layout', steps: [step('a'), step('b')] }
   const built = buildGraph({ requests, flow })
-  const first = layoutGraph(built.nodes, built.edges, { a: { x: 5, y: 6 } })
-  const second = layoutGraph(built.nodes, built.edges, { a: { x: 5, y: 6 } })
-  const a = first.find((node) => node.id === 'a')
+  const first = layoutGraph(built.nodes, built.edges, { s_a: { x: 5, y: 6 } })
+  const second = layoutGraph(built.nodes, built.edges, { s_a: { x: 5, y: 6 } })
+  const a = first.find((node) => node.id === 's_a')
   const c = first.find((node) => node.id === 'c')
   assert.deepEqual(a.position, { x: 5, y: 6 })
   assert.deepEqual(first.map((node) => node.position), second.map((node) => node.position))
@@ -167,4 +176,31 @@ test('layoutGraph places 200 chained nodes quickly', () => {
   assert.ok(elapsed < 500, 'layout took ' + elapsed + 'ms')
   assert.ok(laidOut.every((node) => Number.isFinite(node.position.y)))
   assert.ok(NODE_HEIGHT > 0)
+})
+
+test('extractEntries accepts saved rules and completed run maps', () => {
+  const rules = extractEntries({
+    extract: [
+      { variable: 'token', from: 'json', path: '$.token' },
+      { variable: 'rid', from: 'header', header: 'x-request-id' },
+    ],
+  })
+  assert.deepEqual(rules.map((entry) => entry.variable), ['token', 'rid'])
+  assert.equal(rules[0].ok, true)
+  assert.equal(rules[1].from, 'header')
+
+  const values = extractEntries({
+    extract: {
+      token: { ok: true, value: 'abc123', from: 'json' },
+      seen: 'abc123',
+      missing: { ok: false, error: 'not found', from: 'json' },
+    },
+  })
+  assert.deepEqual(values.map((entry) => entry.variable), ['token', 'seen', 'missing'])
+  assert.equal(values[0].value, 'abc123')
+  assert.equal(values[1].ok, true)
+  assert.equal(values[2].ok, false)
+  assert.equal(values[2].error, 'not found')
+  assert.equal(extractPreview({ extract: { token: { ok: true, value: 'abc123' } } }), 'token')
+  assert.deepEqual(extractEntries(null), [])
 })

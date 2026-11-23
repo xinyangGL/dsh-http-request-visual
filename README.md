@@ -12,7 +12,7 @@ dsh plugin --profile desktop add link:C:/workspace/dsh-http-request-visual
 
 # 或发布包
 npm pack
-dsh plugin --profile desktop add dsh-http-request-visual-0.2.0.tgz
+dsh plugin --profile desktop add dsh-http-request-visual-0.2.1.tgz
 ```
 
 安装后重启 DeepSeek Harness，侧边栏出现「接口台」。要求 DSH >= 0.2.2-rc.5。
@@ -34,7 +34,7 @@ dsh plugin --profile desktop add dsh-http-request-visual-0.2.0.tgz
 2. **添加步骤**，每步选一个已保存请求；可覆盖步骤变量、追加断言、设置间隔与启用状态。
 3. 在步骤里加「提取变量」：从 JSON 路径、响应头、状态码或正文正则取值，写入本次运行变量。
 4. 后续步骤用 `{{token}}` 引用提取结果，点 **运行**。
-5. 右侧时间线按执行顺序展示每步入参、出参、断言与提取值；失败步骤标红，开启「失败后停止」时后续步骤不再执行。
+5. 右侧时间线按执行顺序展示每步入参、出参、断言与提取值；失败步骤标红，开启「失败后停止」时后续步骤标记为「未执行」而不是被省略。
 
 ## 空间与业务图
 
@@ -54,7 +54,7 @@ dsh plugin --profile desktop add dsh-http-request-visual-0.2.0.tgz
 - **历史与可视化**：人工与 agent 调用统一时间线，带来源徽标、会话 ID、状态、耗时；面板实时刷新（SSE，失败回退轮询）。
 - **断言**：状态码、JSON 路径、响应头、正文、耗时；结果逐条 pass/fail，历史保留摘要。
 - **流程编排**：项目内有序步骤复用已保存请求；步骤级变量、附加断言、间隔、失败后停止；跨步骤提取变量并用 `{{var}}` 串联；每次运行持久化完整时间线（入参/出参/断言/提取/错误），可回看历史运行。
-- **业务图**：React Flow + dagre 自动布局，顺序边/变量边/未编排泳道；运行后按步骤回放节点状态与耗时，工具栏可重播；布局、人工标注与静音边持久化，带 `layoutRev` 乐观锁。
+- **业务图**：React Flow + dagre 自动布局，每个流程步骤一个节点（同一请求出现两次也分开），顺序边/变量边/未编排泳道；运行后按步骤回放节点状态与耗时，工具栏可重播；布局、人工标注与静音边持久化，带 `layoutRev` 乐观锁。
 - **互操作**：cURL 导入/导出（保留 `{{var}}`）、Postman v2.1 collection 导入。
 - **零遥测**：除你显式发送的请求外，不向外发任何数据。
 

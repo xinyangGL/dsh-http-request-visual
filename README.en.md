@@ -26,7 +26,7 @@ Restart the web UI, then open **API Console** in the sidebar.
 2. **Add step**, pick a saved request; override step variables, append assertions, set delay and enabled state.
 3. Add **Extract** to a step: read a value from a JSON path, response header, status code or body regex into this run's variables.
 4. Later steps reference it as `{{token}}`; press **Run**.
-5. The timeline shows each step in order with input, output, assertions and extracted values. Failures turn red, and **stop on failure** halts the remaining steps.
+5. The timeline shows each step in order with input, output, assertions and extracted values. Failures turn red, and **stop on failure** marks the remaining steps as not run instead of dropping them.
 
 ## Spaces and the business graph
 

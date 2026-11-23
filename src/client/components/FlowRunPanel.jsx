@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { t } from '../i18n.js'
 import { Icon, Empty, MethodBadge, StatusBadge } from './ui.jsx'
 import { formatBytes, formatMs, prettyBody, relativeTime } from '../model.js'
+import { extractEntries } from '../run.js'
 
 const h = React.createElement
 
@@ -21,8 +22,7 @@ function stepDetail(step) {
   const request = step.request || null
   const response = step.response || null
   const assertions = step.assertions || { passed: 0, total: 0, results: [] }
-  const extract = step.extract || {}
-  const extractKeys = Object.keys(extract)
+  const extract = extractEntries(step)
   return h(
     'div',
     { className: 'hv-tl-body' },
@@ -31,6 +31,12 @@ function stepDetail(step) {
       : null,
     step.skipped === true
       ? h('div', { className: 'hv-hint' }, t('stepSkipped'))
+      : null,
+    step.notRun === true
+      ? h('div', { className: 'hv-hint' }, t('stepNotRun') + (step.reason ? ' · ' + step.reason : ''))
+      : null,
+    step.cancelled === true
+      ? h('div', { className: 'hv-hint' }, t('stepCancelled'))
       : null,
     request
       ? h('div', { className: 'hv-tl-section' },
@@ -64,13 +70,12 @@ function stepDetail(step) {
             item.error ? h('div', { className: 'hv-assert-hint' }, item.error) : null),
           h('div', { className: 'hv-assert-actual' }, t('actual') + ': ' + String(item.actual))))))
       : null,
-    extractKeys.length > 0
+    extract.length > 0
       ? h('div', { className: 'hv-tl-section' },
         h('div', { className: 'hv-subhead' }, t('extractVars')),
-        h('div', { className: 'hv-tl-extract' }, extractKeys.map((key) => {
-          const item = extract[key] || {}
-          return h('div', { key, className: 'hv-tl-extract-row' + (item.ok === true ? '' : ' hv-tl-extract-bad') },
-            h('span', { className: 'hv-badge hv-badge-soft' }, key),
+        h('div', { className: 'hv-tl-extract' }, extract.map((item) => {
+          return h('div', { key: item.variable, className: 'hv-tl-extract-row' + (item.ok === true ? '' : ' hv-tl-extract-bad') },
+            h('span', { className: 'hv-badge hv-badge-soft' }, item.variable),
             h('code', { className: 'hv-mono' }, item.ok === true ? String(item.value) : (item.error || t('extractFailed'))),
             item.from ? h('span', { className: 'hv-muted' }, item.from) : null)
         })))
@@ -105,6 +110,7 @@ export function FlowRunPanel({ app }) {
   }
 
   const passed = run.status === 'passed'
+  const cancelled = run.status === 'cancelled'
   const variables = run.variables || {}
   const variableKeys = Object.keys(variables)
   return h(
@@ -113,7 +119,7 @@ export function FlowRunPanel({ app }) {
     h(
       'div',
       { className: 'hv-run-head' },
-      h('span', { className: 'hv-run-status ' + (passed ? 'hv-run-pass' : 'hv-run-fail') }, h(Icon, { name: passed ? 'check' : 'close', size: 12 }), passed ? t('flowRunPassed') : t('flowRunFailed')),
+      h('span', { className: 'hv-run-status ' + (passed ? 'hv-run-pass' : 'hv-run-fail') }, h(Icon, { name: passed ? 'check' : (cancelled ? 'clock' : 'close'), size: 12 }), passed ? t('flowRunPassed') : (cancelled ? t('flowRunCancelled') : t('flowRunFailed'))),
       h('strong', { className: 'hv-run-name' }, run.flowName || ''),
       h('span', { className: 'hv-muted' }, t('flowTotal') + ' ' + formatMs(run.ms)),
       run.environmentName ? h('span', { className: 'hv-muted' }, t('flowEnv') + ': ' + run.environmentName) : null,
@@ -136,7 +142,7 @@ export function FlowRunPanel({ app }) {
           h(
             'button',
             { type: 'button', className: 'hv-tl-head', onClick: () => setOpen({ ...open, [index]: !isOpen }) },
-            h('span', { className: 'hv-tl-mark' }, step.skipped === true ? '–' : (ok ? '✓' : '✗')),
+            h('span', { className: 'hv-tl-mark' }, step.cancelled === true ? '⊘' : (step.notRun === true || step.skipped === true ? '–' : (ok ? '✓' : '✗'))),
             h('span', { className: 'hv-tl-index' }, String(index + 1)),
             h(MethodBadge, { method: step.method }),
             h('span', { className: 'hv-tl-name' }, step.name || step.requestId || ''),

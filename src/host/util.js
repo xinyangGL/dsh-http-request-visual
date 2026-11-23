@@ -125,6 +125,75 @@ export function redactHeaders(rows) {
   })
 }
 
+const SENSITIVE_PARAM_NAMES = new Set([
+  'token',
+  'access_token',
+  'access-token',
+  'refresh_token',
+  'refresh-token',
+  'id_token',
+  'id-token',
+  'secret',
+  'client_secret',
+  'client-secret',
+  'api_key',
+  'api-key',
+  'apikey',
+  'key',
+  'password',
+  'passwd',
+  'pwd',
+  'auth',
+  'authorization',
+  'signature',
+  'sig',
+  'code',
+])
+
+export function isSensitiveName(name) {
+  return SENSITIVE_PARAM_NAMES.has(String(name || '').trim().toLowerCase())
+}
+
+export function redactUrl(value) {
+  const text = str(value, '')
+  if (text === '') return text
+  const hashIndex = text.indexOf('#')
+  const beforeHash = hashIndex >= 0 ? text.slice(0, hashIndex) : text
+  const hash = hashIndex >= 0 ? text.slice(hashIndex) : ''
+  const queryIndex = beforeHash.indexOf('?')
+  if (queryIndex < 0) return text
+  const base = beforeHash.slice(0, queryIndex)
+  const query = beforeHash.slice(queryIndex + 1)
+  let changed = false
+  const parts = query.split('&').map((part) => {
+    if (part === '') return part
+    const eq = part.indexOf('=')
+    const rawName = eq < 0 ? part : part.slice(0, eq)
+    let name = rawName
+    try {
+      name = decodeURIComponent(rawName.replace(/\+/g, ' '))
+    } catch {
+      name = rawName
+    }
+    if (!isSensitiveName(name)) return part
+    changed = true
+    return eq < 0 ? rawName : rawName + '=***'
+  })
+  if (!changed) return text
+  return base + '?' + parts.join('&') + hash
+}
+
+export function redactVariables(input) {
+  if (!isObject(input)) return {}
+  const out = {}
+  for (const [key, value] of Object.entries(input)) {
+    out[key] = isSensitiveName(key) && value !== '' && value !== null && value !== undefined
+      ? '***'
+      : value
+  }
+  return out
+}
+
 export function maskSecretsInText(text, secrets) {
   if (typeof text !== 'string' || text === '') return text
   let out = text

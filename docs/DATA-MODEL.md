@@ -139,10 +139,10 @@
   "variables": { "token": "..." }, "startedAt": "...", "finishedAt": "...", "ms": 312,
   "steps": [{
     "index": 0, "stepId": "s_...", "requestId": "r_login", "name": "登录取 token",
-    "method": "POST", "url": "https://.../login", "skipped": false, "ok": true,
+    "method": "POST", "url": "https://.../login", "skipped": false, "notRun": false, "ok": true,
     "status": 200, "ms": 120, "size": 88,
     "assertions": { "passed": 1, "total": 1, "results": [] },
-    "extract": { "token": { "ok": true, "value": "abc", "from": "json" } },
+    "extract": { "token": { "ok": true, "value": "***", "from": "json", "masked": true } },
     "error": null, "warnings": [],
     "request": { "method": "POST", "url": "...", "headers": [], "bodyPreview": "..." },
     "response": { "status": 200, "headers": [], "bodyText": "…≤4KB" },
@@ -152,9 +152,9 @@
 }
 ```
 
-- `status`：`passed | failed`；任一步失败即 failed。
+- `status`：`passed | failed | cancelled`；任一步失败即 failed，用户取消为 cancelled；失败或取消后未执行的步骤带 `notRun: true` 与 `reason`。
 - `source`：`panel | agent`。
-- 列表接口返回 `publicRunSummary`（不含 steps 正文），详情接口返回 `publicRun`（步骤请求/响应头再打码）。
+- 列表接口返回 `publicRunSummary`（不含 steps 正文），详情接口返回 `publicRun`（步骤请求/响应头、请求 URL query、`variables` 与敏感 `extract` 值均再打码）。
 - 失败步骤 `error.code`：`assertion_failed | extract_failed | request_not_found | aborted` 或发送引擎错误码。
 
 ## Graph

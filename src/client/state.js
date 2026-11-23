@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api.js'
-import { emptyFlow, emptyFlowStep, fromServerFlow, emptyRequest, fromServer, toServer } from './model.js'
+import { emptyFlow, emptyFlowStep, fromServerFlow, emptyRequest, fromServer, toServer, flowSignature } from './model.js'
 import { t } from './i18n.js'
 import { STORAGE } from './constants.js'
 
@@ -30,6 +30,7 @@ export function useApp() {
   const [activeRun, setActiveRun] = useState(null)
   const [running, setRunning] = useState(false)
   const [graphRequestId, setGraphRequestId] = useState('')
+  const [graphStepId, setGraphStepId] = useState('')
   const [graphFocusToken, setGraphFocusToken] = useState(0)
   const [layoutPatch, setLayoutPatch] = useState({})
   const layoutRevRef = useRef(0)
@@ -144,6 +145,7 @@ export function useApp() {
     setActiveRun(null)
     setRunning(false)
     setGraphRequestId('')
+    setGraphStepId('')
     setLayoutPatch({})
     if (mode === 'graph') {
       const flows = store && Array.isArray(store.flows) ? store.flows : []
@@ -216,6 +218,16 @@ export function useApp() {
     if (graphMeta) layoutRevRef.current = Number(graphMeta.layoutRev) || 0
   }, [graphMeta])
   const selectedGraphRequest = useMemo(() => requests.find((item) => item.id === graphRequestId) || null, [requests, graphRequestId])
+  const selectedGraphStep = useMemo(() => {
+    const flow = flowDraft || selectedFlow
+    if (!flow || !graphStepId) return null
+    return (flow.steps || []).find((step) => step.id === graphStepId) || null
+  }, [flowDraft, selectedFlow, graphStepId])
+  const flowDirty = useMemo(() => {
+    if (!flowDraft) return false
+    if (!selectedFlow) return true
+    return flowSignature(flowDraft) !== flowSignature(selectedFlow)
+  }, [flowDraft, selectedFlow])
 
   const selectProject = useCallback((id) => {
     if (id === projectRef.current) return
@@ -554,6 +566,7 @@ export function useApp() {
       description: current.description || '',
       stopOnFailure: current.stopOnFailure !== false,
       steps: current.steps,
+      baseRev: Number.isInteger(current.rev) ? current.rev : undefined,
     }
     try {
       const out = flowId ? await api.updateFlow(flowId, payload) : await api.createFlow(payload)
@@ -564,27 +577,31 @@ export function useApp() {
       await loadFlowRuns(out.flow.id)
       return out.flow
     } catch (err) {
-      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+      if (err && err.code === 'flow_rev_conflict') notify(t('flowRevConflict'), 'warn')
+      else notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+      await refresh()
       return null
     }
   }, [flowDraft, flowId, refresh, loadFlowRuns, notify])
 
   const runFlow = useCallback(async () => {
-    if (!flowId) {
-      notify(t('saveFirst'), 'warn')
-      return null
+    let targetId = flowId
+    if (!targetId || flowDirty) {
+      const saved = await saveFlow()
+      if (!saved) return null
+      targetId = saved.id
     }
     setRunning(true)
     setActiveRun(null)
     try {
-      const out = await api.runFlow(flowId, {
+      const out = await api.runFlow(targetId, {
         variables: {},
         environment: activeEnvironmentId || undefined,
         stopOnFailure: flowDraft ? flowDraft.stopOnFailure !== false : true,
       })
       setActiveRun(out.run || null)
       await refresh()
-      await loadFlowRuns(flowId)
+      await loadFlowRuns(targetId)
       const passed = out.run && out.run.status === 'passed'
       notify(passed ? t('flowRunPassed') : t('flowRunFailed'), passed ? 'info' : 'warn')
       return out.run || null
@@ -594,7 +611,7 @@ export function useApp() {
     } finally {
       setRunning(false)
     }
-  }, [flowId, flowDraft, activeEnvironmentId, refresh, loadFlowRuns, notify])
+  }, [flowId, flowDirty, flowDraft, activeEnvironmentId, refresh, loadFlowRuns, saveFlow, notify])
 
   const removeFlow = useCallback(async (id) => {
     try {
@@ -647,6 +664,7 @@ export function useApp() {
       description: current.description || '',
       stopOnFailure: current.stopOnFailure !== false,
       steps: nextSteps,
+      baseRev: Number.isInteger(current.rev) ? current.rev : undefined,
     }
     setFlowDraft({ ...current, steps: nextSteps })
     try {
@@ -657,7 +675,8 @@ export function useApp() {
       return out.flow
     } catch (err) {
       setFlowDraft(fromServerFlow(current))
-      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+      if (err && err.code === 'flow_rev_conflict') notify(t('flowRevConflict'), 'warn')
+      else notify(err && err.message ? err.message : t('errorGeneric'), 'error')
       await refresh()
       return null
     }
@@ -692,12 +711,14 @@ export function useApp() {
     return persistFlowSteps((flowDraft.steps || []).filter((step, i) => i !== index))
   }, [flowDraft, persistFlowSteps])
 
-  const selectGraphRequest = useCallback((id) => {
+  const selectGraphRequest = useCallback((id, stepId = '') => {
     setGraphRequestId(id || '')
+    setGraphStepId(stepId || '')
   }, [])
 
-  const focusGraphRequest = useCallback((id) => {
+  const focusGraphRequest = useCallback((id, stepId = '') => {
     setGraphRequestId(id || '')
+    setGraphStepId(stepId || '')
     setGraphFocusToken((value) => value + 1)
   }, [])
 
@@ -831,7 +852,10 @@ export function useApp() {
     graphMeta,
     graphLayout,
     graphRequestId,
+    graphStepId,
     selectedGraphRequest,
+    selectedGraphStep,
+    flowDirty,
     graphFocusToken,
     actions: {
       notify,

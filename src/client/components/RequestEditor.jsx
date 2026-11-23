@@ -7,7 +7,11 @@ const h = React.createElement
 
 const BODY_LABELS = { none: 'none', json: 'json', text: 'text', xml: 'xml', urlencoded: 'urlencoded', formdata: 'formdata', binary: 'binary' }
 const ASSERTION_LABELS = { status: 'assertionStatus', json: 'assertionJson', body: 'assertionBody', header: 'assertionHeader', time: 'assertionTime' }
-const OP_LABELS = { eq: 'opEq', ne: 'opNe', neq: 'opNe', contains: 'opContains', matches: 'opMatches', gt: 'opGt', lt: 'opLt', exists: 'opExists' }
+const OP_LABELS = {
+  eq: 'opEq', ne: 'opNe', neq: 'opNe', contains: 'opContains', not_contains: 'opNotContains',
+  matches: 'opMatches', not_matches: 'opNotMatches', gt: 'opGt', gte: 'opGte', lt: 'opLt', lte: 'opLte',
+  exists: 'opExists', type: 'opType', length: 'opLength', in: 'opIn',
+}
 
 function optionsOf(values, labels, fallback) {
   return values.map((value) => ({ value, label: labels[value] ? t(labels[value]) : String(value).toUpperCase() }))
@@ -167,6 +171,7 @@ export function RequestEditor({ app }) {
               { key: 'path', header: 'JSON path', placeholder: '$.data.id' },
               { key: 'header', header: 'Header', placeholder: 'content-type' },
               { key: 'expected', header: t('expected'), placeholder: '200', wide: true },
+              { key: 'enabled', header: t('stepEnabled'), width: '56px', type: 'checkbox', default: true },
             ],
           }),
           h('div', { className: 'hv-hint' }, t('assertionsHint')))

@@ -117,7 +117,7 @@ export function emptyFlow(projectId) {
 }
 
 export function emptyFlowStep(requestId) {
-  return { requestId: requestId || null, name: '', enabled: true, delayMs: 0, variables: [], assertions: [], extract: [] }
+  return { id: '', requestId: requestId || null, name: '', enabled: true, delayMs: 0, variables: [], assertions: [], extract: [] }
 }
 
 export function emptyExtractor() {
@@ -143,4 +143,58 @@ export const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTION
 export const BODY_TYPES = ['none', 'json', 'text', 'xml', 'urlencoded', 'formdata', 'binary']
 export const AUTH_TYPES = ['none', 'bearer', 'basic', 'apiKey']
 export const ASSERTION_TYPES = ['status', 'json', 'body', 'header', 'time']
-export const ASSERTION_OPS = ['eq', 'neq', 'contains', 'matches', 'gt', 'lt', 'exists']
+export const ASSERTION_OPS = [
+  'eq',
+  'neq',
+  'contains',
+  'not_contains',
+  'matches',
+  'not_matches',
+  'gt',
+  'gte',
+  'lt',
+  'lte',
+  'exists',
+  'type',
+  'length',
+  'in',
+]
+
+export function flowSignature(flow) {
+  if (!flow) return ''
+  const steps = (Array.isArray(flow.steps) ? flow.steps : []).map((step) => ({
+    id: step.id || '',
+    requestId: step.requestId || null,
+    name: step.name || '',
+    enabled: step.enabled !== false,
+    delayMs: Number(step.delayMs) || 0,
+    variables: (Array.isArray(step.variables) ? step.variables : []).map((row) => ({
+      key: row.key || '',
+      value: row.value === undefined || row.value === null ? '' : String(row.value),
+      enabled: row.enabled !== false,
+    })),
+    assertions: (Array.isArray(step.assertions) ? step.assertions : []).map((row) => ({
+      type: row.type || 'status',
+      op: row.op || 'eq',
+      path: row.path || '',
+      header: row.header || '',
+      expected: row.expected === undefined || row.expected === null ? '' : String(row.expected),
+      enabled: row.enabled !== false,
+    })),
+    extract: (Array.isArray(step.extract) ? step.extract : []).map((row) => ({
+      variable: row.variable || '',
+      from: row.from || 'json',
+      path: row.path || '',
+      header: row.header || '',
+      regex: row.regex || '',
+      required: row.required !== false,
+      defaultValue: row.defaultValue === undefined || row.defaultValue === null ? '' : String(row.defaultValue),
+    })),
+  }))
+  return JSON.stringify({
+    name: flow.name || '',
+    description: flow.description || '',
+    stopOnFailure: flow.stopOnFailure !== false,
+    steps,
+  })
+}

@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.1 - 2026-11-23
+
+- Business graph nodes are one per flow step (`stepId`), so a request that
+  appears twice keeps two nodes, two run states and two extract sets; layout and
+  manual edges accept step ids as well as legacy request ids.
+- A shared `extractEntries` adapter renders the object-shaped run extract in the
+  graph, inspector, run drawer and flow run panel; sensitive extracted values are
+  masked in `publicRun`.
+- Failed and cancelled runs persist every planned step: later steps become
+  `notRun` with a `reason` (`stop_on_failure` / `cancelled`), and summaries report
+  `notRunSteps` and `cancelledSteps` instead of counting only executed steps.
+- Assertions expose all 14 operators plus an enabled toggle in the request editor.
+- Running a flow saves the current draft first and sends `baseRev`; a stale
+  revision returns `flow_rev_conflict`.
+- `publicRun` masks sensitive values in `run.variables`, request URLs and extracted
+  values; request and response headers stay masked.
+- Tests: 51 cases across 6 files, including step-node graph derivation, duplicate
+  steps, notRun accounting and extract normalization.
+
 ## 0.2.0 - 2026-11-20
 
 - Flows: ordered steps over saved requests with step-level variables, extra

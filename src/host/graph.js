@@ -27,10 +27,24 @@ function ensureGraph(store, projectId) {
   return store.graphs[projectId]
 }
 
-function assertRequestInProject(store, projectId, requestId) {
-  const request = store.requests.find((item) => item.id === requestId && item.projectId === projectId)
-  if (request === undefined) throw new StoreError('request_not_found', '接口不存在: ' + requestId, 404)
-  return request
+function graphNodeIds(store, projectId) {
+  const ids = new Set()
+  for (const request of store.requests) {
+    if (request.projectId === projectId) ids.add(request.id)
+  }
+  for (const flow of store.flows || []) {
+    if (flow.projectId !== projectId) continue
+    for (const step of flow.steps || []) {
+      if (typeof step.id === 'string' && step.id !== '') ids.add(step.id)
+    }
+  }
+  return ids
+}
+
+function assertGraphNode(store, projectId, nodeId) {
+  const id = str(nodeId, '')
+  if (graphNodeIds(store, projectId).has(id)) return id
+  throw new StoreError('request_not_found', '图节点不存在: ' + id, 404)
 }
 
 export function getGraph(projectId) {
@@ -58,6 +72,7 @@ export async function updateLayout(input = {}) {
       }
     }
     const moves = input.moves
+    const allowed = graphNodeIds(draft, project.id)
     const entries = Array.isArray(moves)
       ? moves.map((item) => [item?.requestId || item?.id, item])
       : Object.entries(isObject(moves) ? moves : {})
@@ -67,8 +82,7 @@ export async function updateLayout(input = {}) {
       const x = Number(position.x)
       const y = Number(position.y)
       if (!Number.isFinite(x) || !Number.isFinite(y)) continue
-      const request = draft.requests.find((item) => item.id === requestId && item.projectId === project.id)
-      if (request === undefined) continue
+      if (!allowed.has(requestId)) continue
       graph.layout[requestId] = { x: Math.round(x), y: Math.round(y) }
       updated += 1
     }
@@ -102,8 +116,8 @@ export async function addAnnotation(input = {}) {
         revision: draft.revision,
       }
     }
-    assertRequestInProject(draft, project.id, str(source.from, ''))
-    assertRequestInProject(draft, project.id, str(source.to, ''))
+    assertGraphNode(draft, project.id, str(source.from, ''))
+    assertGraphNode(draft, project.id, str(source.to, ''))
     const normalized = normalizeGraph({
       annotations: {
         edges: [{
@@ -137,12 +151,10 @@ export async function updateAnnotation(id, input = {}) {
       if (typeof patch.label === 'string') edge.label = patch.label.slice(0, 120)
       if (typeof patch.note === 'string') edge.note = patch.note.slice(0, 500)
       if (typeof patch.from === 'string' && patch.from !== '') {
-        assertRequestInProject(draft, project.id, patch.from)
-        edge.from = patch.from
+        edge.from = assertGraphNode(draft, project.id, patch.from)
       }
       if (typeof patch.to === 'string' && patch.to !== '') {
-        assertRequestInProject(draft, project.id, patch.to)
-        edge.to = patch.to
+        edge.to = assertGraphNode(draft, project.id, patch.to)
       }
       graph.updatedAt = nowIso()
       return {
