@@ -7,9 +7,8 @@ import { RequestEditor } from './components/RequestEditor.jsx'
 import { ResponsePanel } from './components/ResponsePanel.jsx'
 import { FlowEditor } from './components/FlowEditor.jsx'
 import { FlowRunPanel } from './components/FlowRunPanel.jsx'
-import { GraphView } from './components/GraphView.jsx'
-import { Inspector } from './components/Inspector.jsx'
-import { RunDrawer } from './components/RunDrawer.jsx'
+import { GraphWorkspace } from './components/GraphWorkspace.jsx'
+import { SuggestionsModal } from './components/SuggestionsModal.jsx'
 import { CasesView } from './components/CasesView.jsx'
 import { SuitesView } from './components/SuitesView.jsx'
 import { ReportsView } from './components/ReportsView.jsx'
@@ -25,6 +24,7 @@ export function App() {
   const [projectOpen, setProjectOpen] = useState(false)
   const [curlOpen, setCurlOpen] = useState(false)
   const [postmanOpen, setPostmanOpen] = useState(false)
+  const [suggestOpen, setSuggestOpen] = useState(false)
 
   if (app.booting) {
     return h('div', { className: 'hv-app hv-app-center' }, h(Spinner, { label: t('loading') }))
@@ -79,6 +79,13 @@ export function App() {
         h('button', { type: 'button', className: 'hv-iconbtn', title: t('environments'), onClick: () => setEnvOpen(true) }, h(Icon, { name: 'settings', size: 14 })),
       ),
       h('div', { className: 'hv-topbar-actions' },
+        h('button', {
+          type: 'button',
+          className: 'hv-ghost-btn',
+          disabled: !app.projectId,
+          title: t('suggestionsHint'),
+          onClick: () => setSuggestOpen(true),
+        }, h(Icon, { name: 'info', size: 13 }), t('suggestions')),
         h('button', { type: 'button', className: 'hv-ghost-btn', onClick: () => setCurlOpen(true) }, h(Icon, { name: 'terminal', size: 13 }), t('curlImport')),
         h('button', { type: 'button', className: 'hv-ghost-btn', onClick: () => setPostmanOpen(true) }, h(Icon, { name: 'upload', size: 13 }), t('importPostman')),
         h('button', { type: 'button', className: 'hv-iconbtn', title: t('refresh'), onClick: app.actions.refresh }, h(Icon, { name: 'refresh', size: 14 })),
@@ -100,10 +107,7 @@ export function App() {
             : app.mode === 'reports'
               ? h('div', { className: 'hv-test-main' }, h(ReportsView, { app }))
               : app.mode === 'graph'
-          ? h('div', { className: 'hv-graph-layout' },
-            h('div', { className: 'hv-graph-cell hv-graph-canvas-cell' }, h(GraphView, { app })),
-            h('div', { className: 'hv-graph-cell hv-graph-inspector-cell' }, h(Inspector, { app })),
-            h('div', { className: 'hv-graph-cell hv-graph-drawer-cell' }, h(RunDrawer, { app })))
+          ? h(GraphWorkspace, { app })
           : app.mode === 'flows'
             ? [
               h('div', { key: 'upper', className: 'hv-main-upper hv-flow-upper' }, h(FlowEditor, { app })),
@@ -119,6 +123,7 @@ export function App() {
     h(ProjectModal, { app, open: projectOpen, onClose: () => setProjectOpen(false) }),
     h(CurlModal, { app, open: curlOpen, onClose: () => setCurlOpen(false) }),
     h(PostmanModal, { app, open: postmanOpen, onClose: () => setPostmanOpen(false) }),
+    h(SuggestionsModal, { app, open: suggestOpen, onClose: () => setSuggestOpen(false) }),
     h(Toast, { toast: app.toast }),
   )
 }

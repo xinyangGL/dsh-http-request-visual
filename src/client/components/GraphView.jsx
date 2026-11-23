@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef } from 'react'
 import {
   Background,
   Controls,
@@ -22,12 +22,27 @@ import { Empty, Icon, MethodBadge, Select, StatusBadge } from './ui.jsx'
 
 const h = React.createElement
 
+function shortValue(value, limit = 14) {
+  const text = String(value === undefined || value === null ? '' : value)
+  return text.length > limit ? text.slice(0, limit) + '…' : text
+}
+
+function stepLabel(data) {
+  const indexes = Array.isArray(data.stepIndexes) && data.stepIndexes.length > 0
+    ? data.stepIndexes
+    : (data.stepIndex > 0 ? [data.stepIndex] : [])
+  if (indexes.length === 0) return ''
+  if (indexes.length === 1) return '#' + indexes[0]
+  return '#' + indexes[0] + '–' + indexes[indexes.length - 1]
+}
+
 function RequestNode({ data, selected }) {
   const request = data.request
   const run = data.runStep
-  const failed = run && run.ok === false && run.skipped !== true && run.cancelled !== true && run.notRun !== true
-  const skipped = run && (run.skipped === true || run.cancelled === true || run.notRun === true)
-  const live = run && (run.queued === true || run.phase === 'queued' || run.phase === 'sending' || run.phase === 'delaying')
+  const aggregate = data.aggregate === true && run && Number(run.count) > 0
+  const failed = run && (aggregate ? Number(run.failed) > 0 : (run.ok === false && run.skipped !== true && run.cancelled !== true && run.notRun !== true))
+  const skipped = run && !aggregate && (run.skipped === true || run.cancelled === true || run.notRun === true)
+  const live = run && (run.queued === true || run.phase === 'queued' || run.phase === 'running' || run.phase === 'sending' || run.phase === 'delaying' || Number(run.queued) > 0)
   const classes = [
     'hv-node',
     selected ? 'hv-node-selected' : '',
@@ -36,7 +51,30 @@ function RequestNode({ data, selected }) {
     skipped ? 'hv-node-skip' : '',
     live ? 'hv-node-run' : '',
   ].filter(Boolean).join(' ')
-  const status = run && run.response && run.response.status ? run.response.status : (run && run.status ? run.status : null)
+  const status = run && run.response && run.response.status
+    ? run.response.status
+    : (run && Number.isInteger(run.status) && run.status > 0 ? run.status : null)
+  const entries = extractEntries(run)
+  let foot = ''
+  if (run) {
+    if (aggregate) {
+      foot = t('stepProgress', { done: run.executed, total: run.count }) + ' · ' + formatMs(run.ms)
+    } else if (run.queued === true || run.phase === 'queued') {
+      foot = t('stepQueued')
+    } else if (run.phase === 'sending' || run.phase === 'delaying') {
+      foot = t('stepRunning')
+    } else if (run.cancelled === true) {
+      foot = t('stepCancelled')
+    } else if (run.notRun === true) {
+      foot = t('stepNotRun')
+    } else if (skipped) {
+      foot = t('stepSkipped')
+    } else {
+      foot = formatMs(run.ms)
+    }
+  } else {
+    foot = data.flowName || ''
+  }
   return h(
     'div',
     { className: classes, title: request ? request.url : '' },
@@ -45,8 +83,9 @@ function RequestNode({ data, selected }) {
       'div',
       { className: 'hv-node-head' },
       request ? h(MethodBadge, { method: request.method }) : h('span', { className: 'hv-badge hv-badge-soft' }, t('ghostNode')),
-      data.stepIndex > 0 ? h('span', { className: 'hv-node-step' }, '#' + data.stepIndex) : null,
+      stepLabel(data) !== '' ? h('span', { className: 'hv-node-step' }, stepLabel(data)) : null,
       data.duplicates ? h('span', { className: 'hv-node-dup', title: t('duplicateStep') }, '×' + (data.duplicates + 1)) : null,
+      aggregate ? h('span', { className: 'hv-node-agg' }, t('aggregateSteps', { n: run.count })) : null,
       data.orphan ? h('span', { className: 'hv-node-flag' }, t('graphUnplanned')) : null,
       status ? h(StatusBadge, { status }) : null,
     ),
@@ -55,16 +94,12 @@ function RequestNode({ data, selected }) {
     h(
       'div',
       { className: 'hv-node-foot' },
-      run
-        ? h('span', { className: live ? 'hv-node-run-live' : (run.ok === false ? 'hv-node-run-bad' : 'hv-node-run-ok') },
-          run.queued === true || run.phase === 'queued'
-            ? t('stepQueued')
-            : (run.phase === 'sending' || run.phase === 'delaying'
-              ? t('stepRunning')
-              : (run.cancelled === true ? t('stepCancelled') : (run.notRun === true ? t('stepNotRun') : (skipped ? t('stepSkipped') : formatMs(run.ms))))))
-        : h('span', null, data.flowName || ''),
-      extractEntries(run).length > 0
-        ? h('span', { className: 'hv-node-vars' }, extractEntries(run).map((item) => item.variable).join(', '))
+      h('span', { className: live ? 'hv-node-run-live' : (failed ? 'hv-node-run-bad' : 'hv-node-run-ok') }, foot),
+      entries.length > 0
+        ? h('span', {
+          className: 'hv-node-vars',
+          title: entries.map((item) => item.variable + '=' + String(item.value)).join('\n'),
+        }, entries.slice(0, 2).map((item) => item.variable + '=' + shortValue(item.value)).join(', ') + (entries.length > 2 ? ' +' + (entries.length - 2) : ''))
         : null,
     ),
     h(Handle, { type: 'source', position: Position.Right, className: 'hv-node-handle' }),
@@ -73,47 +108,20 @@ function RequestNode({ data, selected }) {
 
 const nodeTypes = { request: RequestNode }
 
-function GraphCanvas({ app }) {
+function GraphCanvas({ app, run, view, onView, cursor, total, live }) {
   const flow = app.flowDraft || app.selectedFlow
-  const [replay, setReplay] = useState({ runId: '', limit: 0 })
-  const [replayNonce, setReplayNonce] = useState(0)
-  const runId = app.activeRun && app.activeRun.id ? app.activeRun.id : ''
-  const runSteps = app.activeRun && Array.isArray(app.activeRun.steps) ? app.activeRun.steps : []
-  const runTotal = runSteps.length
-  const liveRun = Boolean(app.activeRun && (app.activeRun.status === 'running' || app.activeRun.status === 'cancelling'))
-  const replayLimit = liveRun || runId === '' ? null : (replay.runId === runId ? replay.limit : 0)
-  const replaying = !liveRun && replayLimit !== null && replayLimit < runTotal
-
-  useEffect(() => {
-    if (liveRun || runId === '' || runTotal === 0) return undefined
-    setReplay({ runId, limit: 0 })
-    let current = 0
-    const interval = runTotal > 12 ? 40 : runTotal > 6 ? 120 : 260
-    const timer = setInterval(() => {
-      current += 1
-      setReplay({ runId, limit: current })
-      if (current >= runTotal) clearInterval(timer)
-    }, interval)
-    return () => clearInterval(timer)
-  }, [liveRun, runId, runTotal, replayNonce])
-
-  const runView = useMemo(() => {
-    if (!app.activeRun) return null
-    if (liveRun || replayLimit === null) return app.activeRun
-    return { ...app.activeRun, steps: runSteps.slice(0, replayLimit) }
-  }, [app.activeRun, liveRun, replayLimit, runSteps])
-
   const computed = useMemo(() => {
     const built = buildGraph({
       requests: app.requests,
       flow,
       graph: app.graphMeta,
-      activeRun: runView,
+      activeRun: run,
       selectedRequestId: app.graphRequestId,
       selectedStepId: app.graphStepId,
+      view,
     })
     return { ...built, nodes: layoutGraph(built.nodes, built.edges, app.graphLayout) }
-  }, [app.requests, flow, app.graphMeta, runView, app.graphRequestId, app.graphStepId, app.graphLayout])
+  }, [app.requests, flow, app.graphMeta, run, app.graphRequestId, app.graphStepId, app.graphLayout, view])
   const [nodes, setNodes, onNodesChange] = useNodesState(computed.nodes)
   const [edges, setEdges, onEdgesChange] = useEdgesState(computed.edges)
   const { fitView } = useReactFlow()
@@ -123,8 +131,24 @@ function GraphCanvas({ app }) {
     setEdges(computed.edges)
   }, [computed, setNodes, setEdges])
 
+  const lastViewRef = useRef({ view, flowId: computed.flowId })
   useEffect(() => {
-    const focusId = app.graphStepId || app.graphRequestId
+    const previous = lastViewRef.current
+    const next = { view, flowId: computed.flowId }
+    lastViewRef.current = next
+    if (previous.view === next.view && previous.flowId === next.flowId) return undefined
+    const timer = setTimeout(() => {
+      try {
+        fitView({ padding: 0.18, duration: 220 })
+      } catch {
+        /* nodes may not be measured yet */
+      }
+    }, 80)
+    return () => clearTimeout(timer)
+  }, [view, computed.flowId, fitView])
+
+  useEffect(() => {
+    const focusId = (view === 'requests' ? app.graphRequestId : (app.graphStepId || app.graphRequestId))
     if (app.graphFocusToken > 0 && focusId) {
       try {
         fitView({ nodes: [{ id: focusId }], duration: 280, padding: 2, maxZoom: 1.25 })
@@ -136,7 +160,8 @@ function GraphCanvas({ app }) {
 
   const onNodeClick = useCallback((event, node) => {
     const requestId = node.data && node.data.requestId ? node.data.requestId : node.id
-    const stepId = node.data && node.data.orphan ? '' : node.id
+    const needsStep = node.data && !node.data.orphan && !node.data.aggregate
+    const stepId = needsStep ? node.id : ''
     app.actions.selectGraphRequest(requestId, stepId)
   }, [app.actions])
 
@@ -220,6 +245,19 @@ function GraphCanvas({ app }) {
       }),
       h(Panel, { position: 'top-left', className: 'hv-graph-toolbar' },
         h('div', { className: 'hv-graph-toolbar-row' },
+          h('div', { className: 'hv-view-toggle', role: 'group', 'aria-label': t('graphView') },
+            h('button', {
+              type: 'button',
+              className: 'hv-view-btn' + (view === 'steps' ? ' hv-view-active' : ''),
+              'aria-pressed': view === 'steps',
+              onClick: () => onView('steps'),
+            }, t('viewSteps')),
+            h('button', {
+              type: 'button',
+              className: 'hv-view-btn' + (view === 'requests' ? ' hv-view-active' : ''),
+              'aria-pressed': view === 'requests',
+              onClick: () => onView('requests'),
+            }, t('viewRequests'))),
           h(Select, {
             className: 'hv-graph-flow-select',
             value: app.flowId || '',
@@ -232,11 +270,6 @@ function GraphCanvas({ app }) {
             disabled: !app.flowId || app.running,
             onClick: () => app.actions.runFlow(),
           }, h(Icon, { name: app.running ? 'clock' : 'play', size: 13 }), app.running ? t('runningFlow') : t('runFlow')),
-          app.activeRun && runTotal > 0 && !liveRun ? h('button', {
-            type: 'button',
-            className: 'hv-ghost-btn',
-            onClick: () => setReplayNonce((value) => value + 1),
-          }, h(Icon, { name: 'play', size: 13 }), t('replay')) : null,
           app.flowId ? h('button', {
             type: 'button',
             className: 'hv-ghost-btn',
@@ -254,7 +287,9 @@ function GraphCanvas({ app }) {
           h('span', { className: 'hv-graph-stat' }, t('graphRequests', { n: app.requests.length })),
           h('span', { className: 'hv-graph-stat' }, t('graphSteps', { n: computed.stepCount })),
           h('span', { className: 'hv-graph-stat' }, t('graphUnplannedCount', { n: computed.orphanCount })),
-          replaying ? h('span', { className: 'hv-graph-stat hv-graph-replay' }, t('replayProgress', { done: replayLimit, total: runTotal })) : null,
+          cursor !== null && total > 0
+            ? h('span', { className: 'hv-graph-stat hv-graph-replay' }, t('replayProgress', { done: cursor, total }))
+            : (live && total > 0 ? h('span', { className: 'hv-graph-stat hv-graph-live' }, t('runLiveMeta', { n: total })) : null),
         ),
         h('div', { className: 'hv-graph-legend' },
           h('span', { className: 'hv-legend-item' }, h('i', { className: 'hv-legend-line hv-legend-seq' }), t('sequenceEdge')),
@@ -268,6 +303,14 @@ function GraphCanvas({ app }) {
   )
 }
 
-export function GraphView({ app }) {
-  return h(ReactFlowProvider, null, h(GraphCanvas, { app }))
+export function GraphView({ app, run, view, onView, cursor, total, live }) {
+  return h(ReactFlowProvider, null, h(GraphCanvas, {
+    app,
+    run,
+    view: view || 'steps',
+    onView: onView || (() => {}),
+    cursor,
+    total: total || 0,
+    live: live === true,
+  }))
 }

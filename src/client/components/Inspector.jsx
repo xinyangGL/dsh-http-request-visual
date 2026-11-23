@@ -17,12 +17,12 @@ function rows(headers, emptyText) {
   )))
 }
 
-function runStepFor(app, index) {
-  if (!app.activeRun || !Array.isArray(app.activeRun.steps)) return null
-  return app.activeRun.steps.find((step) => step.index === index) || null
+function runStepFor(run, index) {
+  if (!run || !Array.isArray(run.steps)) return null
+  return run.steps.find((step) => step.index === index) || null
 }
 
-export function Inspector({ app }) {
+export function Inspector({ app, run }) {
   const request = app.selectedGraphRequest
   if (!request) {
     return h('aside', { className: 'hv-inspector' },
@@ -33,7 +33,7 @@ export function Inspector({ app }) {
   const stepIndex = stepIndexById >= 0 ? stepIndexById : stepIndexForRequest(flow, request.id)
   const step = stepIndex >= 0 && flow && Array.isArray(flow.steps) ? flow.steps[stepIndex] : null
   const stepId = step && step.id ? step.id : ''
-  const runStep = stepIndex >= 0 ? runStepFor(app, stepIndex) : null
+  const runStep = stepIndex >= 0 ? runStepFor(run, stepIndex) : null
   const edges = app.graphMeta && app.graphMeta.annotations && Array.isArray(app.graphMeta.annotations.edges)
     ? app.graphMeta.annotations.edges.filter((edge) => edge.from === request.id || edge.to === request.id || (stepId !== '' && (edge.from === stepId || edge.to === stepId)))
     : []

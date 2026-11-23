@@ -20,6 +20,7 @@ const PATHS = {
   check: 'M3 8l3 3 7-7',
   edit: 'M3 13l1-3 7-7 2 2-7 7-3 1z',
   play: 'M5 3l8 5-8 5z',
+  pause: 'M5 3h2v10H5z M9 3h2v10H9z',
   terminal: 'M3 4h10v8H3z M5 7l2 2-2 2 M9 9h3',
   layers: 'M8 2l6 3-6 3-6-3z M2 8l6 3 6-3 M2 11l6 3 6-3',
   globe: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12z M2 8h12 M8 2c2 2 2 10 0 12 M8 2c-2 2-2 10 0 12',

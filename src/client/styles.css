@@ -471,6 +471,15 @@
 .hv-legend-manual { border-top-style: dotted; border-top-color: var(--hv-warn); }
 .hv-graph-hint { color: var(--hv-muted); font-size: 10.5px; }
 .hv-graph-legend-note { position: absolute; right: 12px; bottom: 10px; padding: 3px 8px; border-radius: 7px; background: color-mix(in srgb, var(--hv-panel) 92%, transparent); border: 1px solid var(--hv-border); color: var(--hv-muted); font-size: 10.5px; }
+.hv-graph-live { color: var(--hv-accent); }
+
+.hv-view-toggle { display: inline-flex; border: 1px solid var(--hv-border); border-radius: 7px; overflow: hidden; background: var(--hv-panel-soft); }
+.hv-view-btn { border: 0; background: transparent; color: var(--hv-muted); font: inherit; font-size: 11px; font-weight: 600; padding: 4px 9px; cursor: pointer; }
+.hv-view-btn + .hv-view-btn { border-left: 1px solid var(--hv-border); }
+.hv-view-btn:hover { background: var(--hv-bg); color: var(--hv-text); }
+.hv-view-active { background: var(--hv-accent); color: #fff; }
+.hv-view-active:hover { background: var(--hv-accent); color: #fff; }
+.hv-node-agg { padding: 0 5px; border-radius: 999px; background: var(--hv-accent-soft); color: var(--hv-accent); font-size: 9.5px; font-weight: 600; white-space: nowrap; }
 
 .hv-inspector { height: 100%; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 12px; }
 .hv-inspector-head { display: flex; flex-direction: column; gap: 5px; }
@@ -516,6 +525,26 @@
 .hv-run-gantt-fail .hv-run-gantt-bar { background: var(--hv-danger); }
 .hv-run-gantt-ms { color: var(--hv-muted); font-size: 10px; white-space: nowrap; }
 .hv-run-gantt-vars { max-width: 90px; color: var(--hv-violet); font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hv-run-scrubber { display: flex; align-items: center; gap: 7px; padding: 6px 10px; border-bottom: 1px solid var(--hv-border); background: var(--hv-panel-soft); }
+.hv-run-play { flex: none; }
+.hv-run-range { flex: 1; min-width: 60px; height: 16px; accent-color: var(--hv-accent); }
+.hv-run-cursor { color: var(--hv-muted); font-size: 10.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hv-run-live-btn { flex: none; height: 24px; padding: 0 7px; font-size: 11px; }
+.hv-run-detail { display: flex; flex-direction: column; gap: 3px; max-height: 42%; overflow: auto; padding: 7px 10px 9px; border-top: 1px solid var(--hv-border); background: var(--hv-panel); }
+.hv-run-detail-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.hv-run-detail-index { color: var(--hv-muted); font-family: var(--hv-mono); font-size: 10.5px; }
+.hv-run-detail-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 600; }
+.hv-run-detail-spacer { flex: 1; }
+.hv-run-detail-label { margin-top: 2px; color: var(--hv-muted); font-size: 9.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.hv-run-detail-empty { color: var(--hv-muted); font-size: 11px; }
+.hv-run-detail-var { display: flex; align-items: baseline; gap: 5px; flex-wrap: wrap; padding: 3px 0; border-top: 1px dashed var(--hv-border); font-size: 11px; }
+.hv-var-name { color: var(--hv-violet); font-family: var(--hv-mono); font-weight: 600; }
+.hv-var-eq { color: var(--hv-muted); }
+.hv-var-value { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--hv-mono); }
+.hv-var-source { color: var(--hv-muted); font-size: 10px; }
+.hv-var-error { color: var(--hv-danger); font-size: 10px; }
+.hv-var-consumers { margin-left: auto; color: var(--hv-accent); font-size: 10px; white-space: nowrap; }
+.hv-var-unused { color: var(--hv-muted); }
 
 .hv-iconbtn { border: 0; background: transparent; color: var(--hv-muted); cursor: pointer; padding: 2px; border-radius: 4px; display: inline-flex; }
 .hv-iconbtn:hover { background: var(--hv-bg); color: var(--hv-text); }
@@ -590,10 +619,12 @@
   .hv-graph-layout { grid-template-columns: minmax(0, 1fr) 320px; }
 }
 @media (max-width: 980px) {
-  .hv-graph-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 218px; }
+  .hv-graph-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(200px, 44vh); }
   .hv-graph-canvas-cell { grid-column: 1; grid-row: 1; }
   .hv-graph-inspector-cell { display: none; }
-  .hv-graph-drawer-cell { grid-column: 1; grid-row: 2; border-left: 0; }
+  .hv-graph-drawer-cell { grid-column: 1; grid-row: 2; border-left: 0; border-top: 1px solid var(--hv-border); box-shadow: 0 -10px 28px rgba(20, 30, 50, .12); }
+  .hv-run-drawer { border-radius: 12px 12px 0 0; overflow: hidden; }
+  .hv-run-detail { max-height: 44%; }
   .hv-sidebar { width: 232px; }
   .hv-topbar { flex-wrap: wrap; }
 }
@@ -649,6 +680,17 @@
 .hv-flake-warn { color: var(--hv-warn); background: color-mix(in srgb, var(--hv-warn) 11%, transparent); border-color: color-mix(in srgb, var(--hv-warn) 34%, transparent); }
 .hv-change-flat { color: var(--hv-muted); background: var(--hv-panel-soft); border-color: var(--hv-border); }
 @media (max-width: 900px) { .hv-report-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: 218px minmax(0, 1fr); } }
+
+.hv-suggest-list { display: flex; flex-direction: column; gap: 8px; }
+.hv-suggest-row { display: flex; flex-direction: column; gap: 5px; padding: 9px 10px; border: 1px solid var(--hv-border); border-radius: 8px; background: var(--hv-panel-soft); }
+.hv-suggest-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
+.hv-suggest-field { color: var(--hv-muted); font-family: var(--hv-mono); font-size: 10.5px; }
+.hv-suggest-confidence { margin-left: auto; color: var(--hv-muted); font-size: 10px; }
+.hv-suggest-value { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; font-size: 11.5px; }
+.hv-suggest-value code { font-family: var(--hv-mono); }
+.hv-suggest-reason { color: var(--hv-muted); font-size: 11px; }
+.hv-suggest-actions { display: flex; justify-content: flex-end; }
+.hv-suggest-loading { display: flex; justify-content: center; padding: 20px; }
 
 @media (max-width: 760px) {
   .hv-sidebar { width: 196px; }

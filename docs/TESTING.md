@@ -3,7 +3,7 @@
 ## 运行
 
 ```bash
-npm test          # node --test，8 个文件 70 个用例
+npm test          # node --test，8 个文件 73 个用例
 npm run smoke     # 用 fake ctx 验证插件契约（7 工具 + 1 条 prefix 路由）
 npm run build     # esbuild 打包 src/client/index.jsx -> client.js
 ```
@@ -16,12 +16,12 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 | --- | --- | --- |
 | test/store.test.mjs | 11 | 空库 revision/schema v5；项目+请求 CRUD；重名 409 带 id；baseRev 冲突 409；公开投影打码而原始存储保留明文；掩码模板回写恢复原值；`publicRun` 对 `x-auth`/`x-token` 的 URL、variables、extract 打码（含旧数组形）；历史裁剪到 200；v1 迁移幂等 + 备份；v2→v5 与 v3→v5 升级保留数据、补 cases/suites/记忆字段并落盘；v4→v5 备份 `.v4.bak`、补 `cases`/`suites`、保留旧流程与运行；用例数据行归一化、上限与 secret 打码 |
 | test/engine.test.mjs | 9 | 真实 127.0.0.1 HTTP 服务：GET + 断言；断言失败 actual/expected；缺变量不发网络；303 POST→GET；307 保方法保 body；超时；内网拒绝；404 保留 body；Authorization 打码 |
-| test/routes.test.mjs | 17 | health、跨源 403、bootstrap 提议项目、同路径幂等、请求 CRUD + 409、send + 历史、/state 304、promote、curl 互转、Postman 导入、SSE 首帧、业务图 layout/annotations/mutes 与 layout_conflict、删除空间级联图/流程/运行/历史、清空历史 + 未知路由 404；用例/套件 CRUD 与 duplicate_key、套件/用例运行共用运行引擎、`select=failed`、`select=case` 的 `caseId` 与旧 `case` 别名、真正的禁用步骤前缀后的 failed-only、部分 case 通过后 failed-only 仍重跑失败步骤、部分运行不写套件级 `lastVerifiedAt`、`GET /runs` 的 flowId 过滤、JSON 报告 schema v1、`GET /context` 计数与 text、成功运行写 `lastVerifiedAt`/`lastRun`/请求 stats；数据行展开为稳定步骤、行级报告 baseline/flake 与 secret 保留 |
+| test/routes.test.mjs | 18 | health、跨源 403、bootstrap 提议项目、同路径幂等、请求 CRUD + 409、send + 历史、/state 304、promote、curl 互转、Postman 导入、SSE 首帧、业务图 layout/annotations/mutes 与 layout_conflict、删除空间级联图/流程/运行/历史、清空历史 + 未知路由 404；用例/套件 CRUD 与 duplicate_key、套件/用例运行共用运行引擎、`select=failed`、`select=case` 的 `caseId` 与旧 `case` 别名、真正的禁用步骤前缀后的 failed-only、部分 case 通过后 failed-only 仍重跑失败步骤、部分运行不写套件级 `lastVerifiedAt`、`GET /runs` 的 flowId 过滤、JSON 报告 schema v1、`GET /context` 计数与 text、成功运行写 `lastVerifiedAt`/`lastRun`/请求 stats；数据行展开为稳定步骤、行级报告 baseline/flake 与 secret 保留；GET /suggestions 的 key/tag 提议、单条应用与 projectId 校验 |
 | test/client.test.mjs | 1 | 用 vm + fake `window.__ModuleLoader__` 加载 client.js：模块 id、`inject=['slots','locale']`、2 个插槽注册、order 52、main key |
 | test/flow.test.mjs | 18 | normalizeFlow/normalizeExtractor 默认值与上限（含重复 stepId 去重）；extractValue 的 json/header/status/regex 与全部失败分支；createFlow 掩码与 listFlows lastRun；真实本机 HTTP 上跑通「提取 token → 下一步注入头」；断言失败 + stopOnFailure；在途请求取消（stopOnFailure true/false）记为 cancelled；extract_failed 与 defaultValue 兜底；request_not_found；禁用步骤跳过；/flows 与 /runs 路由全链路（创建/列表/运行/摘要/明细/清空/改名/删除/404/405）；http_visual_flow 工具按项目路径 save/list/run 与 project_not_found；http_visual_graph 只读视图、变量依赖与 flow/project 404；notRun 补齐、取消状态、敏感 extract 打码与 flow_rev_conflict；startRun 事件顺序与 running 计划；同流程 409 + 在途取消；活动运行路由与事件增量；重启遗留 running 标 interrupted |
 | test/tools.test.mjs | 3 | fake ctx + 独立 store：`http_visual_save` 默认 upsert、create 重 key 409、key 复用不换 id；`http_visual_list` 按 tag/status/stale 过滤且默认 brief；`http_visual_context` 注入计数与文本；`http_visual_test` 运行套件，summary 不含 steps、failures/full 预算正确，action=list/report 读取同一运行 |
 | test/cli.test.mjs | 3 | 临时 store 与父进程 HTTP 服务：`bin/run-suite.mjs` 的 JSON、JUnit 与失败退出码；异步 spawn 避免阻塞 target server |
-| test/graph.test.mjs | 8 | 纯函数派生：顺序边/变量边/人工边、步骤级变量间接依赖、一步骤一节点与重复步骤两节点、未编排泳道、静音顺序边与变量边、回放中只标记已执行步骤；extractEntries 的对象/旧数组/空值适配；布局保留已保存坐标、两次结果一致、200 节点链式布局耗时上限；活动运行恢复时优先选中其流程 |
+| test/graph.test.mjs | 10 | 纯函数派生：顺序边/变量边/人工边、步骤级变量间接依赖、一步骤一节点与重复步骤两节点、未编排泳道、静音顺序边与变量边、回放中只标记已执行步骤；extractEntries 的对象/旧数组/空值适配；布局保留已保存坐标、两次结果一致、200 节点链式布局耗时上限；活动运行恢复时优先选中其流程；live/回放共用时间线（clamp / next / runViewAt / aggregate）；接口视图把重复步骤聚合为单节点并合并顺序边 |
 
 ## 约定
 
@@ -65,3 +65,7 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 31. 打开「报告」，选「用例」：能看到最近运行、基线、新增失败/已修复/仍失败/耗时变化与稳定性；新步骤显示「新步骤 / 无历史」。
 32. 用 `dsh-http-visual-run-suite --suite <key> --format json` 运行同一套件，stdout 是报告 JSON，退出码 0；失败套件退出码 1；`--format junit --out report.xml` 生成 JUnit。
 33. 运行中或刷新后报告页列表刷新，不出现 `.hv-error`，控制台无异常。
+34. 业务图切「步骤 / 接口」：步骤视图一 step 一节点；接口视图把同一请求的多次出现聚合成一个节点，步骤号显示为 `#1–3` 与 `×2`，切换后画布自动适配且不重叠。
+35. 运行一个含提取变量的流程，选中步骤：抽屉显示变量实际值、来源与消费它的后续步骤；secret 仍打码。
+36. 运行中暂停回放，节点只显示已开始步骤；「回到实时」恢复跟随。结束后拖动 scrubber 或播放，画布、抽屉与检查器同步。
+37. 窄窗口（约 800×900）：检查器隐藏、运行抽屉为底部 Sheet；顶栏「记忆建议」打开后可逐条应用 key/tags，取消或关闭不改数据。

@@ -132,6 +132,9 @@ export const api = {
   runFlow(id, payload) {
     return request('/flows/' + encodeURIComponent(id) + '/run', { method: 'POST', body: payload })
   },
+  startFlowRun(id, payload) {
+    return request('/flows/' + encodeURIComponent(id) + '/runs', { method: 'POST', body: payload })
+  },
   flowRuns(id, limit) {
     return request('/flows/' + encodeURIComponent(id) + '/runs' + query({ limit }))
   },
@@ -177,6 +180,12 @@ export const api = {
   context(projectId) {
     return request('/context' + query({ projectId }))
   },
+  suggestions(projectId) {
+    return request('/suggestions' + query({ projectId }))
+  },
+  applySuggestion(payload) {
+    return request('/suggestions/apply', { method: 'POST', body: payload })
+  },
   runs(projectId, options) {
     return request('/runs' + query({ projectId, targetKind: options && options.targetKind, status: options && options.status, suiteId: options && options.suiteId, limit: options && options.limit }))
   },
@@ -184,10 +193,10 @@ export const api = {
     return request('/runs/' + encodeURIComponent(id) + '/report').then((data) => (data && data.report ? data.report : data))
   },
   getRun(id) {
-    return request('/runs/' + encodeURIComponent(id))
+    return request('/runs/' + encodeURIComponent(id) + query({ _t: Date.now() }))
   },
   activeRuns(projectId) {
-    return request('/runs/active' + query({ projectId }))
+    return request('/runs/active' + query({ projectId, _t: Date.now() }))
   },
   runEvents(id, after) {
     return request('/runs/' + encodeURIComponent(id) + '/events' + query({ after }))

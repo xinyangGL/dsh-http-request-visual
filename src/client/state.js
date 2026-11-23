@@ -183,16 +183,31 @@ export function useApp() {
           }
           : current))
       }
+      if (event.run && event.run.targetKind === 'flow') {
+        const status = event.run.status
+        const passed = status === 'passed'
+        const message = passed
+          ? t('flowRunPassed')
+          : status === 'cancelled'
+            ? t('flowRunCancelled')
+            : status === 'interrupted'
+              ? t('flowRunInterrupted')
+              : t('flowRunFailed')
+        notify(message, passed ? 'info' : 'warn')
+      }
       if (event.run && event.run.targetKind === 'suite') {
         setSuiteDraft((current) => (current && current.id === event.run.suiteId
           ? {
             ...current,
+            lastVerifiedAt: event.run.status === 'passed' && (!event.run.suiteSelection || event.run.suiteSelection === 'all')
+              ? event.run.finishedAt
+              : current.lastVerifiedAt,
             lastRun: { id: event.run.id, status: event.run.status, startedAt: event.run.startedAt, finishedAt: event.run.finishedAt, ms: event.run.ms },
           }
           : current))
       }
     }
-  }, [loadFlowRuns, loadTestRuns, loadContext, refresh])
+  }, [loadFlowRuns, loadTestRuns, loadContext, refresh, notify])
 
   useEffect(() => {
     let alive = true
@@ -776,7 +791,7 @@ export function useApp() {
     setRunning(true)
     setActiveRun(null)
     try {
-      const out = await api.runFlow(targetId, {
+      const out = await api.startFlowRun(targetId, {
         variables: {},
         environment: activeEnvironmentId || undefined,
         stopOnFailure: flowDraft ? flowDraft.stopOnFailure !== false : true,
@@ -784,22 +799,21 @@ export function useApp() {
       setActiveRun((current) => (current && out.run && current.id === out.run.id ? current : (out.run || null)))
       await refresh()
       await loadFlowRuns(targetId)
-      const passed = out.run && out.run.status === 'passed'
-      notify(passed ? t('flowRunPassed') : t('flowRunFailed'), passed ? 'info' : 'warn')
       return out.run || null
     } catch (err) {
       notify(err && err.message ? err.message : t('errorGeneric'), 'error')
-      return null
-    } finally {
       setRunning(false)
+      return null
     }
   }, [flowId, flowDirty, flowDraft, activeEnvironmentId, refresh, loadFlowRuns, saveFlow, notify])
 
-  const cancelRun = useCallback(async () => {
-    const id = activeRun && activeRun.id
+  const cancelRun = useCallback(async (runId) => {
+    const id = (typeof runId === 'string' && runId) || (activeRun && activeRun.id) || ''
     if (!id) return false
     try {
-      await api.cancelRun(id)
+      const out = await api.cancelRun(id)
+      const status = out && out.status ? out.status : 'cancelling'
+      setActiveRun((current) => (current && current.id === id ? { ...current, status } : current))
       notify(t('runCancelling'), 'warn')
       return true
     } catch (err) {

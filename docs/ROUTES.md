@@ -34,6 +34,8 @@
 | GET/PATCH/DELETE | /suites/:id | 读取 / 更新（`baseRev`）/ 删除（连带其运行记录） |
 | POST | /suites/:id/run | 运行套件；body `{ select: "all"\|"failed"\|"tag"\|"case", tag, caseId, variables, environment, stopOnFailure }`；`select=case` 必须给 `caseId`，202 |
 | GET | /context?projectId=&query=&tags= | 项目记忆摘要：计数、tag、环境、最近变更/失败、待验证与建议（`text` ≤2KB） |
+| GET | /suggestions?projectId= | 记忆建议：为缺少稳定 `key` 或 `tags` 的请求/用例/套件生成候选（不写库）；缺 projectId 400 `project_required` |
+| POST | /suggestions/apply | 逐条应用建议；body `{ projectId, target: "request"\|"case"\|"suite", targetId, field: "key"\|"tags", value }`；重复 key 409 `duplicate_key` |
 | GET/POST | /flows?projectId= | 流程列表（含 `lastRun` 摘要）/ 创建 |
 | PATCH/DELETE | /flows/:id | 更新（`steps` 整体替换，`***` 还原 secret）/ 删除（连带运行记录） |
 | POST | /flows/:id/run | 同步兼容运行（等最终结果）；body `{ variables, environment, stopOnFailure, source, sessionId }`，响应含 `runId` |

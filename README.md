@@ -12,7 +12,7 @@ dsh plugin --profile desktop add link:C:/workspace/dsh-http-request-visual
 
 # 或发布包
 npm pack
-dsh plugin --profile desktop add dsh-http-request-visual-0.3.1.tgz
+dsh plugin --profile desktop add dsh-http-request-visual-0.4.0.tgz
 ```
 
 安装后重启 DeepSeek Harness，侧边栏出现「接口台」。要求 DSH >= 0.2.2-rc.5。
@@ -51,6 +51,14 @@ dsh plugin --profile desktop add dsh-http-request-visual-0.3.1.tgz
 2. 侧边栏「报告」列出最近运行，选中后显示基线、对比（新增失败 / 已修复 / 仍失败 / 耗时变化）与步骤级 flake 标记。
 3. headless 运行同一套件：`dsh-http-visual-run-suite --suite <id|key|name> --format junit --out report.xml`；退出码 0 通过、1 失败/取消/中断、2 用法或运行错误。
 
+## 画布 v2、回放与记忆建议
+
+1. 业务图工具栏在「步骤 / 接口」间切换：步骤视图一 step 一节点，接口视图把同一请求的多次出现聚合成一个节点（`#1–3 ×2`），未编排请求仍在右侧泳道；切换视图或流程会自动适配画布。
+2. 运行抽屉与画布共用同一条时间线：运行中可暂停并回到实时；结束后拖动 scrubber 或播放回放，节点状态、耗时与变量值随游标同步。
+3. 选中步骤会列出提取变量的实际值、来源和消费它的后续步骤。
+4. 顶栏「记忆建议」逐条列出缺少稳定 key 或 tags 的资产，确认后才写入；不会自动改数据。
+5. 窄窗口（≤980px）下检查器收起，运行抽屉变成底部 Sheet。
+
 ## 空间与业务图
 
 1. 侧边栏切到「业务图」，选一个流程。画布上实线是流程顺序边（带步骤号），紫色虚线是提取变量到下游 `{{var}}` 的依赖边，右侧泳道是尚未编排进流程的请求。
@@ -74,7 +82,8 @@ dsh plugin --profile desktop add dsh-http-request-visual-0.3.1.tgz
 - **报告与基线**：报告页与 JSON 报告提供基线对比（新增失败/已修复/仍失败/耗时变化）和最近 10 次运行的 flake 标记。
 - **headless CLI**：`dsh-http-visual-run-suite` 读同一 store，支持 `all|failed|tag|case`、JSON/JUnit 与退出码，便于 CI。
 - **接口记忆**：请求/用例/套件可带 key、tags、status、notes 与 lastVerifiedAt；成功的运行才写验证时间，项目记忆摘要汇总最近变更、失败与待验证资产。
-- **业务图**：React Flow + dagre 自动布局，每个流程步骤一个节点（同一请求出现两次也分开），顺序边/变量边/未编排泳道；运行中实时 overlay（排队中/发送中），结束后按步骤回放节点状态与耗时，工具栏可重播；布局、人工标注与静音边持久化，带 `layoutRev` 乐观锁。
+- **记忆建议**：扫描缺少稳定 key/tags 的请求、用例与套件，给出基于方法/路径/名称的候选，逐条人工确认后应用；不自动改数据。
+- **业务图**：React Flow + dagre 自动布局，步骤/接口两种视图（同一请求重复出现可聚合），顺序边/变量边/未编排泳道；实时与回放共用同一时间线（暂停/恢复/scrubber），节点显示状态、耗时与提取变量实际值；布局、人工标注与静音边持久化，带 `layoutRev` 乐观锁。
 - **互操作**：cURL 导入/导出（保留 `{{var}}`）、Postman v2.1 collection 导入。
 - **零遥测**：除你显式发送的请求外，不向外发任何数据。
 
@@ -130,7 +139,7 @@ npm run build        # src/client/*.jsx -> client.js
 npm test             # node:test 单测与 smoke
 ```
 
-Host 半在 `src/host/`，纯 node: 内置模块，无运行时依赖。客户端产物 `client.js` 入库，安装时无需构建；React Flow 与 dagre 作为 devDependencies 打包进 `client.js`（gzip 约 158KB）。
+Host 半在 `src/host/`，纯 node: 内置模块，无运行时依赖。客户端产物 `client.js` 入库，安装时无需构建；React Flow 与 dagre 作为 devDependencies 打包进 `client.js`（gzip 约 163KB）。
 
 ## 文档
 

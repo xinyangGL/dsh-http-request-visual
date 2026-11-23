@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { StoreError, loadStore, publicHistory, publicRequest, publicStore, storeStats, subscribe, takeNotices } from './store.js'
 import {
   activateEnvironment,
+  applySuggestion,
   bootstrapInfo,
   clearHistory,
   createCollection,
@@ -28,6 +29,7 @@ import {
   listRequests,
   listSuites,
   performSend,
+  suggestAssets,
   promoteHistory,
   renameProject,
   resolvedProjectForCwd,
@@ -825,6 +827,30 @@ export function createHandler(options = {}) {
           return
         }
         writeJson(res, 200, { ok: true, ...contextSummary(projectId) })
+        return
+      }
+
+      if (suffix === '/suggestions') {
+        if (method !== 'GET') {
+          methodNotAllowed(res, 'GET')
+          return
+        }
+        const projectId = query.get('projectId') || ''
+        if (projectId === '') {
+          writeJson(res, 400, { ok: false, error: '需要 projectId', code: 'project_required' })
+          return
+        }
+        writeJson(res, 200, { ok: true, ...suggestAssets(projectId) })
+        return
+      }
+
+      if (suffix === '/suggestions/apply') {
+        if (method !== 'POST') {
+          methodNotAllowed(res, 'POST')
+          return
+        }
+        const body = await readJson(req)
+        writeJson(res, 200, { ok: true, ...(await applySuggestion(body)) })
         return
       }
 

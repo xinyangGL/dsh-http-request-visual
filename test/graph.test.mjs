@@ -4,6 +4,7 @@ import { buildGraph, stepUsesVariable, stepIndexForRequest, stepIndexForStepId }
 import { pickGraphFlowId, activeRunForFlow } from '../src/client/model.js'
 import { extractEntries, extractPreview } from '../src/client/run.js'
 import { layoutGraph, NODE_WIDTH, NODE_HEIGHT } from '../src/client/graph/layout.js'
+import { aggregateRunSteps, clampCursor, isRunLive, nextCursor, runViewAt } from '../src/client/timeline.js'
 
 test('graph recovery prefers the flow of an active run', () => {
   const flows = [{ id: 'f_first' }, { id: 'f_live' }]
@@ -214,4 +215,66 @@ test('extractEntries accepts saved rules and completed run maps', () => {
   assert.equal(values[2].error, 'not found')
   assert.equal(extractPreview({ extract: { token: { ok: true, value: 'abc123' } } }), 'token')
   assert.deepEqual(extractEntries(null), [])
+})
+
+test('run timeline is shared by live and replayed views', () => {
+  const run = {
+    id: 'run_t',
+    status: 'running',
+    steps: [
+      { index: 0, ok: true, ms: 4, response: { status: 200 } },
+      { index: 1, ok: true, ms: 6, response: { status: 201 }, extract: { token: { ok: true, value: 'abc', from: 'json' } } },
+      { index: 2, phase: 'queued' },
+    ],
+  }
+  assert.equal(isRunLive(run), true)
+  assert.equal(isRunLive({ status: 'passed' }), false)
+  assert.equal(clampCursor(null, 3), null)
+  assert.equal(clampCursor(2, 3), 2)
+  assert.equal(clampCursor(9, 3), 3)
+  assert.equal(nextCursor(1, 3), 2)
+  assert.equal(nextCursor(3, 3), 3)
+  assert.equal(nextCursor(null, 3), null)
+  assert.equal(runViewAt(run, null).steps.length, 3)
+  assert.equal(runViewAt(run, 2).steps.length, 2)
+  const aggregate = aggregateRunSteps(run.steps)
+  assert.equal(aggregate.count, 3)
+  assert.equal(aggregate.executed, 2)
+  assert.equal(aggregate.ms, 10)
+  assert.equal(aggregate.phase, 'queued')
+  assert.equal(aggregate.entries[0].variable, 'token')
+  assert.equal(aggregate.entries[0].value, 'abc')
+})
+
+test('requests view aggregates repeated request steps into one node', () => {
+  const requests = [request('a'), request('b'), request('c')]
+  const flow = { id: 'f_req', name: 'request view', steps: [step('a', { id: 's1' }), step('a', { id: 's2' }), step('b', { id: 's3' })] }
+  const run = {
+    id: 'run_req',
+    status: 'passed',
+    steps: [
+      { index: 0, ok: true, ms: 4, response: { status: 200 } },
+      { index: 1, ok: true, ms: 6, response: { status: 200 } },
+      { index: 2, ok: false, ms: 3, response: { status: 500 } },
+    ],
+  }
+  const built = buildGraph({ requests, flow, activeRun: run, view: 'requests', selectedStepId: 's2' })
+  assert.equal(built.view, 'requests')
+  assert.equal(built.nodes.length, 3)
+  const a = built.nodes.find((node) => node.id === 'a')
+  assert.equal(a.data.aggregate, true)
+  assert.deepEqual(a.data.stepIndexes, [1, 2])
+  assert.equal(a.data.stepIndex, 1)
+  assert.equal(a.data.stepIndexes.length, 2)
+  assert.equal(a.data.duplicates, 1)
+  assert.equal(a.data.runStep.count, 2)
+  assert.equal(a.data.runStep.ms, 10)
+  assert.equal(a.data.runStep.status, 200)
+  assert.equal(a.selected, true)
+  assert.equal(a.data.selected, true)
+  const b = built.nodes.find((node) => node.id === 'b')
+  assert.equal(b.data.runStep.ok, false)
+  assert.equal(built.edges.some((edge) => edge.id === 'seq:a->b'), true)
+  assert.equal(built.edges.some((edge) => edge.id === 'seq:s1->s2'), false)
+  assert.equal(built.nodes.find((node) => node.id === 'c').data.orphan, true)
 })

@@ -775,6 +775,46 @@ test('case data rows expand into stable steps and preserve row secrets', async (
   assert.ok(compared.json.report.flake.historyCount >= 2)
 })
 
+test('suggestions propose keys and tags and apply only on request', async () => {
+  const created = await call('/requests', {
+    method: 'POST',
+    body: { projectId, name: 'Suggest users', method: 'GET', url: targetBase + '/suggest-users' },
+  })
+  assert.equal(created.status, 200)
+  const id = created.json.request.id
+  assert.equal(created.json.request.key, '')
+  assert.deepEqual(created.json.request.tags, [])
+
+  const listed = await call('/suggestions?projectId=' + projectId)
+  assert.equal(listed.status, 200)
+  const keySuggestion = listed.json.suggestions.find((item) => item.target === 'request' && item.targetId === id && item.field === 'key')
+  assert.ok(keySuggestion)
+  assert.equal(keySuggestion.value, 'get-suggest-users')
+  const tagSuggestion = listed.json.suggestions.find((item) => item.target === 'request' && item.targetId === id && item.field === 'tags')
+  assert.ok(tagSuggestion)
+  assert.ok(tagSuggestion.value.includes('get'))
+
+  const applied = await call('/suggestions/apply', {
+    method: 'POST',
+    body: { projectId, target: 'request', targetId: id, field: 'key', value: keySuggestion.value },
+  })
+  assert.equal(applied.status, 200)
+  assert.equal(applied.json.asset.key, 'get-suggest-users')
+  const tags = await call('/suggestions/apply', {
+    method: 'POST',
+    body: { projectId, target: 'request', targetId: id, field: 'tags', value: tagSuggestion.value },
+  })
+  assert.equal(tags.status, 200)
+  assert.deepEqual(tags.json.asset.tags, tagSuggestion.value)
+  const after = await call('/suggestions?projectId=' + projectId)
+  assert.equal(after.json.suggestions.some((item) => item.targetId === id && item.field === 'key'), false)
+  assert.equal(after.json.suggestions.some((item) => item.targetId === id && item.field === 'tags'), false)
+
+  const missing = await call('/suggestions')
+  assert.equal(missing.status, 400)
+  assert.equal(missing.json.code, 'project_required')
+})
+
 test('deleting a space cascades graph, flows, runs and history', async () => {
   const cascadeWorkspace = path.join(root, 'cascade-workspace')
   fs.mkdirSync(cascadeWorkspace, { recursive: true })

@@ -255,6 +255,16 @@
 - `layout` 保存拖动后的坐标，其余节点由 dagre 自动布局；`layoutRev` 用于乐观锁，`PATCH /graph/layout` 冲突返回 409 `layout_conflict`。
 - 写入只 bump store revision，SSE 的 `domains` 为 `['graph']`。
 
+## Suggestions
+
+记忆建议是纯派生结果，不落库。`GET /suggestions?projectId=` 读取项目内缺少稳定 `key` 或 `tags` 的请求/用例/套件，返回：
+
+```json
+{ "id": "sg_...", "target": "request", "targetId": "r_...", "targetName": "1 获取 Token", "field": "key", "value": "get-token", "reason": "接口缺少稳定 key（基于方法/路径）", "confidence": "high", "createdAt": "..." }
+```
+
+`POST /suggestions/apply` 逐条应用：校验目标与项目、`key` 在同项目同类资产内唯一、`tags` 非空，然后用对应 `updateRequest` / `updateCase` / `updateSuite` 带 `baseRev` 写入并 bump revision。不会批量应用，也不会在读取建议时改数据。
+
 ## 打码规则
 
 `publicStore()` 统一投影：

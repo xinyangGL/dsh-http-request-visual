@@ -38,6 +38,7 @@ import { randomUUID } from 'node:crypto'
 import { clone, isObject, isSensitiveHeader, nextOrder, normalizeRows, normalizeVariableRows, nowIso, redactHeaderValue, str, uniqueName } from './util.js'
 import { executeRequest, historyResponseSample } from './engine.js'
 import { importPostman } from './postman.js'
+import { buildSuggestions } from './suggestions.js'
 
 export { resolveSessionCwd }
 
@@ -889,5 +890,65 @@ export function contextSummary(projectId) {
     stale: stale.slice(0, 10).map((item) => ({ id: item.id, name: item.name, lastVerifiedAt: item.lastVerifiedAt })),
     recommended,
     text: lines.join('\n').slice(0, 2000),
+  }
+}
+
+export function suggestAssets(projectId) {
+  const store = loadStore()
+  const project = requireProjectId(store, projectId)
+  const requests = store.requests.filter((item) => item.projectId === project.id)
+  const cases = (store.cases || []).filter((item) => item.projectId === project.id)
+  const suites = (store.suites || []).filter((item) => item.projectId === project.id)
+  return {
+    project: { id: project.id, name: project.name },
+    counts: { requests: requests.length, cases: cases.length, suites: suites.length },
+    suggestions: buildSuggestions({ requests, cases, suites }),
+  }
+}
+
+export async function applySuggestion(input) {
+  const body = isObject(input) ? input : {}
+  const target = str(body.target, '')
+  const field = str(body.field, '')
+  const targetId = str(body.targetId, '')
+  const projectId = str(body.projectId, '')
+  if (target !== 'request' && target !== 'case' && target !== 'suite') {
+    throw new StoreError('invalid_target', 'target 必须是 request、case 或 suite', 400)
+  }
+  if (field !== 'key' && field !== 'tags') {
+    throw new StoreError('invalid_field', 'field 必须是 key 或 tags', 400)
+  }
+  const store = loadStore()
+  const project = requireProjectId(store, projectId)
+  const table = target === 'request' ? store.requests : (target === 'case' ? (store.cases || []) : (store.suites || []))
+  const find = target === 'request' ? findRequest : (target === 'case' ? findCase : findSuite)
+  const existing = find(store, targetId)
+  if (existing === null || existing.projectId !== project.id) {
+    throw new StoreError(target + '_not_found', '资产不存在: ' + targetId, 404)
+  }
+  let value = body.value
+  if (field === 'key') {
+    value = str(value, '').trim().slice(0, 64)
+    if (value === '') throw new StoreError('invalid_key', 'key 不能为空', 400)
+    const duplicate = table.find((item) => item.id !== targetId && item.projectId === project.id && item.key === value)
+    if (duplicate !== undefined) {
+      throw new StoreError('duplicate_key', '项目内已存在相同 key: ' + value, 409, { id: duplicate.id, key: duplicate.key })
+    }
+  } else {
+    value = Array.isArray(value) ? value : []
+    if (value.length === 0) throw new StoreError('invalid_tags', 'tags 不能为空', 400)
+  }
+  const patch = { baseRev: existing.rev }
+  patch[field] = value
+  const result = target === 'request'
+    ? await updateRequest(targetId, patch)
+    : (target === 'case' ? await updateCase(targetId, patch) : await updateSuite(targetId, patch))
+  return {
+    target,
+    targetId,
+    field,
+    value,
+    asset: result[target],
+    revision: result.revision,
   }
 }

@@ -43,6 +43,14 @@ Cases and suites reuse the same run engine and run records as flows; agents can 
 2. **Reports** lists recent runs with a baseline, a comparison (new failures / fixed / still failing / duration change) and per-step flake badges.
 3. Run the same suite headlessly: `dsh-http-visual-run-suite --suite <id|key|name> --format junit --out report.xml`; exit code 0 passed, 1 failed/cancelled/interrupted, 2 usage or runtime error.
 
+## Canvas v2, replay and suggestions
+
+1. The graph toolbar switches between one node per step and an aggregated **Requests** view: repeated requests collapse into one node (`#1–3 ×2`), while unplanned requests stay in the right lane. Switching view or flow refits the canvas.
+2. Live runs and replay share one timeline: pause a live run and return live, or scrub/play a completed run; node state, timing and extracted values follow the cursor.
+3. The run drawer lists each extraction's actual value, source and the later steps that consume it.
+4. **Suggestions** in the top bar proposes missing stable keys and tags for requests/cases/suites; each proposal is applied only after confirmation.
+5. At ≤980px the inspector hides and the drawer becomes a bottom sheet.
+
 ## Spaces and the business graph
 
 1. Switch the sidebar to **Graph** and pick a flow. Solid edges are flow order (with step numbers), violet dashed edges are extracted variables consumed by later `{{var}}` references, and the right lane holds requests not yet in the flow.
@@ -68,7 +76,8 @@ The graph is not a low-code workflow platform: no conditions, branches, parallel
 - Reports and baselines: baseline comparison (new failures / fixed / still failing / duration change) and flake badges over the last 10 runs.
 - Headless CLI: `dsh-http-visual-run-suite` reads the same store, supports `all|failed|tag|case`, JSON/JUnit and exit codes for CI.
 - Memory on requests, cases and suites: `key`, `tags`, `status`, `notes` and `lastVerifiedAt` (written only by passing runs); the project memory summary lists recent changes, failures and stale assets.
-- Business graph: React Flow + dagre layout, sequence/variable edges, unplanned lane, live run overlay and step-by-step replay; layout, annotations and mutes persist with `layoutRev` optimistic locking.
+- Memory suggestions: missing stable keys and tags are proposed from method, path and name, then applied one at a time after confirmation; nothing is written automatically.
+- Business graph: React Flow + dagre layout, step/request views (repeated requests aggregate), sequence/variable edges, unplanned lane, and one shared timeline for live runs and replay (pause, resume, scrubber) with status, timing and extracted values on nodes; layout, annotations and mutes persist with `layoutRev` optimistic locking.
 - Secrets are masked in every read path; store file is 0600.
 
 ## Agent tools
@@ -98,7 +107,7 @@ npm test
 npm run smoke
 ```
 
-Host code lives in `src/host/`, the panel in `src/client/` (bundled to `client.js` by esbuild). React Flow and dagre are devDependencies bundled into `client.js` (about 158KB gzip).
+Host code lives in `src/host/`, the panel in `src/client/` (bundled to `client.js` by esbuild). React Flow and dagre are devDependencies bundled into `client.js` (about 163KB gzip).
 
 ## License
 

@@ -120,14 +120,14 @@ export function ReportsView({ app }) {
       .catch((err) => { if (alive) setError(err && err.message ? err.message : t('errorGeneric')) })
       .finally(() => { if (alive) setReportLoading(false) })
     return () => { alive = false }
-  }, [selectedId])
+  }, [selectedId, reloadKey, app.running])
 
   if (!app.projectId) {
     return h('div', { className: 'hv-report-main' }, h(Empty, { icon: 'history', title: t('selectProject'), text: t('selectProjectHint') }))
   }
 
   const steps = report && Array.isArray(report.steps) ? report.steps : []
-  const passed = steps.filter((step) => step.ok === true).length
+  const passed = steps.filter((step) => step.ok === true && !stepSkipped(step)).length
   const failed = steps.filter(stepFailed).length
   const skipped = steps.filter(stepSkipped).length
   const comparison = report ? report.comparison || {} : {}

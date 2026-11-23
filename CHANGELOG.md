@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.4.0 - 2026-11-23
+
+- Canvas v2: the graph toolbar switches between one-node-per-step and an
+  aggregated requests view; repeated steps collapse into one node with
+  `#1–3 ×2`, sequence/variable edges merge by node pair, and unplanned
+  requests stay in their own lane.
+- Live runs and replay now share one timeline model (`src/client/timeline.js`):
+  the graph, inspector and run drawer all render the same cursor-limited run
+  view. Live runs can be paused and resumed, completed runs can be scrubbed or
+  played back, and step extraction values, their source, and consuming later
+  steps are shown in the drawer.
+- Switching view or flow refits the canvas, and the toolbar reports live/replay
+  progress.
+- Narrow layouts (≤980px) hide the inspector and turn the run drawer into a
+  bottom sheet.
+- Memory suggestions: `GET /suggestions` proposes missing stable keys and tags
+  for requests/cases/suites based on method, path and name; the panel's
+  "Suggestions" dialog applies one proposal at a time through
+  `POST /suggestions/apply` and never writes automatically.
+- Tests: 73 cases across 8 files, adding shared-timeline, requests-view
+  aggregation and suggestions propose/apply coverage.
+
 ## 0.3.1 - 2026-11-23
 
 - Case data rows: `case.rows` holds up to 50 named rows of up to 30 variables
