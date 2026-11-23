@@ -29,10 +29,12 @@
   runs, request memory fields (key, tags, status, notes, verification stats),
   project context bar and recent test runs.
 - Acceptance fixes: `select=case` now requires and honors `caseId` in the route,
-  tool and panel; failed-only reruns match stable suite step ids so a disabled
-  prefix no longer returns `suite_empty`; partial suite runs update `lastRun` but
-  not suite-level `lastVerifiedAt`; `GET /runs` honors `flowId`; the panel polls
-  active runs when SSE drops and a late 202 cannot overwrite a finished run.
+  tool and panel; suite runs record `suiteSelection` (`all | failed | tag | case`)
+  and failed-only uses the latest `all` / `failed` baseline, so a partial case
+  pass cannot erase failures; reruns match stable suite step ids so a disabled
+  prefix no longer returns `suite_empty`; partial suite runs update `lastRun`
+  but not suite-level `lastVerifiedAt`; `GET /runs` honors `flowId`; the panel
+  polls active runs when SSE drops and a late 202 cannot overwrite a finished run.
 - Tests: 65 cases across 7 files, adding case/suite routes, `select=case` and
   failed-only regressions, report schema, tool budgets, schema v5 migration, run
   metadata and verification timestamps.

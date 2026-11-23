@@ -63,6 +63,15 @@ async function call(pathname, options = {}) {
   return { status: res.status, json, text, headers: res.headers }
 }
 
+async function finishRun(started) {
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const snapshot = await call('/runs/' + started.json.runId)
+    if (snapshot.json.run.status !== 'running') return snapshot.json.run
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  return null
+}
+
 let projectId = ''
 let requestId = ''
 
@@ -503,13 +512,13 @@ test('suite select=case and failed-only use stable step ids', async () => {
       key: 'disabled-prefix',
       name: 'Disabled prefix suite',
       steps: [
-        { caseId: failingId, enabled: true },
         { caseId: passingId, enabled: false },
+        { caseId: failingId, enabled: true },
       ],
     },
   })
   const prefixSuiteId = prefixSuite.json.suite.id
-  const prefixStepId = prefixSuite.json.suite.steps[0].id
+  const prefixStepId = prefixSuite.json.suite.steps[1].id
 
   const firstRun = await call('/suites/' + prefixSuiteId + '/run', { method: 'POST', body: { select: 'all' } })
   assert.equal(firstRun.status, 202)
@@ -524,6 +533,7 @@ test('suite select=case and failed-only use stable step ids', async () => {
   }
   assert.ok(firstFinished)
   assert.equal(firstFinished.status, 'failed')
+  assert.equal(firstFinished.suiteSelection, 'all')
   assert.equal(firstFinished.steps.length, 1)
   assert.equal(firstFinished.steps[0].stepId, prefixStepId)
 
@@ -540,6 +550,7 @@ test('suite select=case and failed-only use stable step ids', async () => {
   }
   assert.ok(retryFinished)
   assert.equal(retryFinished.status, 'failed')
+  assert.equal(retryFinished.suiteSelection, 'failed')
   assert.equal(retryFinished.steps.length, 1)
   assert.equal(retryFinished.steps[0].stepId, prefixStepId)
 
@@ -556,6 +567,16 @@ test('suite select=case and failed-only use stable step ids', async () => {
     },
   })
   const fullSuiteId = fullSuite.json.suite.id
+
+  const fullRun = await call('/suites/' + fullSuiteId + '/run', { method: 'POST', body: { select: 'all' } })
+  assert.equal(fullRun.status, 202)
+  const fullFinished = await finishRun(fullRun)
+  assert.ok(fullFinished)
+  assert.equal(fullFinished.status, 'failed')
+  assert.equal(fullFinished.suiteSelection, 'all')
+  assert.equal(fullFinished.steps.length, 2)
+  const failingStepId = fullSuite.json.suite.steps[1].id
+  assert.equal(fullFinished.steps[1].stepId, failingStepId)
 
   const missingCase = await call('/suites/' + fullSuiteId + '/run', { method: 'POST', body: { select: 'case' } })
   assert.equal(missingCase.status, 400)
@@ -574,12 +595,38 @@ test('suite select=case and failed-only use stable step ids', async () => {
   }
   assert.ok(selectedFinished)
   assert.equal(selectedFinished.status, 'passed')
+  assert.equal(selectedFinished.suiteSelection, 'case')
   assert.equal(selectedFinished.steps.length, 1)
   assert.equal(selectedFinished.steps[0].caseId, passingId)
 
   const partialSuite = await call('/suites/' + fullSuiteId)
   assert.equal(partialSuite.json.suite.lastRun.status, 'passed')
   assert.equal(partialSuite.json.suite.lastVerifiedAt, '')
+
+  const retryAfterPartial = await call('/suites/' + fullSuiteId + '/run', { method: 'POST', body: { select: 'failed' } })
+  assert.equal(retryAfterPartial.status, 202)
+  const retryAfterPartialFinished = await finishRun(retryAfterPartial)
+  assert.ok(retryAfterPartialFinished)
+  assert.equal(retryAfterPartialFinished.status, 'failed')
+  assert.equal(retryAfterPartialFinished.suiteSelection, 'failed')
+  assert.equal(retryAfterPartialFinished.steps.length, 1)
+  assert.equal(retryAfterPartialFinished.steps[0].stepId, failingStepId)
+
+  const failedCase = await call('/suites/' + fullSuiteId + '/run', { method: 'POST', body: { select: 'case', caseId: failingId } })
+  assert.equal(failedCase.status, 202)
+  const failedCaseFinished = await finishRun(failedCase)
+  assert.ok(failedCaseFinished)
+  assert.equal(failedCaseFinished.status, 'failed')
+  assert.equal(failedCaseFinished.suiteSelection, 'case')
+  assert.equal(failedCaseFinished.steps.length, 1)
+  assert.equal(failedCaseFinished.steps[0].stepId, failingStepId)
+
+  const retryFailedCase = await call('/suites/' + fullSuiteId + '/run', { method: 'POST', body: { select: 'failed' } })
+  assert.equal(retryFailedCase.status, 202)
+  const retryFailedCaseFinished = await finishRun(retryFailedCase)
+  assert.ok(retryFailedCaseFinished)
+  assert.equal(retryFailedCaseFinished.steps.length, 1)
+  assert.equal(retryFailedCaseFinished.steps[0].stepId, failingStepId)
 
   const legacySelected = await call('/suites/' + fullSuiteId + '/run', { method: 'POST', body: { select: 'case', case: passingId } })
   assert.equal(legacySelected.status, 202)

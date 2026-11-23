@@ -467,6 +467,7 @@ async function executeFlow(options) {
     targetKind = 'flow',
     suiteId = '',
     suiteName = '',
+    suiteSelection = '',
   } = options
   const stop = stopOnFailure === undefined ? flow.stopOnFailure !== false : stopOnFailure !== false
   const runVariables = variablesToObject(variables)
@@ -660,6 +661,7 @@ async function executeFlow(options) {
     flowName: flow.name,
     suiteId,
     suiteName,
+    suiteSelection,
     projectId: project.id,
     status: aborted ? 'cancelled' : (failed ? 'failed' : 'passed'),
     source,
@@ -686,6 +688,7 @@ export async function startRun(options = {}) {
     targetKind = 'flow',
     suiteId = '',
     suiteName = '',
+    suiteSelection = '',
     suiteComplete = true,
     variables,
     environment,
@@ -713,6 +716,7 @@ export async function startRun(options = {}) {
     flowName: flow.name,
     suiteId,
     suiteName,
+    suiteSelection,
     projectId: project.id,
     status: 'running',
     source: ['panel', 'agent', 'mcp', 'import'].includes(source) ? source : 'panel',
@@ -780,6 +784,7 @@ export async function startRun(options = {}) {
         targetKind,
         suiteId,
         suiteName,
+        suiteSelection,
       })
       const final = out.run
       const savedFinal = await mutate((draft) => {
@@ -903,20 +908,38 @@ function mergeExtractRows(...groups) {
   return Array.from(merged.values())
 }
 
-function latestSuiteRun(store, suiteId) {
-  return (store.flowRuns || [])
+function latestSuiteRun(store, suiteId, options = {}) {
+  const runs = (store.flowRuns || [])
     .filter((run) => run.suiteId === suiteId && run.status !== 'running')
     .slice()
-    .sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)))[0] || null
+    .sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)))
+  const latest = runs[0] || null
+  if (latest === null || options.authoritative !== true) return latest
+  const enabledSteps = Number(options.enabledSteps) || 0
+  const latestSteps = Array.isArray(latest.steps) ? latest.steps : []
+  const latestSelection = str(latest.suiteSelection, '')
+  const latestFull = latestSelection === 'all'
+    || (latestSelection === '' && enabledSteps > 0 && latestSteps.length >= enabledSteps)
+  if (latestSelection === 'failed' || latestFull) return latest
+  const latestFailed = latestSteps.some((step) => step.ok === false && step.notRun !== true && step.cancelled !== true && step.skipped !== true)
+  if (latestFailed) return latest
+  const baseline = runs.find((run) => {
+    const selection = str(run.suiteSelection, '')
+    if (selection === 'all' || selection === 'failed') return true
+    if (selection === 'case' || selection === 'tag') return false
+    return enabledSteps > 0 && (Array.isArray(run.steps) ? run.steps.length : 0) >= enabledSteps
+  })
+  return baseline || latest
 }
 
 function buildSuiteFlow(store, suite, options = {}) {
   const cases = new Map((store.cases || []).map((item) => [item.id, item]))
+  const enabledSteps = (suite.steps || []).filter((step) => step.enabled !== false).length
   let indexed = (suite.steps || [])
     .map((step, index) => ({ step, index }))
     .filter((entry) => entry.step.enabled !== false)
   if (options.select === 'failed') {
-    const latest = latestSuiteRun(store, suite.id)
+    const latest = latestSuiteRun(store, suite.id, { authoritative: true, enabledSteps })
     const failedStepIds = new Set((latest && Array.isArray(latest.steps) ? latest.steps : [])
       .filter((step) => step.ok === false && step.notRun !== true && step.cancelled !== true && step.skipped !== true)
       .map((step) => step.stepId)
@@ -980,6 +1003,7 @@ export async function startSuiteRun(options = {}) {
   const flow = buildSuiteFlow(store, suite, options)
   const selection = str(options.select, '')
   const enabledSteps = (suite.steps || []).filter((step) => step.enabled !== false).length
+  const suiteSelection = selection === '' ? 'all' : selection
   const suiteComplete = (selection === '' || selection === 'all') && flow.steps.length === enabledSteps
   return startRun({
     ...options,
@@ -989,6 +1013,7 @@ export async function startSuiteRun(options = {}) {
     suiteId: suite.id,
     suiteName: suite.name,
     suiteComplete,
+    suiteSelection,
     stopOnFailure: options.stopOnFailure === undefined ? suite.stopOnFailure : options.stopOnFailure,
   })
 }

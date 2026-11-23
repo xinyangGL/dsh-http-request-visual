@@ -171,8 +171,8 @@
 ```
 
 - 每步二选一：`caseId` 引用用例，或 `requestId` 直接引用请求；用例步骤的断言/提取与步骤级覆盖合并。
-- `POST /suites/:id/run` 的 `select` 支持 `all | failed | tag | case`；`failed` 只重跑上次失败的步骤（按稳定 `step.id` 匹配），`tag` 按用例 tag 过滤，`case` 必须给 `caseId`。
-- 套件运行同样是单一 `flowRuns` 实体，`targetKind` 为 `suite`，`suiteId` / `suiteName` 记录来源，步骤带 `caseId`。只有 `select=all` 且全部启用步骤成功时才写套件级 `lastVerifiedAt`；部分运行只更新 `lastRun`。
+- `POST /suites/:id/run` 的 `select` 支持 `all | failed | tag | case`；`failed` 只重跑上次失败的步骤（按稳定 `step.id` 匹配），`tag` 按用例 tag 过滤，`case` 必须给 `caseId`。`failed` 的基线取最近一次 `all` / `failed` 运行；`case` 或 `tag` 部分运行不会覆盖失败基线。
+- 套件运行同样是单一 `flowRuns` 实体，`targetKind` 为 `suite`，`suiteId` / `suiteName` 记录来源，`suiteSelection` 记录 `all | failed | tag | case`，步骤带 `caseId`。只有 `select=all` 且全部启用步骤成功时才写套件级 `lastVerifiedAt`；部分运行只更新 `lastRun`。
 
 ## FlowRun
 
@@ -181,7 +181,7 @@
 ```json
 {
   "id": "run_...", "targetKind": "flow", "flowId": "f_...", "flowName": "登录后下单",
-  "suiteId": "", "suiteName": "", "projectId": "p_...",
+  "suiteId": "", "suiteName": "", "suiteSelection": "", "projectId": "p_...",
   "status": "passed", "source": "panel", "sessionId": "",
   "environmentId": "e_...", "environmentName": "Dev", "stopOnFailure": true,
   "variables": { "token": "..." }, "startedAt": "...", "finishedAt": "...", "ms": 312,
@@ -200,7 +200,7 @@
 }
 ```
 
-- `targetKind`：`flow | suite | case`；套件运行写 `suiteId` / `suiteName`，用例运行把 `flowId` 指向用例 id，步骤写 `caseId`。三种目标共用同一个运行引擎与同一张运行表。
+- `targetKind`：`flow | suite | case`；套件运行写 `suiteId` / `suiteName` 与 `suiteSelection`（`all | failed | tag | case`），用例运行把 `flowId` 指向用例 id，步骤写 `caseId`。三种目标共用同一个运行引擎与同一张运行表。
 - `status`：`running | passed | failed | cancelled | interrupted`；任一步失败即 failed，用户取消为 cancelled，宿主重启时遗留的 running 记录标为 interrupted；失败或取消后未执行的步骤带 `notRun: true` 与 `reason`。
 - 运行开始先写入一条 `running` 记录，steps 为完整的 queued 计划；每个步骤结束更新内存中的 run 并通过 SSE 推送，结束时用同 id 的最终记录替换。事件流本身不落库。
 - 活动运行的 `queued: true` 表示尚未开始，`phase` 为 `queued | delaying | sending | passed | failed | skipped`；取消与未执行步骤用 `cancelled` / `notRun` 标志区分。
