@@ -171,8 +171,8 @@
 ```
 
 - 每步二选一：`caseId` 引用用例，或 `requestId` 直接引用请求；用例步骤的断言/提取与步骤级覆盖合并。
-- `POST /suites/:id/run` 的 `select` 支持 `all | failed | tag | case`；`failed` 只重跑上次失败的步骤，`tag` 按用例 tag 过滤。
-- 套件运行同样是单一 `flowRuns` 实体，`targetKind` 为 `suite`，`suiteId` / `suiteName` 记录来源，步骤带 `caseId`。
+- `POST /suites/:id/run` 的 `select` 支持 `all | failed | tag | case`；`failed` 只重跑上次失败的步骤（按稳定 `step.id` 匹配），`tag` 按用例 tag 过滤，`case` 必须给 `caseId`。
+- 套件运行同样是单一 `flowRuns` 实体，`targetKind` 为 `suite`，`suiteId` / `suiteName` 记录来源，步骤带 `caseId`。只有 `select=all` 且全部启用步骤成功时才写套件级 `lastVerifiedAt`；部分运行只更新 `lastRun`。
 
 ## FlowRun
 

@@ -469,6 +469,138 @@ test('cases and suites run through the shared run engine', async () => {
   assert.equal(missing.json.code, 'project_required')
 })
 
+test('suite select=case and failed-only use stable step ids', async () => {
+  const passingCase = await call('/cases', {
+    method: 'POST',
+    body: {
+      projectId,
+      key: 'select-passing',
+      name: 'Select passing case',
+      requestId,
+      assertions: [{ type: 'status', op: 'eq', expected: '200' }],
+    },
+  })
+  assert.equal(passingCase.status, 200)
+  const passingId = passingCase.json.case.id
+
+  const failingCase = await call('/cases', {
+    method: 'POST',
+    body: {
+      projectId,
+      key: 'select-failing',
+      name: 'Select failing case',
+      requestId,
+      assertions: [{ type: 'status', op: 'eq', expected: '500' }],
+    },
+  })
+  assert.equal(failingCase.status, 200)
+  const failingId = failingCase.json.case.id
+
+  const prefixSuite = await call('/suites', {
+    method: 'POST',
+    body: {
+      projectId,
+      key: 'disabled-prefix',
+      name: 'Disabled prefix suite',
+      steps: [
+        { caseId: failingId, enabled: true },
+        { caseId: passingId, enabled: false },
+      ],
+    },
+  })
+  const prefixSuiteId = prefixSuite.json.suite.id
+  const prefixStepId = prefixSuite.json.suite.steps[0].id
+
+  const firstRun = await call('/suites/' + prefixSuiteId + '/run', { method: 'POST', body: { select: 'all' } })
+  assert.equal(firstRun.status, 202)
+  let firstFinished = null
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const snapshot = await call('/runs/' + firstRun.json.runId)
+    if (snapshot.json.run.status !== 'running') {
+      firstFinished = snapshot.json.run
+      break
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  assert.ok(firstFinished)
+  assert.equal(firstFinished.status, 'failed')
+  assert.equal(firstFinished.steps.length, 1)
+  assert.equal(firstFinished.steps[0].stepId, prefixStepId)
+
+  const retryFailed = await call('/suites/' + prefixSuiteId + '/run', { method: 'POST', body: { select: 'failed' } })
+  assert.equal(retryFailed.status, 202)
+  let retryFinished = null
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const snapshot = await call('/runs/' + retryFailed.json.runId)
+    if (snapshot.json.run.status !== 'running') {
+      retryFinished = snapshot.json.run
+      break
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  assert.ok(retryFinished)
+  assert.equal(retryFinished.status, 'failed')
+  assert.equal(retryFinished.steps.length, 1)
+  assert.equal(retryFinished.steps[0].stepId, prefixStepId)
+
+  const fullSuite = await call('/suites', {
+    method: 'POST',
+    body: {
+      projectId,
+      key: 'select-case-suite',
+      name: 'Select case suite',
+      steps: [
+        { caseId: passingId, enabled: true },
+        { caseId: failingId, enabled: true },
+      ],
+    },
+  })
+  const fullSuiteId = fullSuite.json.suite.id
+
+  const missingCase = await call('/suites/' + fullSuiteId + '/run', { method: 'POST', body: { select: 'case' } })
+  assert.equal(missingCase.status, 400)
+  assert.equal(missingCase.json.code, 'case_required')
+
+  const selected = await call('/suites/' + fullSuiteId + '/run', { method: 'POST', body: { select: 'case', caseId: passingId } })
+  assert.equal(selected.status, 202)
+  let selectedFinished = null
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const snapshot = await call('/runs/' + selected.json.runId)
+    if (snapshot.json.run.status !== 'running') {
+      selectedFinished = snapshot.json.run
+      break
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  assert.ok(selectedFinished)
+  assert.equal(selectedFinished.status, 'passed')
+  assert.equal(selectedFinished.steps.length, 1)
+  assert.equal(selectedFinished.steps[0].caseId, passingId)
+
+  const partialSuite = await call('/suites/' + fullSuiteId)
+  assert.equal(partialSuite.json.suite.lastRun.status, 'passed')
+  assert.equal(partialSuite.json.suite.lastVerifiedAt, '')
+
+  const legacySelected = await call('/suites/' + fullSuiteId + '/run', { method: 'POST', body: { select: 'case', case: passingId } })
+  assert.equal(legacySelected.status, 202)
+  let legacyFinished = null
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const snapshot = await call('/runs/' + legacySelected.json.runId)
+    if (snapshot.json.run.status !== 'running') {
+      legacyFinished = snapshot.json.run
+      break
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  assert.ok(legacyFinished)
+  assert.equal(legacyFinished.steps.length, 1)
+
+  const byFlow = await call('/runs?projectId=' + projectId + '&flowId=' + fullSuiteId)
+  assert.equal(byFlow.status, 200)
+  assert.ok(byFlow.json.runs.length >= 2)
+  assert.ok(byFlow.json.runs.every((run) => run.flowId === fullSuiteId))
+})
+
 test('deleting a space cascades graph, flows, runs and history', async () => {
   const cascadeWorkspace = path.join(root, 'cascade-workspace')
   fs.mkdirSync(cascadeWorkspace, { recursive: true })

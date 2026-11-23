@@ -926,6 +926,8 @@ function compactRun(run, verbosity) {
   const steps = (run.steps || []).filter((step) => verbosity === 'full' || step.ok === false)
   value.steps = steps.map((step) => ({
     index: step.index,
+    stepId: step.stepId,
+    caseId: step.caseId || null,
     name: step.name,
     method: step.method,
     url: step.url,
@@ -963,8 +965,9 @@ function makeTestTool(ctx) {
         project: { type: 'string', description: '项目 id、项目名或工作区路径；省略时使用当前会话工作区' },
         suite: { type: 'string', description: '套件 id、key 或名称（action=run）' },
         case: { type: 'string', description: '用例 id、key 或名称（action=run；与 suite 二选一）' },
-        select: { type: 'string', enum: ['all', 'failed', 'tag', 'case'], description: '套件步骤选择，默认 all' },
+        select: { type: 'string', enum: ['all', 'failed', 'tag', 'case'], description: '套件步骤选择，默认 all；case 只运行 caseId 指定的套件步骤' },
         tag: { type: 'string', description: 'select=tag 时按用例 tag 过滤' },
+        caseId: { type: 'string', description: 'select=case 时套件内要运行的用例 id' },
         environment: { type: 'string', description: '环境 id 或名称；省略时用项目当前激活环境' },
         stopOnFailure: { type: 'boolean', description: '覆盖套件的失败停止设置' },
         verbosity: { type: 'string', enum: ['summary', 'failures', 'full'], description: '默认 summary；failures 只带失败步骤；full 带全部步骤（响应体最多 512B）' },
@@ -1008,6 +1011,7 @@ function makeTestTool(ctx) {
             suiteId: found.id,
             select: args.select,
             tag: args.tag,
+            caseId: args.caseId,
             environment: args.environment,
             stopOnFailure: args.stopOnFailure,
             source: 'agent',

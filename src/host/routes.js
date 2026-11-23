@@ -796,7 +796,7 @@ export function createHandler(options = {}) {
         const started = await startSuiteRun({
           suiteId: id,
           select: body.select,
-          case: body.case,
+          caseId: body.caseId || body.case,
           tag: body.tag,
           variables: body.variables,
           environment: body.environment || body.environmentId,
@@ -842,6 +842,7 @@ export function createHandler(options = {}) {
             targetKind: query.get('targetKind') || '',
             status: query.get('status') || '',
             suiteId: query.get('suiteId') || '',
+            flowId: query.get('flowId') || '',
             limit: Number(query.get('limit')) || 20,
           }),
         })

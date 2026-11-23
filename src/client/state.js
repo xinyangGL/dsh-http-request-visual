@@ -295,6 +295,38 @@ export function useApp() {
   }, [refresh, loadHistory, handleRunEvent])
 
   useEffect(() => {
+    const run = activeRun
+    if (!run || (run.status !== 'running' && run.status !== 'cancelling')) return undefined
+    let alive = true
+    const tick = async () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+      try {
+        const data = await api.activeRuns(projectRef.current)
+        if (!alive) return
+        const live = (data && Array.isArray(data.runs) ? data.runs : []).find((item) => item.id === run.id)
+        if (live) {
+          setActiveRun(live)
+          setRunning(true)
+          return
+        }
+        const out = await api.getRun(run.id)
+        if (!alive) return
+        const final = out && out.run ? out.run : null
+        if (final && final.status !== 'running') {
+          handleRunEvent({ type: 'run.end', runId: final.id, projectId: final.projectId, run: final })
+        }
+      } catch {
+        /* keep polling; the next tick retries */
+      }
+    }
+    const timer = setInterval(tick, 2500)
+    return () => {
+      alive = false
+      clearInterval(timer)
+    }
+  }, [activeRun && activeRun.id, activeRun && activeRun.status, handleRunEvent])
+
+  useEffect(() => {
     if (!projectId) return undefined
     let alive = true
     api.activeRuns(projectId).then((data) => {
@@ -749,7 +781,7 @@ export function useApp() {
         environment: activeEnvironmentId || undefined,
         stopOnFailure: flowDraft ? flowDraft.stopOnFailure !== false : true,
       })
-      setActiveRun(out.run || null)
+      setActiveRun((current) => (current && out.run && current.id === out.run.id ? current : (out.run || null)))
       await refresh()
       await loadFlowRuns(targetId)
       const passed = out.run && out.run.status === 'passed'
@@ -965,7 +997,7 @@ export function useApp() {
     setActiveRun(null)
     try {
       const out = await api.runCase(saved.id, { environment: activeEnvironmentId || undefined })
-      setActiveRun(out.run || null)
+      setActiveRun((current) => (current && out.run && current.id === out.run.id ? current : (out.run || null)))
       await loadTestRuns(projectRef.current)
       notify(t('caseRunning'), 'info')
       return out.run || null
@@ -1070,9 +1102,9 @@ export function useApp() {
         stopOnFailure: suiteDraft ? suiteDraft.stopOnFailure !== false : true,
         select: options.select || undefined,
         tag: options.tag || undefined,
-        case: options.case || undefined,
+        caseId: options.caseId || options.case || undefined,
       })
-      setActiveRun(out.run || null)
+      setActiveRun((current) => (current && out.run && current.id === out.run.id ? current : (out.run || null)))
       await loadTestRuns(projectRef.current)
       notify(t('suiteRunning'), 'info')
       return out.run || null

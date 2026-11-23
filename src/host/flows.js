@@ -686,6 +686,7 @@ export async function startRun(options = {}) {
     targetKind = 'flow',
     suiteId = '',
     suiteName = '',
+    suiteComplete = true,
     variables,
     environment,
     stopOnFailure,
@@ -806,7 +807,7 @@ export async function startRun(options = {}) {
           if (testCase) testCase.lastRun = publicRunSummary(final)
         }
         if (final.status === 'passed') {
-          if (final.targetKind === 'suite' && final.suiteId) {
+          if (final.targetKind === 'suite' && final.suiteId && suiteComplete) {
             const suite = draft.suites.find((item) => item.id === final.suiteId)
             if (suite) suite.lastVerifiedAt = final.finishedAt
           }
@@ -916,13 +917,18 @@ function buildSuiteFlow(store, suite, options = {}) {
     .filter((entry) => entry.step.enabled !== false)
   if (options.select === 'failed') {
     const latest = latestSuiteRun(store, suite.id)
-    const failedIndexes = new Set((latest && Array.isArray(latest.steps) ? latest.steps : [])
+    const failedStepIds = new Set((latest && Array.isArray(latest.steps) ? latest.steps : [])
       .filter((step) => step.ok === false && step.notRun !== true && step.cancelled !== true && step.skipped !== true)
-      .map((step) => step.index))
-    indexed = indexed.filter((entry) => failedIndexes.has(entry.index))
+      .map((step) => step.stepId)
+      .filter((stepId) => typeof stepId === 'string' && stepId !== ''))
+    indexed = indexed.filter((entry) => failedStepIds.has(entry.step.id))
   }
-  if (typeof options.case === 'string' && options.case !== '') {
-    indexed = indexed.filter((entry) => entry.step.caseId === options.case || entry.step.requestId === options.case)
+  const selectedCaseId = str(options.caseId, str(options.case, ''))
+  if (options.select === 'case' && selectedCaseId === '') {
+    throw new StoreError('case_required', 'select=case 需要 caseId', 400)
+  }
+  if (selectedCaseId !== '') {
+    indexed = indexed.filter((entry) => entry.step.caseId === selectedCaseId || entry.step.requestId === selectedCaseId)
   }
   if (typeof options.tag === 'string' && options.tag !== '') {
     indexed = indexed.filter((entry) => {
@@ -972,6 +978,9 @@ export async function startSuiteRun(options = {}) {
   const suite = findSuite(store, options.suiteId)
   if (suite === null) throw new StoreError('suite_not_found', '套件不存在: ' + options.suiteId, 404)
   const flow = buildSuiteFlow(store, suite, options)
+  const selection = str(options.select, '')
+  const enabledSteps = (suite.steps || []).filter((step) => step.enabled !== false).length
+  const suiteComplete = (selection === '' || selection === 'all') && flow.steps.length === enabledSteps
   return startRun({
     ...options,
     flow,
@@ -979,6 +988,7 @@ export async function startSuiteRun(options = {}) {
     targetKind: 'suite',
     suiteId: suite.id,
     suiteName: suite.name,
+    suiteComplete,
     stopOnFailure: options.stopOnFailure === undefined ? suite.stopOnFailure : options.stopOnFailure,
   })
 }
@@ -1034,12 +1044,14 @@ export function listRuns(options = {}) {
   const targetKind = str(options.targetKind, '')
   const status = str(options.status, '')
   const suiteId = str(options.suiteId, '')
+  const flowId = str(options.flowId, '')
   const limit = Math.min(Math.max(Number(options.limit) || 20, 1), 100)
   return (store.flowRuns || [])
     .filter((run) => projectId === '' || run.projectId === projectId)
     .filter((run) => targetKind === '' || (run.targetKind || 'flow') === targetKind)
     .filter((run) => status === '' || run.status === status)
     .filter((run) => suiteId === '' || run.suiteId === suiteId)
+    .filter((run) => flowId === '' || run.flowId === flowId)
     .slice()
     .sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)))
     .slice(0, limit)

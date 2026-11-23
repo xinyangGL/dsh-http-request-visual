@@ -17,10 +17,13 @@ export function SuitesView({ app }) {
   const draft = app.suiteDraft
   const [tagsText, setTagsText] = useState('')
   const [runTag, setRunTag] = useState('')
+  const [runCaseId, setRunCaseId] = useState('')
   const [historyRun, setHistoryRun] = useState(null)
 
   useEffect(() => {
     setTagsText(formatTags(draft && draft.tags))
+    setRunTag('')
+    setRunCaseId('')
     setHistoryRun(null)
   }, [app.suiteId])
 
@@ -41,6 +44,15 @@ export function SuitesView({ app }) {
   const liveRun = app.activeRun && app.activeRun.targetKind === 'suite' && app.activeRun.flowId === draft.id ? app.activeRun : null
   const shownRun = liveRun || historyRun
   const runs = (app.testRuns || []).filter((run) => run.targetKind === 'suite')
+  const caseIds = []
+  for (const step of draft.steps || []) {
+    if (step.caseId && !caseIds.includes(step.caseId)) caseIds.push(step.caseId)
+  }
+  const caseRunOptions = [{ value: '', label: t('suiteSelectCase') }]
+  for (const id of caseIds) {
+    const found = cases.find((item) => item.id === id)
+    caseRunOptions.push({ value: id, label: found ? found.name : id })
+  }
 
   const openRun = async (runId) => {
     try {
@@ -147,6 +159,9 @@ export function SuitesView({ app }) {
         h('div', { className: 'hv-suite-tag-run' },
           h(TextInput, { value: runTag, placeholder: 'smoke', onChange: (event) => setRunTag(event.target.value) }),
           h('button', { type: 'button', className: 'hv-ghost-btn', disabled: app.running || !draft.id || runTag.trim() === '', onClick: () => app.actions.runSuite({ select: 'tag', tag: runTag.trim() }) }, t('selectByTag'))),
+        h('div', { className: 'hv-suite-tag-run' },
+          h(Select, { value: runCaseId, options: caseRunOptions, onChange: (event) => setRunCaseId(event.target.value) }),
+          h('button', { type: 'button', className: 'hv-ghost-btn', disabled: app.running || !draft.id || runCaseId === '', onClick: () => app.actions.runSuite({ select: 'case', caseId: runCaseId }) }, t('runSelectedCase'))),
       ),
       h(VariablesEditor, { rows: draft.variables || [], onChange: (rows) => patch({ variables: rows }) }),
       h(MemoryNotes, { rows: draft.notes || [], onChange: (rows) => patch({ notes: rows }) }),

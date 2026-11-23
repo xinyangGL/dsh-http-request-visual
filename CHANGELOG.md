@@ -18,18 +18,24 @@
   environments, recent changes/failures, stale assets and recommended next
   actions in a ≤2KB text block.
 - New routes: `/cases` CRUD + `POST /cases/:id/run`, `/suites` CRUD +
-  `POST /suites/:id/run`, `GET /runs?projectId=&targetKind=&status=`,
+  `POST /suites/:id/run`, `GET /runs?projectId=&flowId=&suiteId=&targetKind=&status=`,
   `GET /runs/:id/report?format=json`, and `GET /requests/:id`.
 - Agent tools grow from five to seven: `http_visual_context` reads project memory
   before a task, and `http_visual_test` runs/lists/reports suites and cases with
   a `summary | failures | full` budget. `http_visual_save` gains
   `mode/key/tags/status/notes` upsert semantics; `http_visual_list` gains
   `tag/status/stale/detail`.
-- Panel: cases and suites lists/editors, run-all / failed-only / by-tag runs,
-  request memory fields (key, tags, status, notes, verification stats), project
-  context bar and recent test runs.
-- Tests: 64 cases across 7 files, adding case/suite routes, report schema, tool
-  budgets, schema v5 migration, run metadata and verification timestamps.
+- Panel: cases and suites lists/editors, run-all / failed-only / by-tag / specific-case
+  runs, request memory fields (key, tags, status, notes, verification stats),
+  project context bar and recent test runs.
+- Acceptance fixes: `select=case` now requires and honors `caseId` in the route,
+  tool and panel; failed-only reruns match stable suite step ids so a disabled
+  prefix no longer returns `suite_empty`; partial suite runs update `lastRun` but
+  not suite-level `lastVerifiedAt`; `GET /runs` honors `flowId`; the panel polls
+  active runs when SSE drops and a late 202 cannot overwrite a finished run.
+- Tests: 65 cases across 7 files, adding case/suite routes, `select=case` and
+  failed-only regressions, report schema, tool budgets, schema v5 migration, run
+  metadata and verification timestamps.
 
 ## 0.2.2 - 2026-11-23
 

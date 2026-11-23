@@ -172,6 +172,7 @@
 | suite / case | string | id、key 或名称；`action=run` 二选一 |
 | select | string | 套件步骤选择：`all`（默认）\| `failed` \| `tag` \| `case` |
 | tag | string | `select=tag` 时按用例 tag 过滤 |
+| caseId | string | `select=case` 时套件内要运行的用例 id（必填） |
 | environment / stopOnFailure | string/boolean | 本次运行覆盖 |
 | verbosity | string | `summary`（默认）\| `failures` \| `full`；full 的响应体每步最多 512B |
 | runId | string | `action=report` 的运行 id |

@@ -172,4 +172,37 @@ test('context and test tools use the same assets and run engine', async () => {
   assert.equal(report.ok, true)
   assert.equal(report.report.schemaVersion, 1)
   assert.equal(report.report.steps[0].caseId, caseId)
+
+  const failingCase = await createCase({
+    projectRef: workspace,
+    input: {
+      key: 'tool-case-failing',
+      name: 'Tool failing case',
+      requestId: saved.request.id,
+      assertions: [{ type: 'status', op: 'eq', expected: '500' }],
+    },
+  })
+  const selectSuite = await createSuite({
+    projectRef: workspace,
+    input: {
+      key: 'tool-select-suite',
+      name: 'Tool select suite',
+      steps: [
+        { caseId, enabled: true },
+        { caseId: failingCase.case.id, enabled: true },
+      ],
+    },
+  })
+  const selected = await testTool.execute({
+    project: workspace,
+    suite: selectSuite.suite.id,
+    select: 'case',
+    caseId,
+    verbosity: 'full',
+  }, exec)
+  assert.equal(selected.ok, true)
+  assert.equal(selected.status, 'passed')
+  assert.equal(selected.counts.total, 1)
+  assert.equal(selected.run.steps.length, 1)
+  assert.equal(selected.run.steps[0].caseId, caseId)
 })
