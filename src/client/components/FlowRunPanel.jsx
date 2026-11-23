@@ -111,6 +111,7 @@ export function FlowRunPanel({ app }) {
 
   const passed = run.status === 'passed'
   const cancelled = run.status === 'cancelled'
+  const interrupted = run.status === 'interrupted'
   const variables = run.variables || {}
   const variableKeys = Object.keys(variables)
   return h(
@@ -119,7 +120,7 @@ export function FlowRunPanel({ app }) {
     h(
       'div',
       { className: 'hv-run-head' },
-      h('span', { className: 'hv-run-status ' + (passed ? 'hv-run-pass' : 'hv-run-fail') }, h(Icon, { name: passed ? 'check' : (cancelled ? 'clock' : 'close'), size: 12 }), passed ? t('flowRunPassed') : (cancelled ? t('flowRunCancelled') : t('flowRunFailed'))),
+      h('span', { className: 'hv-run-status ' + (passed ? 'hv-run-pass' : 'hv-run-fail') }, h(Icon, { name: passed ? 'check' : (cancelled || interrupted ? 'clock' : 'close'), size: 12 }), passed ? t('flowRunPassed') : (cancelled ? t('flowRunCancelled') : (interrupted ? t('flowRunInterrupted') : t('flowRunFailed')))),
       h('strong', { className: 'hv-run-name' }, run.flowName || ''),
       h('span', { className: 'hv-muted' }, t('flowTotal') + ' ' + formatMs(run.ms)),
       run.environmentName ? h('span', { className: 'hv-muted' }, t('flowEnv') + ': ' + run.environmentName) : null,

@@ -75,6 +75,16 @@ const secureRequest = await makeRequest('secure', targetBase + '/secure', [
 const failRequest = await makeRequest('fail', targetBase + '/fail')
 const plainRequest = await makeRequest('plain', targetBase + '/plain')
 
+const liveProject = (await service.ensureProjectByCwd(path.join(workspace, 'live-runs'))).project
+const liveSlow = (await service.createRequest({
+  projectRef: liveProject.id,
+  input: { name: 'live slow', method: 'GET', url: targetBase + '/slow' },
+})).request
+const liveToken = (await service.createRequest({
+  projectRef: liveProject.id,
+  input: { name: 'live token', method: 'GET', url: targetBase + '/token' },
+})).request
+
 const { createHandler } = await import('../src/host/routes.js')
 const plugin = http.createServer(createHandler({ version: '0.0.0-test' }))
 await new Promise((resolve) => plugin.listen(0, '127.0.0.1', resolve))
@@ -104,6 +114,14 @@ async function call(pathname, options = {}) {
     json = null
   }
   return { status: res.status, json, text }
+}
+
+async function waitFor(condition, timeout = 3000) {
+  const deadline = Date.now() + timeout
+  while (condition() !== true) {
+    if (Date.now() >= deadline) throw new Error('timed out waiting for condition')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
 }
 
 function fakeResult(bodyText, extra = {}) {
@@ -437,6 +455,184 @@ test('runFlow resolves flows by name and rejects unknown flow', async () => {
   const out = await flows.runFlow({ flowId: created.flow.id })
   assert.equal(out.flow.name, '按名运行')
   await assert.rejects(flows.runFlow({ flowId: 'f_missing' }), /流程不存在/)
+})
+
+test('startRun publishes ordered live events and persists the running plan', async () => {
+  const created = await flows.createFlow({
+    projectRef: liveProject.id,
+    input: {
+      name: '实时事件',
+      steps: [
+        { requestId: liveToken.id, delayMs: 300 },
+        { requestId: liveToken.id },
+      ],
+    },
+  })
+  const events = []
+  const unsubscribe = flows.subscribeRunEvents((event) => {
+    if (event.flowId === created.flow.id) events.push(event)
+  })
+  let started = null
+  try {
+    started = await flows.startRun({ flowId: created.flow.id, source: 'agent', sessionId: 'session-live' })
+    const active = flows.listActiveRuns(liveProject.id)
+    const running = active.find((run) => run.id === started.runId)
+    assert.ok(running)
+    assert.equal(running.status, 'running')
+    assert.equal(running.steps.length, 2)
+    assert.equal(running.steps[0].queued === true || running.steps[0].phase === 'delaying' || running.steps[0].phase === 'sending', true)
+    assert.equal(running.steps[1].queued, true)
+
+    const stored = store.loadStore().flowRuns.find((run) => run.id === started.runId)
+    assert.equal(stored.status, 'running')
+    assert.equal(stored.steps.length, 2)
+    assert.equal(stored.steps[0].queued, true)
+
+    const out = await started.done
+    assert.equal(out.run.status, 'passed')
+    assert.equal(flows.listActiveRuns(liveProject.id).filter((run) => run.flowId === created.flow.id).length, 0)
+
+    const types = events.map((event) => event.type)
+    assert.equal(types[0], 'run.start')
+    assert.equal(types[1], 'run.step.start')
+    assert.ok(types.includes('run.step'))
+    assert.equal(types[types.length - 1], 'run.end')
+    for (let index = 1; index < events.length; index += 1) {
+      assert.equal(events[index].seq, events[index - 1].seq + 1)
+    }
+
+    const log = flows.getRunEvents(started.runId, 0)
+    assert.equal(log.events.length, events.length)
+    assert.equal(log.events[0].type, 'run.start')
+    const tail = flows.getRunEvents(started.runId, log.events[0].seq)
+    assert.equal(tail.events[0].seq, log.events[0].seq + 1)
+
+    const final = events[events.length - 1]
+    assert.equal(final.status, 'passed')
+    assert.equal(final.run.steps[0].response.bodyText, '')
+    assert.equal(final.run.steps[0].request.bodyText, undefined)
+  } finally {
+    unsubscribe()
+    if (started) {
+      try {
+        await started.done
+      } catch {
+        /* the run result was already asserted */
+      }
+    }
+  }
+})
+
+test('startRun rejects a second run for the same flow and cancelRun aborts it', async () => {
+  const created = await flows.createFlow({
+    projectRef: liveProject.id,
+    input: {
+      name: '并发取消',
+      steps: [{ requestId: liveSlow.id }, { requestId: liveToken.id }],
+    },
+  })
+  const started = await flows.startRun({ flowId: created.flow.id, source: 'panel' })
+  await assert.rejects(
+    flows.startRun({ flowId: created.flow.id }),
+    (error) => error.code === 'run_in_progress' && error.details && error.details.runId === started.runId,
+  )
+  const before = slowStarted
+  await waitFor(() => slowStarted > before)
+  const cancelled = flows.cancelRun(started.runId)
+  assert.equal(cancelled.status, 'cancelling')
+  const out = await started.done
+  assert.equal(out.run.status, 'cancelled')
+  assert.equal(out.run.steps.length, 2)
+  assert.equal(out.run.steps[0].cancelled, true)
+  assert.equal(out.run.steps[0].notRun, false)
+  assert.equal(out.run.steps[1].notRun, true)
+  assert.equal(out.run.steps[1].reason, 'cancelled')
+  const log = flows.getRunEvents(started.runId, 0)
+  assert.ok(log.events.some((event) => event.type === 'run.cancel'))
+  assert.equal(log.events[log.events.length - 1].type, 'run.end')
+  assert.equal(log.events[log.events.length - 1].status, 'cancelled')
+  assert.equal(flows.listActiveRuns(liveProject.id).filter((run) => run.flowId === created.flow.id).length, 0)
+  await assert.rejects(async () => flows.cancelRun(started.runId), (error) => error.code === 'run_not_running')
+})
+
+test('live run routes expose active runs and the event log', async () => {
+  const created = await call('/flows', {
+    method: 'POST',
+    body: {
+      projectId: liveProject.id,
+      name: '路由实时',
+      steps: [{ requestId: liveSlow.id }, { requestId: liveToken.id }],
+    },
+  })
+  assert.equal(created.status, 200)
+  const flowId = created.json.flow.id
+  const started = await call('/flows/' + flowId + '/runs', { method: 'POST', body: { source: 'agent' } })
+  assert.equal(started.status, 202)
+  assert.equal(started.json.runId.startsWith('run_'), true)
+  assert.match(started.json.eventsUrl, /\/runs\/.+\/events$/)
+
+  const active = await call('/runs/active?projectId=' + encodeURIComponent(liveProject.id))
+  assert.equal(active.status, 200)
+  assert.ok(active.json.runs.some((run) => run.id === started.json.runId))
+
+  const live = await call('/runs/' + started.json.runId)
+  assert.equal(live.status, 200)
+  assert.equal(live.json.live, true)
+  assert.equal(live.json.run.status, 'running')
+
+  const events = await call('/runs/' + started.json.runId + '/events?after=0')
+  assert.equal(events.status, 200)
+  assert.equal(events.json.events[0].type, 'run.start')
+  assert.ok(events.json.lastSeq >= 1)
+
+  const cancelled = await call('/runs/' + started.json.runId + '/cancel', { method: 'POST' })
+  assert.equal(cancelled.status, 202)
+  assert.equal(cancelled.json.status, 'cancelling')
+
+  let detail = null
+  const deadline = Date.now() + 3000
+  while (Date.now() < deadline) {
+    detail = await call('/runs/' + started.json.runId)
+    if (detail.json.run.status !== 'running') break
+    await new Promise((resolve) => setTimeout(resolve, 20))
+  }
+  assert.equal(detail.json.run.status, 'cancelled')
+  assert.equal(detail.json.live, false)
+
+  const tail = await call('/runs/' + started.json.runId + '/events?after=' + events.json.lastSeq)
+  assert.equal(tail.status, 200)
+  assert.ok(tail.json.events.some((event) => event.type === 'run.end'))
+  await waitFor(() => flows.listActiveRuns(liveProject.id).filter((run) => run.flowId === flowId).length === 0)
+})
+
+test('recoverInterruptedRuns marks stale running records interrupted', async () => {
+  const staleId = 'run_stale_' + Date.now()
+  await store.mutate((draft) => {
+    draft.flowRuns.push({
+      id: staleId,
+      flowId: 'f_stale',
+      flowName: 'stale',
+      projectId: project.id,
+      status: 'running',
+      source: 'panel',
+      sessionId: '',
+      environmentId: null,
+      environmentName: '',
+      stopOnFailure: true,
+      variables: {},
+      startedAt: new Date().toISOString(),
+      finishedAt: '',
+      ms: 0,
+      steps: [],
+      error: null,
+    })
+    return {}
+  }, { domains: ['flowRuns'] })
+  const recovered = await flows.recoverInterruptedRuns()
+  assert.ok(recovered >= 1)
+  const stale = store.loadStore().flowRuns.find((run) => run.id === staleId)
+  assert.equal(stale.status, 'interrupted')
+  assert.equal(stale.error.code, 'interrupted')
 })
 
 test('flow routes create, list, run, inspect runs and clear them', async () => {

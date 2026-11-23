@@ -279,29 +279,206 @@ function delay(ms, signal) {
   })
 }
 
-export async function runFlow(options) {
+const activeRuns = new Map()
+const activeByFlow = new Map()
+const recentRuns = new Map()
+const runListeners = new Set()
+const MAX_RUN_EVENTS = 2000
+const RECENT_RUN_LIMIT = 20
+const RECENT_RUN_TTL_MS = 5 * 60 * 1000
+
+function eventStep(step) {
+  const safe = publicRun({ variables: {}, steps: [step] }).steps[0]
+  if (safe.request) safe.request = { ...safe.request, bodyPreview: '', bodyText: undefined }
+  if (safe.response) safe.response = { ...safe.response, bodyText: '', bodyPreview: '', bodyBase64: undefined }
+  return safe
+}
+
+function eventRun(run) {
+  const safe = publicRun(run)
+  return {
+    ...safe,
+    steps: (Array.isArray(safe.steps) ? safe.steps : []).map((step) => {
+      const copy = { ...step }
+      if (copy.request) copy.request = { ...copy.request, bodyPreview: '', bodyText: undefined }
+      if (copy.response) copy.response = { ...copy.response, bodyText: '', bodyPreview: '', bodyBase64: undefined }
+      return copy
+    }),
+  }
+}
+
+function runTotals(steps, total) {
+  const list = Array.isArray(steps) ? steps : []
+  const executed = list.filter((step) => step.queued !== true && step.skipped !== true && step.notRun !== true && step.cancelled !== true)
+  return {
+    total,
+    done: list.length,
+    queued: list.filter((step) => step.queued === true).length,
+    executed: executed.length,
+    passed: executed.filter((step) => step.ok === true).length,
+    failed: executed.filter((step) => step.ok !== true).length,
+    skipped: list.filter((step) => step.skipped === true).length,
+    notRun: list.filter((step) => step.notRun === true).length,
+    cancelled: list.filter((step) => step.cancelled === true).length,
+  }
+}
+
+function publishRunEvent(entry, type, payload) {
+  entry.seq += 1
+  const event = {
+    v: 1,
+    runId: entry.runId,
+    seq: entry.seq,
+    at: nowIso(),
+    type,
+    projectId: entry.projectId,
+    flowId: entry.flowId,
+    ...payload,
+  }
+  entry.events.push(event)
+  if (entry.events.length > MAX_RUN_EVENTS) entry.events.splice(0, entry.events.length - MAX_RUN_EVENTS)
+  for (const listener of runListeners) {
+    try {
+      listener(event)
+    } catch {
+      /* listeners must not break a run */
+    }
+  }
+  return event
+}
+
+function pruneRecentRuns() {
+  const cutoff = Date.now() - RECENT_RUN_TTL_MS
+  for (const [id, entry] of recentRuns) {
+    if (entry.finishedMs < cutoff) recentRuns.delete(id)
+  }
+  while (recentRuns.size > RECENT_RUN_LIMIT) {
+    const oldest = recentRuns.keys().next().value
+    if (oldest === undefined) break
+    recentRuns.delete(oldest)
+  }
+}
+
+function planSteps(store, flow) {
+  const requests = new Map((store.requests || []).map((request) => [request.id, request]))
+  return flow.steps.map((step, index) => {
+    const request = step.requestId === null ? null : requests.get(step.requestId) || null
+    return {
+      index,
+      stepId: step.id,
+      requestId: step.requestId,
+      name: step.name || (request === null ? '未绑定请求' : request.name),
+      method: request === null ? 'GET' : request.method,
+      url: request === null ? '' : request.url,
+      queued: true,
+      phase: 'queued',
+      skipped: false,
+      notRun: false,
+      cancelled: false,
+      reason: '',
+      ok: null,
+      status: null,
+      ms: 0,
+      size: 0,
+      assertions: { passed: 0, total: 0, results: [] },
+      extract: {},
+      error: null,
+      warnings: [],
+      request: null,
+      response: null,
+      startedAt: '',
+      finishedAt: '',
+    }
+  })
+}
+
+export function subscribeRunEvents(listener) {
+  runListeners.add(listener)
+  return () => runListeners.delete(listener)
+}
+
+export function listActiveRuns(projectId = '') {
+  return Array.from(activeRuns.values())
+    .filter((entry) => projectId === '' || entry.projectId === projectId)
+    .map((entry) => publicRun(entry.run))
+}
+
+export function getRunSnapshot(id) {
+  const entry = activeRuns.get(id)
+  return entry ? publicRun(entry.run) : null
+}
+
+export function getRunEvents(id, after = 0) {
+  const entry = activeRuns.get(id) || recentRuns.get(id)
+  if (!entry) return null
+  return {
+    runId: id,
+    lastSeq: entry.seq,
+    events: entry.events.filter((event) => event.seq > after),
+  }
+}
+
+export function cancelRun(id) {
+  const entry = activeRuns.get(id)
+  if (!entry) throw new StoreError('run_not_running', '运行已结束或不存在: ' + id, 409)
+  entry.controller.abort()
+  publishRunEvent(entry, 'run.cancel', { status: 'cancelling' })
+  return { runId: id, status: 'cancelling' }
+}
+
+export async function recoverInterruptedRuns() {
+  if (activeRuns.size > 0) return 0
+  const store = loadStore()
+  const running = (store.flowRuns || []).filter((run) => run.status === 'running')
+  if (running.length === 0) return 0
+  const finishedAt = nowIso()
+  await mutate((draft) => {
+    for (const run of draft.flowRuns) {
+      if (run.status !== 'running') continue
+      run.status = 'interrupted'
+      run.finishedAt = finishedAt
+      run.error = { code: 'interrupted', message: '运行被中断' }
+    }
+    return { recovered: running.length }
+  }, { domains: ['flowRuns'] })
+  return running.length
+}
+
+async function executeFlow(options) {
   const {
-    flowId,
+    store,
+    flow,
+    project,
     variables,
     environment,
     stopOnFailure,
-    source = 'panel',
-    sessionId = '',
+    source,
+    sessionId,
     signal,
+    runId,
+    onEvent,
+    startedAt: startStamp,
+    startedMs: startMs,
   } = options
-  const store = loadStore()
-  const flow = findFlow(store, flowId)
-  if (flow === null) throw new StoreError('flow_not_found', '流程不存在: ' + flowId, 404)
-  const project = (store.projects || []).find((item) => item.id === flow.projectId) || null
-  if (project === null) throw new StoreError('project_not_found', '项目不存在: ' + flow.projectId, 404)
   const stop = stopOnFailure === undefined ? flow.stopOnFailure !== false : stopOnFailure !== false
   const runVariables = variablesToObject(variables)
   const collected = collectVariables(store, project.id, environment)
-  const startedAt = nowIso()
-  const startedMs = Date.now()
+  const startedAt = startStamp || nowIso()
+  const startedMs = startMs || Date.now()
   const steps = []
   let failed = false
   let aborted = false
+  const emit = (type, payload) => {
+    if (typeof onEvent === 'function') onEvent(type, payload)
+  }
+  const pushStep = (step) => {
+    steps.push(step)
+    emit('run.step', {
+      step: eventStep(step),
+      totals: runTotals(steps, flow.steps.length),
+      variables: publicRun({ variables: runVariables }).variables,
+    })
+  }
   for (let index = 0; index < flow.steps.length; index += 1) {
     const step = flow.steps[index]
     const request = step.requestId === null ? null : findRequest(store, step.requestId)
@@ -309,15 +486,15 @@ export async function runFlow(options) {
     if (signal && signal.aborted) {
       aborted = true
       failed = true
-      steps.push(abortedStep(step, index, request, label))
+      pushStep(abortedStep(step, index, request, label))
       break
     }
     if (step.enabled === false) {
-      steps.push({
+      pushStep({
         index, stepId: step.id, requestId: step.requestId, name: label,
         method: request === null ? 'GET' : request.method,
         url: request === null ? '' : request.url,
-        skipped: true, cancelled: false, notRun: false, reason: 'disabled',
+        skipped: true, cancelled: false, notRun: false, queued: false, phase: 'skipped', reason: 'disabled',
         ok: true, status: null, ms: 0, size: 0,
         assertions: { passed: 0, total: 0, results: [] }, extract: {},
         error: null, warnings: [], request: null, response: null,
@@ -327,9 +504,9 @@ export async function runFlow(options) {
     }
     if (request === null) {
       failed = true
-      steps.push({
+      pushStep({
         index, stepId: step.id, requestId: step.requestId, name: label,
-        method: 'GET', url: '', skipped: false, ok: false, status: null, ms: 0, size: 0,
+        method: 'GET', url: '', skipped: false, ok: false, queued: false, phase: 'failed', status: null, ms: 0, size: 0,
         assertions: { passed: 0, total: 0, results: [] }, extract: {},
         error: { code: 'request_not_found', message: '步骤引用的请求不存在: ' + str(step.requestId, '') },
         warnings: [], request: null, response: null, startedAt: nowIso(), finishedAt: nowIso(),
@@ -337,13 +514,26 @@ export async function runFlow(options) {
       if (stop) break
       continue
     }
+    emit('run.step.start', {
+      step: {
+        index,
+        stepId: step.id,
+        requestId: step.requestId,
+        name: label,
+        method: request.method,
+        url: request.url,
+        queued: false,
+        phase: step.delayMs > 0 ? 'delaying' : 'sending',
+        startedAt: nowIso(),
+      },
+    })
     if (step.delayMs > 0) await delay(step.delayMs, signal)
     if (signal && signal.aborted) {
       // Aborted during the step delay: record the step as cancelled instead of
       // sending a request whose signal is already aborted.
       aborted = true
       failed = true
-      steps.push(abortedStep(step, index, request, label))
+      pushStep(abortedStep(step, index, request, label))
       break
     }
     const stepStarted = Date.now()
@@ -386,7 +576,7 @@ export async function runFlow(options) {
       cancelledStep.request = result.request || null
       cancelledStep.startedAt = stepStartedAt
       cancelledStep.finishedAt = nowIso()
-      steps.push(cancelledStep)
+      pushStep(cancelledStep)
       break
     }
     const extract = {}
@@ -415,7 +605,7 @@ export async function runFlow(options) {
       else if (!assertionsOk) error = { code: 'assertion_failed', message: '断言未通过 (' + assertions.passed + '/' + assertions.total + ')' }
       else error = result.error || { code: result.code || 'request_failed', message: result.message || '' }
     }
-    steps.push({
+    pushStep({
       index,
       stepId: step.id,
       requestId: step.requestId,
@@ -423,6 +613,8 @@ export async function runFlow(options) {
       method: (result.request && result.request.method) || request.method,
       url: (result.request && result.request.url) || request.url,
       skipped: false,
+      queued: false,
+      phase: stepOk ? 'passed' : 'failed',
       ok: stepOk,
       status: result.response ? result.response.status : null,
       ms: (result.timing && result.timing.ms) || 0,
@@ -447,12 +639,12 @@ export async function runFlow(options) {
       const step = flow.steps[index]
       const request = step.requestId === null ? null : findRequest(store, step.requestId)
       const label = step.name || (request === null ? '未绑定请求' : request.name)
-      steps.push(notRunStep(step, index, request, label, notRunReason))
+      pushStep(notRunStep(step, index, request, label, notRunReason))
     }
   }
   const finishedAt = nowIso()
   const run = {
-    id: newId('run'),
+    id: runId,
     flowId: flow.id,
     flowName: flow.name,
     projectId: project.id,
@@ -471,11 +663,163 @@ export async function runFlow(options) {
       ? { code: 'cancelled', message: '运行已取消' }
       : (failed ? { code: 'flow_failed', message: '流程存在失败步骤' } : null),
   }
+  return { run, totals: runTotals(steps, flow.steps.length) }
+}
+
+export async function startRun(options = {}) {
+  const {
+    flowId,
+    variables,
+    environment,
+    stopOnFailure,
+    source = 'panel',
+    sessionId = '',
+    signal,
+  } = options
+  const store = loadStore()
+  const flow = findFlow(store, flowId)
+  if (flow === null) throw new StoreError('flow_not_found', '流程不存在: ' + flowId, 404)
+  const project = (store.projects || []).find((item) => item.id === flow.projectId) || null
+  if (project === null) throw new StoreError('project_not_found', '项目不存在: ' + flow.projectId, 404)
+  const existing = activeByFlow.get(flow.id)
+  if (existing) throw new StoreError('run_in_progress', '该流程已有运行中的任务', 409, { runId: existing.runId })
+  const stop = stopOnFailure === undefined ? flow.stopOnFailure !== false : stopOnFailure !== false
+  const startedAt = nowIso()
+  const startedMs = Date.now()
+  const runId = newId('run')
+  const plan = planSteps(store, flow)
+  const initial = {
+    id: runId,
+    flowId: flow.id,
+    flowName: flow.name,
+    projectId: project.id,
+    status: 'running',
+    source: ['panel', 'agent', 'mcp', 'import'].includes(source) ? source : 'panel',
+    sessionId,
+    environmentId: environment === undefined || environment === null || environment === '' ? null : String(environment),
+    environmentName: '',
+    stopOnFailure: stop,
+    variables: {},
+    startedAt,
+    finishedAt: '',
+    ms: 0,
+    steps: plan,
+    error: null,
+  }
   const saved = await mutate((draft) => {
-    draft.flowRuns.push(run)
-    return { run: publicRun(clone(run)), revision: draft.revision }
+    draft.flowRuns.push(clone(initial))
+    return { revision: draft.revision }
   }, { domains: ['flowRuns'], projectId: project.id })
-  return { run: saved.run, flow: publicFlow(flow), project: clone(project), revision: saved.revision }
+  const controller = new AbortController()
+  if (signal) {
+    if (signal.aborted) controller.abort()
+    else signal.addEventListener('abort', () => controller.abort(), { once: true })
+  }
+  const entry = {
+    runId,
+    flowId: flow.id,
+    projectId: project.id,
+    controller,
+    seq: 0,
+    events: [],
+    run: initial,
+    startedAt,
+    startedMs,
+    finishedMs: 0,
+    done: null,
+  }
+  activeRuns.set(runId, entry)
+  activeByFlow.set(flow.id, entry)
+  publishRunEvent(entry, 'run.start', { run: eventRun(initial), total: plan.length })
+  const onEvent = (type, payload) => {
+    if (payload && payload.step && Number.isInteger(payload.step.index)) {
+      entry.run.steps[payload.step.index] = payload.step
+      entry.run.ms = Date.now() - startedMs
+      entry.run.status = 'running'
+    }
+    if (payload && payload.variables) entry.run.variables = payload.variables
+    publishRunEvent(entry, type, payload)
+  }
+  const done = (async () => {
+    try {
+      const out = await executeFlow({
+        store,
+        flow,
+        project,
+        variables,
+        environment,
+        stopOnFailure: stop,
+        source: initial.source,
+        sessionId,
+        signal: controller.signal,
+        runId,
+        onEvent,
+        startedAt,
+        startedMs,
+      })
+      const final = out.run
+      const savedFinal = await mutate((draft) => {
+        const index = draft.flowRuns.findIndex((run) => run.id === runId)
+        if (index >= 0) draft.flowRuns[index] = final
+        else draft.flowRuns.push(final)
+        return { run: publicRun(clone(final)), revision: draft.revision }
+      }, { domains: ['flowRuns'], projectId: project.id })
+      entry.run = final
+      publishRunEvent(entry, 'run.end', {
+        run: eventRun(final),
+        totals: out.totals,
+        status: final.status,
+        revision: savedFinal.revision,
+      })
+      return { run: savedFinal.run, flow: publicFlow(flow), project: clone(project), revision: savedFinal.revision, totals: out.totals }
+    } catch (error) {
+      const failedRun = {
+        ...entry.run,
+        status: 'failed',
+        finishedAt: nowIso(),
+        ms: Date.now() - startedMs,
+        error: { code: 'internal_error', message: String(error && error.message ? error.message : error) },
+      }
+      try {
+        await mutate((draft) => {
+          const index = draft.flowRuns.findIndex((run) => run.id === runId)
+          if (index >= 0) draft.flowRuns[index] = failedRun
+          else draft.flowRuns.push(failedRun)
+          return { revision: draft.revision }
+        }, { domains: ['flowRuns'], projectId: project.id })
+      } catch {
+        /* keep the original error */
+      }
+      publishRunEvent(entry, 'run.end', {
+        run: eventRun(failedRun),
+        totals: runTotals(failedRun.steps, flow.steps.length),
+        status: 'failed',
+        error: failedRun.error,
+      })
+      throw error
+    } finally {
+      activeRuns.delete(runId)
+      activeByFlow.delete(flow.id)
+      entry.finishedMs = Date.now()
+      recentRuns.set(runId, entry)
+      pruneRecentRuns()
+    }
+  })()
+  entry.done = done
+  done.catch(() => undefined)
+  return {
+    runId,
+    run: publicRun(initial),
+    flow: publicFlow(flow),
+    project: clone(project),
+    revision: saved.revision,
+    done,
+  }
+}
+
+export async function runFlow(options = {}) {
+  const started = await startRun(options)
+  return started.done
 }
 
 export function listFlowRuns(flowId, limit = 20) {

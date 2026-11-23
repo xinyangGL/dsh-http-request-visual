@@ -261,6 +261,8 @@ function normalizeRunStep(input, index) {
     skipped: step.skipped === true,
     notRun: step.notRun === true,
     cancelled: step.cancelled === true,
+    queued: step.queued === true,
+    phase: str(step.phase, ''),
     reason: str(step.reason, ''),
     ok: step.ok === true,
     status: typeof step.status === 'number' ? step.status : null,
@@ -284,7 +286,7 @@ export function normalizeRun(input) {
     flowId: str(run.flowId, ''),
     flowName: str(run.flowName, ''),
     projectId: str(run.projectId, ''),
-    status: run.status === 'passed' || run.status === 'cancelled' ? run.status : 'failed',
+    status: ['passed', 'failed', 'cancelled', 'running', 'interrupted'].includes(run.status) ? run.status : 'failed',
     source: ['panel', 'agent', 'mcp', 'import'].includes(run.source) ? run.source : 'panel',
     sessionId: str(run.sessionId, ''),
     environmentId: run.environmentId === null || run.environmentId === undefined ? null : String(run.environmentId),
@@ -401,7 +403,7 @@ export function publicFlow(flow) {
 export function publicRunSummary(run) {
   if (!isObject(run)) return run
   const steps = Array.isArray(run.steps) ? run.steps : []
-  const executed = steps.filter((step) => step.skipped !== true && step.notRun !== true && step.cancelled !== true)
+  const executed = steps.filter((step) => step.queued !== true && step.skipped !== true && step.notRun !== true && step.cancelled !== true)
   return {
     id: run.id,
     flowId: run.flowId,
@@ -417,6 +419,7 @@ export function publicRunSummary(run) {
     finishedAt: run.finishedAt,
     ms: run.ms,
     stepCount: steps.length,
+    queuedSteps: steps.filter((step) => step.queued === true).length,
     executedSteps: executed.length,
     passedSteps: executed.filter((step) => step.ok === true).length,
     failedSteps: executed.filter((step) => step.ok !== true).length,
@@ -429,18 +432,20 @@ export function publicRunSummary(run) {
 
 function redactExtract(extract) {
   if (Array.isArray(extract)) {
-    return extract.map((item) => (
-      isObject(item) && isSensitiveName(item.variable)
-        ? { ...item, value: '***', masked: true }
-        : (isObject(item) ? { ...item } : item)
-    ))
+    return extract.map((item) => {
+      if (!isObject(item)) return item
+      if (isSensitiveName(item.variable)) return { ...item, value: '***', masked: true }
+      return { ...item }
+    })
   }
   if (!isObject(extract)) return extract
   const out = {}
   for (const [name, value] of Object.entries(extract)) {
-    out[name] = isObject(value) && isSensitiveName(name)
-      ? { ...value, value: '***', masked: true }
-      : (isObject(value) ? { ...value } : value)
+    if (isSensitiveName(name)) {
+      out[name] = isObject(value) ? { ...value, value: '***', masked: true } : '***'
+      continue
+    }
+    out[name] = isObject(value) ? { ...value } : value
   }
   return out
 }

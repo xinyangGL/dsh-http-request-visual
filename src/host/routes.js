@@ -37,13 +37,20 @@ import {
   updateLayout,
 } from './graph.js'
 import {
+  cancelRun,
   clearFlowRuns,
   createFlow,
   deleteFlow,
   getFlowRun,
+  getRunEvents,
+  getRunSnapshot,
+  listActiveRuns,
   listFlowRuns,
   listFlows,
+  recoverInterruptedRuns,
   runFlow,
+  startRun,
+  subscribeRunEvents,
   updateFlow,
 } from './flows.js'
 import { VERSION, ROUTE_PREFIX } from './version.js'
@@ -138,9 +145,17 @@ function handleEvents(req, res, clients) {
   const store = loadStore()
   res.write('retry: 2000\n\n')
   send('state', { revision: store.revision, domains: [], projectId: null, at: store.updatedAt })
+  send('runs', { runs: listActiveRuns() })
   const unsubscribe = subscribe((event) => {
     try {
       send('state', event)
+    } catch {
+      cleanup()
+    }
+  })
+  const unsubscribeRuns = subscribeRunEvents((event) => {
+    try {
+      send('run', event)
     } catch {
       cleanup()
     }
@@ -159,6 +174,7 @@ function handleEvents(req, res, clients) {
     closed = true
     clearInterval(heartbeat)
     unsubscribe()
+    unsubscribeRuns()
     clients.delete(cleanup)
     try {
       res.end()
@@ -173,7 +189,16 @@ function handleEvents(req, res, clients) {
 
 export function createHandler(options = {}) {
   const clients = new Set()
+  let recovered = false
   return async function handler(req, res) {
+    if (!recovered) {
+      recovered = true
+      try {
+        await recoverInterruptedRuns()
+      } catch {
+        /* recovery is best effort */
+      }
+    }
     try {
       if (!sameOrigin(req)) {
         writeJson(res, 403, { ok: false, error: 'forbidden: cross-origin', code: 'cross_origin' })
@@ -686,6 +711,27 @@ export function createHandler(options = {}) {
       match = /^\/flows\/([^/]+)\/runs$/.exec(suffix)
       if (match !== null) {
         const id = decodeId(match[1])
+        if (method === 'POST') {
+          const body = await readJson(req)
+          const started = await startRun({
+            flowId: id,
+            variables: body.variables,
+            environment: body.environment || body.environmentId,
+            stopOnFailure: body.stopOnFailure,
+            source: body.source === 'agent' ? 'agent' : 'panel',
+            sessionId: body.sessionId || '',
+          })
+          writeJson(res, 202, {
+            ok: true,
+            runId: started.runId,
+            run: started.run,
+            flow: started.flow,
+            project: started.project,
+            revision: started.revision,
+            eventsUrl: ROUTE_PREFIX + '/runs/' + encodeURIComponent(started.runId) + '/events',
+          })
+          return
+        }
         if (method === 'GET') {
           const store = loadStore()
           writeJson(res, 200, {
@@ -700,7 +746,50 @@ export function createHandler(options = {}) {
           writeJson(res, 200, { ok: true, ...cleared })
           return
         }
-        methodNotAllowed(res, 'GET, DELETE')
+        methodNotAllowed(res, 'GET, POST, DELETE')
+        return
+      }
+
+      match = /^\/runs\/active$/.exec(suffix)
+      if (match !== null) {
+        if (method !== 'GET') {
+          methodNotAllowed(res, 'GET')
+          return
+        }
+        const store = loadStore()
+        writeJson(res, 200, {
+          ok: true,
+          revision: store.revision,
+          runs: listActiveRuns(query.get('projectId') || ''),
+        })
+        return
+      }
+
+      match = /^\/runs\/([^/]+)\/events$/.exec(suffix)
+      if (match !== null) {
+        if (method !== 'GET') {
+          methodNotAllowed(res, 'GET')
+          return
+        }
+        const id = decodeId(match[1])
+        const data = getRunEvents(id, Number(query.get('after')) || 0)
+        if (data === null) {
+          writeJson(res, 404, { ok: false, error: '运行记录不存在: ' + id, code: 'run_not_found' })
+          return
+        }
+        writeJson(res, 200, { ok: true, ...data })
+        return
+      }
+
+      match = /^\/runs\/([^/]+)\/cancel$/.exec(suffix)
+      if (match !== null) {
+        if (method !== 'POST') {
+          methodNotAllowed(res, 'POST')
+          return
+        }
+        const id = decodeId(match[1])
+        const out = cancelRun(id)
+        writeJson(res, 202, { ok: true, ...out })
         return
       }
 
@@ -711,7 +800,8 @@ export function createHandler(options = {}) {
           return
         }
         const id = decodeId(match[1])
-        writeJson(res, 200, { ok: true, run: getFlowRun(id) })
+        const live = getRunSnapshot(id)
+        writeJson(res, 200, { ok: true, run: live || getFlowRun(id), live: live !== null })
         return
       }
 

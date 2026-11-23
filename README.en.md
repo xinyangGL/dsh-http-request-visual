@@ -33,7 +33,7 @@ Restart the web UI, then open **API Console** in the sidebar.
 1. Switch the sidebar to **Graph** and pick a flow. Solid edges are flow order (with step numbers), violet dashed edges are extracted variables consumed by later `{{var}}` references, and the right lane holds requests not yet in the flow.
 2. Dragging nodes only changes layout; dropping a request from the sidebar **appends** it as a flow step. Execution order still comes from the flow.
 3. Drag from a node handle to add a manual annotation edge; double-click sequence/variable edges to mute them, or a manual edge to delete it.
-4. **Run** replays nodes one step at a time with step number, status and timing; **Replay** in the toolbar runs the sequence again. Select a node to inspect its request/response; click a step in the run drawer to focus it.
+4. **Run** updates nodes live (queued, sending) with step number, status and timing while the run drawer appends steps and offers **Cancel**. Reloading the panel reattaches to the active run. **Replay** in the toolbar runs the sequence again. Select a node to inspect its request/response; click a step in the run drawer to focus it.
 
 The graph is not a low-code workflow platform: no conditions, branches, parallel/loop/retry, and no way to change execution order from the canvas. Imported spaces stay **unbound** instead of being silently attached to a directory; the trash button next to the space switcher asks for confirmation, then cascades its requests, flows, runs, history and graph.
 
@@ -48,7 +48,7 @@ The graph is not a low-code workflow platform: no conditions, branches, parallel
 - History per project (200 entries, 4KB response samples, `agent` or `panel` badge).
 - cURL import/export, Postman Collection v2 import.
 - Ordered flows over saved requests: step-level variables, extra assertions, delay, stop-on-failure, cross-step variable extraction and persisted run timelines (request, response, assertions, extracted values, errors).
-- Business graph: React Flow + dagre layout, sequence/variable edges, unplanned lane, step-by-step run replay; layout, annotations and mutes persist with `layoutRev` optimistic locking.
+- Business graph: React Flow + dagre layout, sequence/variable edges, unplanned lane, live run overlay and step-by-step replay; layout, annotations and mutes persist with `layoutRev` optimistic locking.
 - Secrets are masked in every read path; store file is 0600.
 
 ## Agent tools
@@ -76,7 +76,7 @@ npm test
 npm run smoke
 ```
 
-Host code lives in `src/host/`, the panel in `src/client/` (bundled to `client.js` by esbuild). React Flow and dagre are devDependencies bundled into `client.js` (about 139KB gzip).
+Host code lives in `src/host/`, the panel in `src/client/` (bundled to `client.js` by esbuild). React Flow and dagre are devDependencies bundled into `client.js` (about 143KB gzip).
 
 ## License
 

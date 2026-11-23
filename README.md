@@ -12,7 +12,7 @@ dsh plugin --profile desktop add link:C:/workspace/dsh-http-request-visual
 
 # 或发布包
 npm pack
-dsh plugin --profile desktop add dsh-http-request-visual-0.2.1.tgz
+dsh plugin --profile desktop add dsh-http-request-visual-0.2.2.tgz
 ```
 
 安装后重启 DeepSeek Harness，侧边栏出现「接口台」。要求 DSH >= 0.2.2-rc.5。
@@ -41,7 +41,7 @@ dsh plugin --profile desktop add dsh-http-request-visual-0.2.1.tgz
 1. 侧边栏切到「业务图」，选一个流程。画布上实线是流程顺序边（带步骤号），紫色虚线是提取变量到下游 `{{var}}` 的依赖边，右侧泳道是尚未编排进流程的请求。
 2. 拖动节点只改布局；从左侧把请求拖进画布会**追加**为流程步骤（执行语义仍由流程决定）。
 3. 拖节点手柄画人工依赖边，仅作标注；双击顺序/变量边可静音，双击人工边可删除；工具栏可一键恢复已隐藏连线。
-4. 点「运行」后节点显示步骤号、状态与耗时；点节点在右侧检查器看该步入参/出参，点底部运行抽屉可反向聚焦节点。
+4. 点「运行」后节点实时显示排队中/发送中、步骤号、状态与耗时；底部抽屉同步追加步骤并可直接取消。刷新面板会自动接回正在运行的流程。点节点在右侧检查器看该步入参/出参，点抽屉步骤可反向聚焦节点。
 
 图不是低代码工作流平台：不支持条件/分支/并行/循环/重试，也不能靠画布改执行顺序。导入的旧空间标记为「未绑定」，不会自动挂到某个目录；顶栏空间选择器旁的删除按钮会二次确认，删除空间会级联清理其请求、流程、运行记录、历史与图。
 
@@ -54,7 +54,7 @@ dsh plugin --profile desktop add dsh-http-request-visual-0.2.1.tgz
 - **历史与可视化**：人工与 agent 调用统一时间线，带来源徽标、会话 ID、状态、耗时；面板实时刷新（SSE，失败回退轮询）。
 - **断言**：状态码、JSON 路径、响应头、正文、耗时；结果逐条 pass/fail，历史保留摘要。
 - **流程编排**：项目内有序步骤复用已保存请求；步骤级变量、附加断言、间隔、失败后停止；跨步骤提取变量并用 `{{var}}` 串联；每次运行持久化完整时间线（入参/出参/断言/提取/错误），可回看历史运行。
-- **业务图**：React Flow + dagre 自动布局，每个流程步骤一个节点（同一请求出现两次也分开），顺序边/变量边/未编排泳道；运行后按步骤回放节点状态与耗时，工具栏可重播；布局、人工标注与静音边持久化，带 `layoutRev` 乐观锁。
+- **业务图**：React Flow + dagre 自动布局，每个流程步骤一个节点（同一请求出现两次也分开），顺序边/变量边/未编排泳道；运行中实时 overlay（排队中/发送中），结束后按步骤回放节点状态与耗时，工具栏可重播；布局、人工标注与静音边持久化，带 `layoutRev` 乐观锁。
 - **互操作**：cURL 导入/导出（保留 `{{var}}`）、Postman v2.1 collection 导入。
 - **零遥测**：除你显式发送的请求外，不向外发任何数据。
 
@@ -108,7 +108,7 @@ npm run build        # src/client/*.jsx -> client.js
 npm test             # node:test 单测与 smoke
 ```
 
-Host 半在 `src/host/`，纯 node: 内置模块，无运行时依赖。客户端产物 `client.js` 入库，安装时无需构建；React Flow 与 dagre 作为 devDependencies 打包进 `client.js`（gzip 约 139KB）。
+Host 半在 `src/host/`，纯 node: 内置模块，无运行时依赖。客户端产物 `client.js` 入库，安装时无需构建；React Flow 与 dagre 作为 devDependencies 打包进 `client.js`（gzip 约 143KB）。
 
 ## 文档
 

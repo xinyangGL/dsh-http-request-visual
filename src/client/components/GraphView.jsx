@@ -27,12 +27,14 @@ function RequestNode({ data, selected }) {
   const run = data.runStep
   const failed = run && run.ok === false && run.skipped !== true && run.cancelled !== true && run.notRun !== true
   const skipped = run && (run.skipped === true || run.cancelled === true || run.notRun === true)
+  const live = run && (run.queued === true || run.phase === 'queued' || run.phase === 'sending' || run.phase === 'delaying')
   const classes = [
     'hv-node',
     selected ? 'hv-node-selected' : '',
     data.orphan ? 'hv-node-orphan' : '',
     failed ? 'hv-node-fail' : '',
     skipped ? 'hv-node-skip' : '',
+    live ? 'hv-node-run' : '',
   ].filter(Boolean).join(' ')
   const status = run && run.response && run.response.status ? run.response.status : (run && run.status ? run.status : null)
   return h(
@@ -54,8 +56,12 @@ function RequestNode({ data, selected }) {
       'div',
       { className: 'hv-node-foot' },
       run
-        ? h('span', { className: run.ok === false ? 'hv-node-run-bad' : 'hv-node-run-ok' },
-          run.cancelled === true ? t('stepCancelled') : (run.notRun === true ? t('stepNotRun') : (skipped ? t('stepSkipped') : formatMs(run.ms))))
+        ? h('span', { className: live ? 'hv-node-run-live' : (run.ok === false ? 'hv-node-run-bad' : 'hv-node-run-ok') },
+          run.queued === true || run.phase === 'queued'
+            ? t('stepQueued')
+            : (run.phase === 'sending' || run.phase === 'delaying'
+              ? t('stepRunning')
+              : (run.cancelled === true ? t('stepCancelled') : (run.notRun === true ? t('stepNotRun') : (skipped ? t('stepSkipped') : formatMs(run.ms))))))
         : h('span', null, data.flowName || ''),
       extractEntries(run).length > 0
         ? h('span', { className: 'hv-node-vars' }, extractEntries(run).map((item) => item.variable).join(', '))
@@ -74,11 +80,12 @@ function GraphCanvas({ app }) {
   const runId = app.activeRun && app.activeRun.id ? app.activeRun.id : ''
   const runSteps = app.activeRun && Array.isArray(app.activeRun.steps) ? app.activeRun.steps : []
   const runTotal = runSteps.length
-  const replayLimit = runId === '' ? null : (replay.runId === runId ? replay.limit : 0)
-  const replaying = replayLimit !== null && replayLimit < runTotal
+  const liveRun = Boolean(app.activeRun && (app.activeRun.status === 'running' || app.activeRun.status === 'cancelling'))
+  const replayLimit = liveRun || runId === '' ? null : (replay.runId === runId ? replay.limit : 0)
+  const replaying = !liveRun && replayLimit !== null && replayLimit < runTotal
 
   useEffect(() => {
-    if (runId === '' || runTotal === 0) return undefined
+    if (liveRun || runId === '' || runTotal === 0) return undefined
     setReplay({ runId, limit: 0 })
     let current = 0
     const interval = runTotal > 12 ? 40 : runTotal > 6 ? 120 : 260
@@ -88,13 +95,13 @@ function GraphCanvas({ app }) {
       if (current >= runTotal) clearInterval(timer)
     }, interval)
     return () => clearInterval(timer)
-  }, [runId, runTotal, replayNonce])
+  }, [liveRun, runId, runTotal, replayNonce])
 
   const runView = useMemo(() => {
     if (!app.activeRun) return null
-    if (replayLimit === null) return app.activeRun
+    if (liveRun || replayLimit === null) return app.activeRun
     return { ...app.activeRun, steps: runSteps.slice(0, replayLimit) }
-  }, [app.activeRun, replayLimit, runSteps])
+  }, [app.activeRun, liveRun, replayLimit, runSteps])
 
   const computed = useMemo(() => {
     const built = buildGraph({
@@ -225,7 +232,7 @@ function GraphCanvas({ app }) {
             disabled: !app.flowId || app.running,
             onClick: () => app.actions.runFlow(),
           }, h(Icon, { name: app.running ? 'clock' : 'play', size: 13 }), app.running ? t('runningFlow') : t('runFlow')),
-          app.activeRun && runTotal > 0 ? h('button', {
+          app.activeRun && runTotal > 0 && !liveRun ? h('button', {
             type: 'button',
             className: 'hv-ghost-btn',
             onClick: () => setReplayNonce((value) => value + 1),

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api.js'
-import { emptyFlow, emptyFlowStep, fromServerFlow, emptyRequest, fromServer, toServer, flowSignature } from './model.js'
+import { emptyFlow, emptyFlowStep, fromServerFlow, emptyRequest, fromServer, toServer, flowSignature, pickGraphFlowId, activeRunForFlow } from './model.js'
 import { t } from './i18n.js'
 import { STORAGE } from './constants.js'
 
@@ -39,6 +39,10 @@ export function useApp() {
   const toastTimer = useRef(null)
   const dirtyRef = useRef(false)
   dirtyRef.current = dirty
+  const flowIdRef = useRef('')
+  flowIdRef.current = flowId
+  const storeRef = useRef(null)
+  storeRef.current = store
 
   const notify = useCallback((message, tone = 'info') => {
     setToast({ id: Date.now(), message, tone })
@@ -91,6 +95,37 @@ export function useApp() {
       if (err && err.status === 403) setError(t('errorGeneric'))
     }
   }, [applySnapshot])
+
+  const handleRunEvent = useCallback((event) => {
+    if (!event || !event.runId) return
+    if (event.projectId && projectRef.current && event.projectId !== projectRef.current) return
+    if (event.flowId && flowIdRef.current && event.flowId !== flowIdRef.current) return
+    if (event.type === 'run.start') {
+      if (event.run) setActiveRun(event.run)
+      setRunning(true)
+      return
+    }
+    if (event.type === 'run.step.start' || event.type === 'run.step') {
+      setActiveRun((current) => {
+        const base = current && current.id === event.runId ? current : (event.run || { id: event.runId, steps: [] })
+        const steps = Array.isArray(base.steps) ? base.steps.slice() : []
+        if (event.step && Number.isInteger(event.step.index)) steps[event.step.index] = event.step
+        return { ...base, id: event.runId, steps, variables: event.variables || base.variables || {} }
+      })
+      setRunning(true)
+      return
+    }
+    if (event.type === 'run.cancel') {
+      setActiveRun((current) => (current && current.id === event.runId ? { ...current, status: 'cancelling' } : current))
+      return
+    }
+    if (event.type === 'run.end') {
+      if (event.run) setActiveRun(event.run)
+      setRunning(false)
+      if (event.run && event.run.flowId === flowIdRef.current) loadFlowRuns(event.run.flowId)
+      refresh()
+    }
+  }, [loadFlowRuns, refresh])
 
   useEffect(() => {
     let alive = true
@@ -172,6 +207,13 @@ export function useApp() {
         source.addEventListener('state', () => {
           refresh().then(() => loadHistory(projectRef.current))
         })
+        source.addEventListener('run', (event) => {
+          try {
+            handleRunEvent(JSON.parse(event.data))
+          } catch {
+            /* ignore malformed run events */
+          }
+        })
         source.onerror = () => {
           /* EventSource reconnects on its own; polling remains the fallback */
         }
@@ -183,7 +225,32 @@ export function useApp() {
       clearInterval(timer)
       if (source) source.close()
     }
-  }, [refresh, loadHistory])
+  }, [refresh, loadHistory, handleRunEvent])
+
+  useEffect(() => {
+    if (!projectId) return undefined
+    let alive = true
+    api.activeRuns(projectId).then((data) => {
+      if (!alive) return
+      const runs = Array.isArray(data && data.runs) ? data.runs : []
+      const run = runs.find((item) => item.flowId === flowIdRef.current) || runs[0] || null
+      if (!run) return
+      setActiveRun(run)
+      setRunning(run.status === 'running')
+      if (run.flowId) {
+        const flows = storeRef.current && Array.isArray(storeRef.current.flows) ? storeRef.current.flows : []
+        const flow = flows.find((item) => item.id === run.flowId)
+        if (flow) {
+          setFlowId(flow.id)
+          setFlowDraft(fromServerFlow(flow))
+          loadFlowRuns(flow.id)
+        }
+      }
+    }).catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [projectId, loadFlowRuns])
 
   const projects = useMemo(() => (store && Array.isArray(store.projects) ? store.projects : []), [store])
   const project = useMemo(() => projects.find((item) => item.id === projectId) || null, [projects, projectId])
@@ -485,17 +552,22 @@ export function useApp() {
   const selectMode = useCallback((next) => {
     const normalized = next === 'flows' ? 'flows' : next === 'history' ? 'history' : next === 'graph' ? 'graph' : 'requests'
     setMode(normalized)
-    if (normalized === 'graph' && mode !== 'graph' && !flowId) {
+    if (normalized === 'graph' && mode !== 'graph') {
       const flows = store && Array.isArray(store.flows) ? store.flows : []
-      const first = flows.find((item) => item.projectId === projectRef.current) || flows[0]
-      if (first) {
-        setFlowId(first.id)
-        setFlowDraft(fromServerFlow(first))
-        setActiveRun(null)
-        loadFlowRuns(first.id)
+      const projectFlows = flows.filter((item) => item.projectId === projectRef.current)
+      const candidates = projectFlows.length > 0 ? projectFlows : flows
+      const preferred = pickGraphFlowId(candidates, flowId, activeRun)
+      const target = candidates.find((item) => item.id === preferred) || candidates[0]
+      if (target) {
+        if (target.id !== flowId) {
+          setFlowId(target.id)
+          setFlowDraft(fromServerFlow(target))
+        }
+        if (!activeRunForFlow(activeRun, target.id)) setActiveRun(null)
+        loadFlowRuns(target.id)
       }
     }
-  }, [mode, flowId, store, loadFlowRuns])
+  }, [mode, flowId, store, loadFlowRuns, activeRun])
 
   const selectFlow = useCallback((id) => {
     if (!store) return
@@ -504,9 +576,9 @@ export function useApp() {
     setMode('flows')
     setFlowId(id)
     setFlowDraft(fromServerFlow(found))
-    setActiveRun(null)
+    if (!activeRunForFlow(activeRun, id)) setActiveRun(null)
     loadFlowRuns(id)
-  }, [store, loadFlowRuns])
+  }, [store, loadFlowRuns, activeRun])
 
   const selectGraphFlow = useCallback((id) => {
     if (!store) return
@@ -524,10 +596,10 @@ export function useApp() {
     setMode('graph')
     setFlowId(id)
     setFlowDraft(fromServerFlow(found))
-    setActiveRun(null)
+    if (!activeRunForFlow(activeRun, id)) setActiveRun(null)
     setGraphRequestId('')
     loadFlowRuns(id)
-  }, [store, loadFlowRuns])
+  }, [store, loadFlowRuns, activeRun])
 
   const newFlow = useCallback(() => {
     setMode('flows')
@@ -612,6 +684,19 @@ export function useApp() {
       setRunning(false)
     }
   }, [flowId, flowDirty, flowDraft, activeEnvironmentId, refresh, loadFlowRuns, saveFlow, notify])
+
+  const cancelRun = useCallback(async () => {
+    const id = activeRun && activeRun.id
+    if (!id) return false
+    try {
+      await api.cancelRun(id)
+      notify(t('runCancelling'), 'warn')
+      return true
+    } catch (err) {
+      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+      return false
+    }
+  }, [activeRun, notify])
 
   const removeFlow = useCallback(async (id) => {
     try {
@@ -886,6 +971,7 @@ export function useApp() {
       setFlowSteps,
       saveFlow,
       runFlow,
+      cancelRun,
       removeFlow,
       loadRun,
       clearFlowRuns,

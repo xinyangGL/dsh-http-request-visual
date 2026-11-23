@@ -1,8 +1,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { buildGraph, stepUsesVariable, stepIndexForRequest, stepIndexForStepId } from '../src/client/graph/model.js'
+import { pickGraphFlowId, activeRunForFlow } from '../src/client/model.js'
 import { extractEntries, extractPreview } from '../src/client/run.js'
 import { layoutGraph, NODE_WIDTH, NODE_HEIGHT } from '../src/client/graph/layout.js'
+
+test('graph recovery prefers the flow of an active run', () => {
+  const flows = [{ id: 'f_first' }, { id: 'f_live' }]
+  assert.equal(pickGraphFlowId(flows, '', null), 'f_first')
+  assert.equal(pickGraphFlowId(flows, 'f_first', null), 'f_first')
+  assert.equal(pickGraphFlowId(flows, 'f_first', { flowId: 'f_live' }), 'f_live')
+  assert.equal(activeRunForFlow({ flowId: 'f_live' }, 'f_live'), true)
+  assert.equal(activeRunForFlow({ flowId: 'f_live' }, 'f_first'), false)
+  assert.equal(activeRunForFlow(null, 'f_first'), false)
+})
 
 function request(id, overrides = {}) {
   return {

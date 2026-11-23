@@ -139,7 +139,7 @@
   "variables": { "token": "..." }, "startedAt": "...", "finishedAt": "...", "ms": 312,
   "steps": [{
     "index": 0, "stepId": "s_...", "requestId": "r_login", "name": "登录取 token",
-    "method": "POST", "url": "https://.../login", "skipped": false, "notRun": false, "ok": true,
+    "method": "POST", "url": "https://.../login", "skipped": false, "notRun": false, "queued": false, "phase": "passed", "ok": true,
     "status": 200, "ms": 120, "size": 88,
     "assertions": { "passed": 1, "total": 1, "results": [] },
     "extract": { "token": { "ok": true, "value": "***", "from": "json", "masked": true } },
@@ -152,10 +152,13 @@
 }
 ```
 
-- `status`：`passed | failed | cancelled`；任一步失败即 failed，用户取消为 cancelled；失败或取消后未执行的步骤带 `notRun: true` 与 `reason`。
+- `status`：`running | passed | failed | cancelled | interrupted`；任一步失败即 failed，用户取消为 cancelled，宿主重启时遗留的 running 记录标为 interrupted；失败或取消后未执行的步骤带 `notRun: true` 与 `reason`。
+- 运行开始先写入一条 `running` 记录，steps 为完整的 queued 计划；每个步骤结束更新内存中的 run 并通过 SSE 推送，结束时用同 id 的最终记录替换。事件流本身不落库。
+- 活动运行的 `queued: true` 表示尚未开始，`phase` 为 `queued | delaying | sending | passed | failed | skipped`；取消与未执行步骤用 `cancelled` / `notRun` 标志区分。
+- `GET /runs/active` 与 `GET /runs/:id/events?after=` 读取活动运行；`GET /runs/:id` 先返回活动快照，再回退到持久化记录。
 - `source`：`panel | agent`。
 - 列表接口返回 `publicRunSummary`（不含 steps 正文），详情接口返回 `publicRun`（步骤请求/响应头、请求 URL query、`variables` 与敏感 `extract` 值均再打码）。
-- 失败步骤 `error.code`：`assertion_failed | extract_failed | request_not_found | aborted` 或发送引擎错误码。
+- 失败或取消步骤 `error.code`：`assertion_failed | extract_failed | request_not_found | cancelled` 或发送引擎错误码；未执行步骤 `error` 为 null。
 
 ## Graph
 

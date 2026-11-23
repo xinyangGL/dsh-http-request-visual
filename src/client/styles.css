@@ -348,6 +348,8 @@
 .hv-run-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--hv-border); flex-wrap: wrap; }
 .hv-run-status { display: inline-flex; align-items: center; gap: 4px; border-radius: 10px; padding: 2px 8px; font-size: 11px; font-weight: 600; }
 .hv-run-pass { background: color-mix(in srgb, var(--hv-ok) 15%, transparent); color: var(--hv-ok); }
+.hv-run-live { background: color-mix(in srgb, var(--hv-warn) 15%, transparent); color: var(--hv-warn); }
+.hv-run-cancel { margin-left: 4px; }
 .hv-run-fail { background: color-mix(in srgb, var(--hv-danger) 15%, transparent); color: var(--hv-danger); }
 .hv-run-name { font-size: 12.5px; }
 .hv-run-vars { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; padding: 6px 12px; border-bottom: 1px solid var(--hv-border); font-size: 11.5px; }
@@ -429,6 +431,8 @@
 .hv-node-selected { box-shadow: 0 0 0 2px color-mix(in srgb, var(--hv-accent) 35%, transparent), 0 2px 8px rgba(20, 30, 50, .12); }
 .hv-node-orphan { border-left-color: var(--hv-muted); background: var(--hv-panel-soft); }
 .hv-node-fail { border-left-color: var(--hv-danger); }
+.hv-node-run { border-left-color: var(--hv-accent); }
+.hv-node-run-live { color: var(--hv-accent); }
 .hv-node-skip { border-left-color: var(--hv-warn); opacity: .7; }
 .hv-node-head { display: flex; align-items: center; gap: 4px; min-height: 18px; }
 .hv-node-step { font-size: 10.5px; font-weight: 700; color: var(--hv-accent); }
@@ -502,6 +506,7 @@
 .hv-run-gantt { flex: 1; min-height: 0; overflow: auto; padding: 5px 8px 8px; display: flex; flex-direction: column; gap: 3px; }
 .hv-run-gantt-row { display: flex; align-items: center; gap: 6px; width: 100%; border: 1px solid transparent; border-radius: 6px; background: transparent; color: inherit; font: inherit; padding: 3px 5px; cursor: pointer; text-align: left; }
 .hv-run-gantt-row:hover { background: var(--hv-bg); }
+.hv-run-gantt-live { background: color-mix(in srgb, var(--hv-accent) 8%, transparent); }
 .hv-run-gantt-active { background: var(--hv-accent-soft); border-color: color-mix(in srgb, var(--hv-accent) 30%, transparent); }
 .hv-run-gantt-fail .hv-run-gantt-name { color: var(--hv-danger); }
 .hv-run-gantt-index { width: 14px; color: var(--hv-muted); font-size: 10px; text-align: right; }

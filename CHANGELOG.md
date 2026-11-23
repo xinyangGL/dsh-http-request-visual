@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.2 - 2026-11-23
+
+- Runs are now jobs: `POST /flows/:id/runs` persists a `running` record with the
+  full queued plan and returns 202 with `runId`, while `POST /flows/:id/run`
+  keeps the synchronous response for compatibility.
+- Run events (`run.start`, `run.step.start`, `run.step`, `run.cancel`, `run.end`)
+  stream over SSE and drive graph nodes, the run drawer and live counters without
+  waiting for the final response.
+- `POST /runs/:id/cancel` aborts the in-flight request, marks the current step
+  `cancelled`, and marks the remaining steps `notRun` with reason `cancelled`.
+- New live routes: `GET /runs/active`, `GET /runs/:id/events?after=`,
+  `GET /runs/:id` (live snapshot first) and `POST /runs/:id/cancel`; a second
+  run for the same flow returns 409 `run_in_progress`.
+- Reopening the panel or reloading the page recovers the active run, selects its
+  flow and restores the live overlay instead of clearing it; switching to the
+  graph keeps an unsaved flow draft, and interrupted records read as interrupted
+  rather than failed.
+- Records left `running` by a restart are marked `interrupted` on the next host
+  start; primitive extract values are masked as well.
+- Tests: 59 cases across 6 files, including live event ordering, cancellation,
+  409, active-run routes, interrupted recovery and graph recovery preference.
+
 ## 0.2.1 - 2026-11-23
 
 - Business graph nodes are one per flow step (`stepId`), so a request that

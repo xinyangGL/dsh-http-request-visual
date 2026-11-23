@@ -141,6 +141,15 @@ export const api = {
   getRun(id) {
     return request('/runs/' + encodeURIComponent(id))
   },
+  activeRuns(projectId) {
+    return request('/runs/active' + query({ projectId }))
+  },
+  runEvents(id, after) {
+    return request('/runs/' + encodeURIComponent(id) + '/events' + query({ after }))
+  },
+  cancelRun(id) {
+    return request('/runs/' + encodeURIComponent(id) + '/cancel', { method: 'POST' })
+  },
   graph(projectId) {
     return request('/graph' + query({ projectId }))
   },

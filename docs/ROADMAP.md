@@ -21,7 +21,7 @@
 - [x] 图的人工编辑边界：拖动布局、拖入请求追加步骤、人工标注边、静音边（均不改变执行语义）
 - [x] schema v4（`graphs`）与 v3→v4 备份迁移；业务图路由与布局乐观锁
 
-## 0.2.1（当前）
+## 0.2.1（已发布）
 
 - [x] 业务图一步骤一节点：重复请求保留两个节点、两份运行状态与提取值；布局/人工边兼容旧 request id
 - [x] `extractEntries` 统一适配对象/旧数组/空值，图、检查器、运行抽屉与流程运行面板共用
@@ -33,13 +33,15 @@
 - [x] 掩码模板回写恢复原值；重复 stepId 写入时去重
 - [x] 54 用例、构建与文档同步
 
-## 0.2.2（下一步）
+## 0.2.2（当前）
 
-- [ ] 运行作业化：先落 running 记录再执行，`POST /flows/:id/runs` 返回 202 + runId
-- [ ] run 级 SSE 事件（start/step/phase/end）与 `Last-Event-ID` 续传
-- [ ] 取消运行：graceful / immediate，未到达步骤标 `cancelled` / `notRun`
-- [ ] 业务图实时 overlay：当前步骤脉冲、变量边流动、失败聚焦；运行中只读
-- [ ] 面板关闭/重挂载后自动恢复正在运行的 run
+- [x] 运行作业化：先落 running 记录与完整 queued 计划，`POST /flows/:id/runs` 返回 202 + runId；`POST /flows/:id/run` 保留同步兼容
+- [x] run 级 SSE 事件 `run.start` / `run.step.start` / `run.step` / `run.cancel` / `run.end`；`GET /runs/active` 与 `GET /runs/:id/events?after=` 提供活动快照和增量补帧
+- [x] 取消运行：AbortController 中止在途请求，当前步 `cancelled`，后续步骤 `notRun`；面板可取消
+- [x] 业务图与运行抽屉实时 overlay：发送中/排队中状态、实时耗时与取消入口
+- [x] 面板关闭/重挂载后自动恢复正在运行的 run，并自动选中其流程
+- [x] 同一流程并发运行返回 409 `run_in_progress`；重启遗留 running 记录标 `interrupted`
+- [x] primitive extract 值打码；59 用例、构建与文档同步
 
 ## 0.3.0
 
