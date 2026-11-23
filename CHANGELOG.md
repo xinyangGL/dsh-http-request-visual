@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.3.1 - 2026-11-23
+
+- Case data rows: `case.rows` holds up to 50 named rows of up to 30 variables
+  each. A case run expands one step per row, and a suite that references the
+  case expands one step per row too; step ids stay stable as
+  `<base>__<rowId>` and runs/reports carry `rowId` / `rowName`. Rows without
+  variables are ignored, secret values are masked on read, and a PATCH with a
+  masked value keeps the stored secret. Cases without rows keep the previous
+  single-step behavior.
+- Run reports gain a baseline and history: each report returns `baseline`
+  (previous comparable run), `comparison` (newFailures / fixed / stillFailing /
+  newSteps / removedSteps / durationDeltaMs), and per-step `baseline` plus
+  `flake` (new / stable / failing / flaky over the last 10 runs). A failed-only
+  rerun compares against the last all/failed run, not a partial case/tag run.
+- New headless runner `bin/run-suite.mjs` (bin name
+  `dsh-http-visual-run-suite`): runs a suite from the store with
+  `--select all|failed|tag|case`, `--format json|junit`, optional `--out`,
+  and exits 0 passed / 1 failed, cancelled or interrupted / 2 usage or runtime
+  error.
+- Panel: a new Reports view lists recent runs and shows the baseline,
+  comparison, flake badges and per-row step labels; the case editor gains a data
+  rows editor, and the run panel shows row names.
+- Run records now keep up to 500 steps (previously 100) so row-expanded suites
+  fit.
+- Tests: 70 cases across 8 files, adding data-row normalization/expansion,
+  row-level report baseline/flake, and CLI JSON/JUnit/exit-code coverage.
+
 ## 0.3.0 - 2026-11-23
 
 - Schema v5 adds reusable cases and suites next to flows. Case = one request

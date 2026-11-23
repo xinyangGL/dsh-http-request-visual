@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { t } from '../i18n.js'
 import { Icon, Select, TextInput, Empty, Field, StatusBadge } from './ui.jsx'
-import { requestLabel, statusOptions, ContextBar, MemoryNotes, AssertionsEditor, ExtractEditor, VariablesEditor, MetaFields, TestRunPanel, RecentRuns } from './TestAsset.jsx'
+import { requestLabel, statusOptions, ContextBar, MemoryNotes, AssertionsEditor, ExtractEditor, VariablesEditor, CaseRowsEditor, MetaFields, TestRunPanel, RecentRuns } from './TestAsset.jsx'
 import { formatTags, parseTags, relativeTime } from '../model.js'
 import { api } from '../api.js'
 
@@ -85,6 +85,7 @@ export function CasesView({ app }) {
       h(AssertionsEditor, { rows: draft.assertions || [], onChange: (rows) => patch({ assertions: rows }) }),
       h(ExtractEditor, { rows: draft.extract || [], onChange: (rows) => patch({ extract: rows }) }),
       h(VariablesEditor, { rows: draft.variables || [], onChange: (rows) => patch({ variables: rows }) }),
+      h(CaseRowsEditor, { rows: draft.rows || [], onChange: (rows) => patch({ rows }) }),
       h(MemoryNotes, { rows: draft.notes || [], onChange: (rows) => patch({ notes: rows }) }),
       h(TestRunPanel, { run: shownRun, hint: liveRun && (liveRun.status === 'running' || liveRun.status === 'cancelling') ? t('caseRunning') : t('caseRunHint') }),
       h(RecentRuns, { runs, onOpen: openRun }),

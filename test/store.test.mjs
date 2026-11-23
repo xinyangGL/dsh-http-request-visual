@@ -334,6 +334,34 @@ test('schema v3 store upgrades to v5 with a backup and space metadata', async ()
   assert.equal(existsSync(store.storeFile() + '.v3.bak'), true)
 })
 
+test('case data rows normalize, cap and mask secret values', () => {
+  const input = []
+  for (let index = 0; index < 55; index += 1) input.push({ name: 'row ' + index, variables: [{ key: 'n', value: String(index) }] })
+  const rows = store.normalizeCaseRows(input)
+  assert.equal(rows.length, 50)
+  assert.ok(rows.every((row) => row.id.startsWith('row_')))
+
+  const normalized = store.normalizeCase({
+    projectId: 'p-rows',
+    name: 'Rows',
+    requestId: 'r-1',
+    rows: [
+      { id: 'row-one', name: '  alice  ', variables: [{ key: 'user', value: 'alice' }, { key: '', value: 'ignored' }] },
+      { id: 'row-one', name: 'bob', variables: [{ key: 'password', value: 's3cret', secret: true }] },
+      { name: '', variables: [] },
+    ],
+  })
+  assert.equal(normalized.rows.length, 2)
+  assert.equal(normalized.rows[0].name, 'alice')
+  assert.equal(normalized.rows[0].variables.length, 1)
+  assert.notEqual(normalized.rows[0].id, normalized.rows[1].id)
+
+  const safe = store.publicCase(normalized)
+  assert.equal(safe.rows[1].variables[0].value, '***')
+  assert.equal(safe.rows[1].variables[0].masked, true)
+  assert.equal(normalized.rows[1].variables[0].value, 's3cret')
+})
+
 test('schema v4 store upgrades to v5 with a backup and memory defaults', async () => {
   const v4Root = mkdtempSync(join(tmpdir(), 'hrv-v4-'))
   process.env.DSH_HOME = join(v4Root, 'dsh')

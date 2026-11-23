@@ -31,6 +31,7 @@ import { collectVariables } from './variables.js'
 
 const MAX_STEPS = 100
 const MAX_DELAY_MS = 10000
+const MAX_RUN_STEPS = 500
 
 function uniqueFlowName(store, projectId, base, exceptId = '') {
   const taken = new Set(
@@ -218,6 +219,7 @@ function abortedStep(step, index, request, label) {
     stepId: step.id,
     requestId: step.requestId,
     caseId: step.caseId || null,
+        ...rowFields(step),
     name: label,
     method: request === null ? 'GET' : request.method,
     url: request === null ? '' : request.url,
@@ -246,6 +248,7 @@ function notRunStep(step, index, request, label, reason) {
     stepId: step.id,
     requestId: step.requestId,
     caseId: step.caseId || null,
+        ...rowFields(step),
     name: label,
     method: request === null ? 'GET' : request.method,
     url: request === null ? '' : request.url,
@@ -372,6 +375,7 @@ function planSteps(store, flow) {
       stepId: step.id,
       requestId: step.requestId,
       caseId: step.caseId || null,
+        ...rowFields(step),
       name: step.name || (request === null ? '未绑定请求' : request.name),
       method: request === null ? 'GET' : request.method,
       url: request === null ? '' : request.url,
@@ -500,7 +504,8 @@ async function executeFlow(options) {
     }
     if (step.enabled === false) {
       pushStep({
-        index, stepId: step.id, requestId: step.requestId, caseId: step.caseId || null, name: label,
+        index, stepId: step.id, requestId: step.requestId, caseId: step.caseId || null,
+        ...rowFields(step), name: label,
         method: request === null ? 'GET' : request.method,
         url: request === null ? '' : request.url,
         skipped: true, cancelled: false, notRun: false, queued: false, phase: 'skipped', reason: 'disabled',
@@ -514,7 +519,8 @@ async function executeFlow(options) {
     if (request === null) {
       failed = true
       pushStep({
-        index, stepId: step.id, requestId: step.requestId, caseId: step.caseId || null, name: label,
+        index, stepId: step.id, requestId: step.requestId, caseId: step.caseId || null,
+        ...rowFields(step), name: label,
         method: 'GET', url: '', skipped: false, ok: false, queued: false, phase: 'failed', status: null, ms: 0, size: 0,
         assertions: { passed: 0, total: 0, results: [] }, extract: {},
         error: { code: 'request_not_found', message: '步骤引用的请求不存在: ' + str(step.requestId, '') },
@@ -529,6 +535,7 @@ async function executeFlow(options) {
         stepId: step.id,
         requestId: step.requestId,
         caseId: step.caseId || null,
+        ...rowFields(step),
         name: label,
         method: request.method,
         url: request.url,
@@ -620,6 +627,7 @@ async function executeFlow(options) {
       stepId: step.id,
       requestId: step.requestId,
       caseId: step.caseId || null,
+        ...rowFields(step),
       name: label,
       method: (result.request && result.request.method) || request.method,
       url: (result.request && result.request.url) || request.url,
@@ -886,6 +894,10 @@ export async function runFlow(options = {}) {
   return started.done
 }
 
+function rowFields(step) {
+  return { rowId: str(step.rowId, ''), rowName: str(step.rowName, '') }
+}
+
 function mergeVariableRows(...groups) {
   const merged = new Map()
   for (const group of groups) {
@@ -932,36 +944,29 @@ function latestSuiteRun(store, suiteId, options = {}) {
   return baseline || latest
 }
 
+function caseRowVariants(testCase) {
+  const rows = testCase !== null && Array.isArray(testCase.rows) ? testCase.rows : []
+  if (rows.length === 0) return [{ id: '', name: '', variables: [] }]
+  return rows.map((row, index) => ({
+    id: str(row.id, ''),
+    name: str(row.name, '').trim() || ('#' + (index + 1)),
+    variables: Array.isArray(row.variables) ? row.variables : [],
+  }))
+}
+
+function rowStepId(baseId, rowId) {
+  return rowId === '' ? baseId : baseId + '__' + rowId
+}
+
 function buildSuiteFlow(store, suite, options = {}) {
   const cases = new Map((store.cases || []).map((item) => [item.id, item]))
-  const enabledSteps = (suite.steps || []).filter((step) => step.enabled !== false).length
-  let indexed = (suite.steps || [])
-    .map((step, index) => ({ step, index }))
-    .filter((entry) => entry.step.enabled !== false)
-  if (options.select === 'failed') {
-    const latest = latestSuiteRun(store, suite.id, { authoritative: true, enabledSteps })
-    const failedStepIds = new Set((latest && Array.isArray(latest.steps) ? latest.steps : [])
-      .filter((step) => step.ok === false && step.notRun !== true && step.cancelled !== true && step.skipped !== true)
-      .map((step) => step.stepId)
-      .filter((stepId) => typeof stepId === 'string' && stepId !== ''))
-    indexed = indexed.filter((entry) => failedStepIds.has(entry.step.id))
-  }
   const selectedCaseId = str(options.caseId, str(options.case, ''))
   if (options.select === 'case' && selectedCaseId === '') {
     throw new StoreError('case_required', 'select=case 需要 caseId', 400)
   }
-  if (selectedCaseId !== '') {
-    indexed = indexed.filter((entry) => entry.step.caseId === selectedCaseId || entry.step.requestId === selectedCaseId)
-  }
-  if (typeof options.tag === 'string' && options.tag !== '') {
-    indexed = indexed.filter((entry) => {
-      const testCase = entry.step.caseId ? cases.get(entry.step.caseId) : null
-      return testCase !== null && (testCase.tags || []).includes(options.tag)
-    })
-  }
-  const steps = []
-  for (const entry of indexed) {
-    const step = entry.step
+  let steps = []
+  for (const step of suite.steps || []) {
+    if (step.enabled === false) continue
     const testCase = step.caseId ? cases.get(step.caseId) || null : null
     if (step.caseId && testCase === null) {
       throw new StoreError('case_not_found', '用例不存在: ' + step.caseId, 404)
@@ -971,28 +976,52 @@ function buildSuiteFlow(store, suite, options = {}) {
     if (request === null) {
       throw new StoreError('request_not_found', '步骤引用的请求不存在: ' + str(requestId, ''), 404)
     }
-    steps.push({
-      id: step.id,
-      requestId,
-      caseId: testCase !== null ? testCase.id : null,
-      name: step.name || (testCase !== null ? testCase.name : request.name),
-      enabled: true,
-      delayMs: step.delayMs,
-      variables: mergeVariableRows(suite.variables, testCase !== null ? testCase.variables : [], step.variables),
-      assertions: [
-        ...(testCase !== null && Array.isArray(testCase.assertions) ? testCase.assertions : []),
-        ...(Array.isArray(step.assertions) ? step.assertions : []),
-      ],
-      extract: mergeExtractRows(testCase !== null ? testCase.extract : [], step.extract),
-    })
+    const baseName = step.name || (testCase !== null ? testCase.name : request.name)
+    for (const row of caseRowVariants(testCase)) {
+      steps.push({
+        id: rowStepId(step.id, row.id),
+        suiteStepId: step.id,
+        requestId,
+        caseId: testCase !== null ? testCase.id : null,
+        rowId: row.id,
+        rowName: row.id === '' ? '' : row.name,
+        name: row.id === '' ? baseName : baseName + ' · ' + row.name,
+        caseTags: testCase !== null && Array.isArray(testCase.tags) ? testCase.tags : [],
+        enabled: true,
+        delayMs: step.delayMs,
+        variables: mergeVariableRows(suite.variables, testCase !== null ? testCase.variables : [], row.variables, step.variables),
+        assertions: [
+          ...(testCase !== null && Array.isArray(testCase.assertions) ? testCase.assertions : []),
+          ...(Array.isArray(step.assertions) ? step.assertions : []),
+        ],
+        extract: mergeExtractRows(testCase !== null ? testCase.extract : [], step.extract),
+      })
+    }
+  }
+  const totalSteps = steps.length
+  if (options.select === 'failed') {
+    const latest = latestSuiteRun(store, suite.id, { authoritative: true, enabledSteps: totalSteps })
+    const failedStepIds = new Set((latest && Array.isArray(latest.steps) ? latest.steps : [])
+      .filter((step) => step.ok === false && step.notRun !== true && step.cancelled !== true && step.skipped !== true)
+      .map((step) => step.stepId)
+      .filter((stepId) => typeof stepId === 'string' && stepId !== ''))
+    steps = steps.filter((step) => failedStepIds.has(step.id))
+  }
+  if (selectedCaseId !== '') {
+    steps = steps.filter((step) => step.caseId === selectedCaseId || step.requestId === selectedCaseId)
+  }
+  if (typeof options.tag === 'string' && options.tag !== '') {
+    steps = steps.filter((step) => step.caseId !== null && step.caseTags.includes(options.tag))
   }
   if (steps.length === 0) throw new StoreError('suite_empty', '套件没有可运行的步骤', 400)
+  if (steps.length > MAX_RUN_STEPS) throw new StoreError('suite_too_large', '套件展开后步骤超过 ' + MAX_RUN_STEPS + ' 个', 400)
   return {
     id: suite.id,
     projectId: suite.projectId,
     name: suite.name,
     stopOnFailure: suite.stopOnFailure !== false,
     steps,
+    totalSteps,
   }
 }
 
@@ -1002,9 +1031,8 @@ export async function startSuiteRun(options = {}) {
   if (suite === null) throw new StoreError('suite_not_found', '套件不存在: ' + options.suiteId, 404)
   const flow = buildSuiteFlow(store, suite, options)
   const selection = str(options.select, '')
-  const enabledSteps = (suite.steps || []).filter((step) => step.enabled !== false).length
   const suiteSelection = selection === '' ? 'all' : selection
-  const suiteComplete = (selection === '' || selection === 'all') && flow.steps.length === enabledSteps
+  const suiteComplete = (selection === '' || selection === 'all') && flow.steps.length === flow.totalSteps
   return startRun({
     ...options,
     flow,
@@ -1029,23 +1057,25 @@ export async function startCaseRun(options = {}) {
   if (testCase === null) throw new StoreError('case_not_found', '用例不存在: ' + options.caseId, 404)
   const request = testCase.requestId === null ? null : findRequest(store, testCase.requestId)
   if (request === null) throw new StoreError('request_not_found', '用例引用的请求不存在: ' + str(testCase.requestId, ''), 404)
-  const step = {
-    id: 'case_' + testCase.id,
+  const steps = caseRowVariants(testCase).map((row) => ({
+    id: rowStepId('case_' + testCase.id, row.id),
     requestId: testCase.requestId,
     caseId: testCase.id,
-    name: testCase.name,
+    rowId: row.id,
+    rowName: row.id === '' ? '' : row.name,
+    name: row.id === '' ? testCase.name : testCase.name + ' · ' + row.name,
     enabled: true,
     delayMs: 0,
-    variables: mergeVariableRows(testCase.variables),
+    variables: mergeVariableRows(testCase.variables, row.variables),
     assertions: Array.isArray(testCase.assertions) ? testCase.assertions : [],
     extract: Array.isArray(testCase.extract) ? testCase.extract : [],
-  }
+  }))
   const flow = {
     id: testCase.id,
     projectId: testCase.projectId,
     name: testCase.name,
     stopOnFailure: true,
-    steps: [step],
+    steps,
   }
   return startRun({
     ...options,
@@ -1083,6 +1113,72 @@ export function listRuns(options = {}) {
     .map(publicRunSummary)
 }
 
+function reportTargetKey(run) {
+  const kind = run.targetKind || 'flow'
+  if (kind === 'suite') return 'suite:' + (run.suiteId || run.flowId || '')
+  if (kind === 'case') return 'case:' + (run.flowId || '')
+  return 'flow:' + (run.flowId || '')
+}
+
+function reportStepKey(step, index) {
+  if (step.stepId) return step.stepId
+  return [step.caseId || '', step.requestId || '', String(index)].join('|')
+}
+
+function reportStepOutcome(step) {
+  if (step.notRun === true) return 'not-run'
+  if (step.cancelled === true) return 'cancelled'
+  if (step.skipped === true) return 'skipped'
+  if (step.ok === true) return 'passed'
+  if (step.ok === false) return 'failed'
+  return 'pending'
+}
+
+function reportBaselineRun(store, run) {
+  const key = reportTargetKey(run)
+  const selection = run.suiteSelection || ''
+  const accepted = selection === '' ? null : (selection === 'failed' ? new Set(['all', 'failed']) : new Set([selection]))
+  return (store.flowRuns || [])
+    .filter((item) => item.id !== run.id && reportTargetKey(item) === key)
+    .filter((item) => String(item.startedAt) < String(run.startedAt))
+    .filter((item) => item.status !== 'running')
+    .filter((item) => accepted === null || accepted.has(item.suiteSelection || ''))
+    .slice()
+    .sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)))[0] || null
+}
+
+function reportFlake(store, run) {
+  const key = reportTargetKey(run)
+  const history = (store.flowRuns || [])
+    .filter((item) => reportTargetKey(item) === key && item.status !== 'running')
+    .slice()
+    .sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)))
+    .slice(0, 10)
+  const steps = new Map()
+  for (const step of run.steps || []) {
+    const stepKey = reportStepKey(step, step.index)
+    let passes = 0
+    let failures = 0
+    let runs = 0
+    let transitions = 0
+    let previous = ''
+    for (const candidate of history) {
+      const found = (candidate.steps || []).find((item, index) => reportStepKey(item, index) === stepKey)
+      if (!found) continue
+      const outcome = reportStepOutcome(found)
+      if (outcome !== 'passed' && outcome !== 'failed') continue
+      runs += 1
+      if (outcome === 'passed') passes += 1
+      else failures += 1
+      if (previous !== '' && previous !== outcome) transitions += 1
+      previous = outcome
+    }
+    const state = runs < 2 ? 'new' : passes > 0 && failures > 0 ? 'flaky' : failures > 0 ? 'failing' : 'stable'
+    steps.set(stepKey, { state, runs, passes, failures, transitions })
+  }
+  return { historyCount: history.length, steps }
+}
+
 export function getRunReport(runId, format = 'json') {
   if (format !== 'json') throw new StoreError('report_format_unsupported', '暂不支持的报告格式: ' + format, 400)
   const store = loadStore()
@@ -1090,7 +1186,27 @@ export function getRunReport(runId, format = 'json') {
   if (run === null) throw new StoreError('run_not_found', '运行记录不存在: ' + runId, 404)
   const safe = publicRun(run)
   const summary = publicRunSummary(run)
+  const baseline = reportBaselineRun(store, run)
+  const baselineSteps = new Map((baseline ? baseline.steps || [] : []).map((step, index) => [reportStepKey(step, index), step]))
+  const flake = reportFlake(store, run)
+  const comparison = { newFailures: 0, fixed: 0, stillFailing: 0, newSteps: 0, removedSteps: 0, durationDeltaMs: baseline ? summary.ms - (Number(baseline.ms) || 0) : 0 }
+  const currentKeys = new Set()
   const steps = (safe.steps || []).map((step) => {
+    const stepKey = reportStepKey(step, step.index)
+    currentKeys.add(stepKey)
+    const before = baselineSteps.get(stepKey) || null
+    const outcome = reportStepOutcome(step)
+    const beforeOutcome = before === null ? '' : reportStepOutcome(before)
+    let change = 'unchanged'
+    if (before === null) change = 'new'
+    else if (beforeOutcome === 'failed' && outcome === 'passed') change = 'fixed'
+    else if (beforeOutcome === 'failed' && outcome === 'failed') change = 'still-failing'
+    else if (beforeOutcome !== 'failed' && outcome === 'failed') change = 'regressed'
+    else if (beforeOutcome !== outcome) change = 'changed'
+    if (outcome === 'failed' && beforeOutcome !== 'failed') comparison.newFailures += 1
+    if (change === 'fixed') comparison.fixed += 1
+    if (change === 'still-failing') comparison.stillFailing += 1
+    if (change === 'new') comparison.newSteps += 1
     const results = step.assertions && Array.isArray(step.assertions.results) ? step.assertions.results : []
     const extractRows = Array.isArray(step.extract)
       ? step.extract
@@ -1099,11 +1215,18 @@ export function getRunReport(runId, format = 'json') {
       index: step.index,
       stepId: step.stepId,
       caseId: step.caseId || null,
+      rowId: step.rowId || '',
+      rowName: step.rowName || '',
       requestId: step.requestId,
       name: step.name,
       method: step.method,
       url: step.url,
       phase: step.phase || '',
+      queued: step.queued === true,
+      skipped: step.skipped === true,
+      notRun: step.notRun === true,
+      cancelled: step.cancelled === true,
+      reason: step.reason || '',
       ok: step.ok === true,
       status: step.status,
       ms: step.ms,
@@ -1131,8 +1254,14 @@ export function getRunReport(runId, format = 'json') {
       })),
       request: step.request ? { method: step.request.method, url: step.request.url } : null,
       response: step.response ? { status: step.response.status, ms: step.response.ms, size: step.response.size, contentType: step.response.contentType } : null,
+      baseline: before === null ? null : { status: beforeOutcome, ok: before.ok === true, ms: before.ms, change },
+      flake: flake.steps.get(stepKey) || { state: 'new', runs: 0, passes: 0, failures: 0, transitions: 0 },
     }
   })
+  for (const stepKey of baselineSteps.keys()) if (!currentKeys.has(stepKey)) comparison.removedSteps += 1
+  const flakySteps = steps
+    .filter((step) => step.flake.state === 'flaky')
+    .map((step) => ({ stepId: step.stepId, name: step.name, rowName: step.rowName, state: step.flake.state, passes: step.flake.passes, failures: step.flake.failures }))
   return {
     schemaVersion: 1,
     generatedAt: nowIso(),
@@ -1143,6 +1272,7 @@ export function getRunReport(runId, format = 'json') {
       flowName: summary.flowName,
       suiteId: summary.suiteId,
       suiteName: summary.suiteName,
+      suiteSelection: summary.suiteSelection,
       projectId: summary.projectId,
       status: summary.status,
       source: summary.source,
@@ -1157,6 +1287,15 @@ export function getRunReport(runId, format = 'json') {
     },
     summary,
     variables: Object.keys(safe.variables || {}),
+    baseline: baseline === null ? null : {
+      runId: baseline.id,
+      status: baseline.status,
+      startedAt: baseline.startedAt,
+      ms: baseline.ms,
+      suiteSelection: baseline.suiteSelection || '',
+    },
+    comparison,
+    flake: { historyCount: flake.historyCount, flakySteps, failingSteps: steps.filter((step) => step.flake.state === 'failing').length },
     steps,
   }
 }

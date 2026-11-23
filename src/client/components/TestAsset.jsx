@@ -149,6 +149,37 @@ export function VariablesEditor({ rows, onChange }) {
   )
 }
 
+export function CaseRowsEditor({ rows, onChange }) {
+  const list = Array.isArray(rows) ? rows : []
+  const patchRow = (index, patch) => onChange(list.map((row, at) => (at === index ? { ...row, ...patch } : row)))
+  return h(
+    'div',
+    { className: 'hv-test-section' },
+    h('div', { className: 'hv-step-section-head' }, h(Icon, { name: 'layers', size: 13 }), t('caseRows'), h('span', { className: 'hv-hint' }, t('caseRowsHint'))),
+    list.map((row, index) => h(
+      'div',
+      { key: row.id || 'row-' + index, className: 'hv-case-row' },
+      h('div', { className: 'hv-case-row-head' },
+        h(TextInput, { className: 'hv-input', value: row.name || '', placeholder: t('caseRowName'), onChange: (event) => patchRow(index, { name: event.target.value }) }),
+        row.id ? h('span', { className: 'hv-hint' }, row.id) : null,
+        h('button', { type: 'button', className: 'hv-iconbtn hv-danger', title: t('delete'), onClick: () => onChange(list.filter((item, at) => at !== index)) }, h(Icon, { name: 'trash', size: 14 }))),
+      h(RowsEditor, {
+        rows: row.variables || [],
+        emptyText: '{{username}}',
+        addLabel: t('add'),
+        columns: [
+          { key: 'key', header: t('key'), width: '1.2fr' },
+          { key: 'value', header: t('value'), width: '2fr' },
+          { key: 'secret', header: t('secret'), type: 'checkbox', default: false },
+          { key: 'enabled', header: t('stepEnabled'), type: 'checkbox' },
+        ],
+        onChange: (variables) => patchRow(index, { variables }),
+      }),
+    )),
+    h('button', { type: 'button', className: 'hv-ghost-btn hv-case-row-add', onClick: () => onChange(list.concat([{ id: '', name: '', variables: [] }])) }, h(Icon, { name: 'plus', size: 14 }), t('addCaseRow')),
+  )
+}
+
 export function MetaFields({ draft, onPatch }) {
   return h(
     'div',
@@ -187,6 +218,7 @@ export function TestRunPanel({ run, hint }) {
       { key: String(step.index), className: 'hv-test-run-step' },
       h('span', { className: 'hv-step-index' }, String((step.index || 0) + 1)),
       h('span', { className: 'hv-test-run-step-name' }, step.name || ''),
+      step.rowName ? h('span', { className: 'hv-badge hv-badge-soft hv-row-badge' }, step.rowName) : null,
       step.caseId ? h('span', { className: 'hv-badge hv-badge-soft' }, t('targetCase')) : null,
       h('span', { className: 'hv-test-run-step-state' }, step.notRun === true ? t('stepNotRun') : step.cancelled === true ? t('stepCancelled') : step.skipped === true ? t('stepSkipped') : (step.phase || (step.ok === true ? 'passed' : step.ok === false ? 'failed' : ''))),
       h('span', { className: 'hv-hint' }, formatMs(step.ms)),

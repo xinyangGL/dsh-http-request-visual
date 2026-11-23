@@ -611,6 +611,10 @@ test('suite select=case and failed-only use stable step ids', async () => {
   assert.equal(retryAfterPartialFinished.suiteSelection, 'failed')
   assert.equal(retryAfterPartialFinished.steps.length, 1)
   assert.equal(retryAfterPartialFinished.steps[0].stepId, failingStepId)
+  const retryReport = await call('/runs/' + retryAfterPartial.json.runId + '/report')
+  assert.equal(retryReport.status, 200)
+  assert.equal(retryReport.json.report.baseline.runId, fullRun.json.runId)
+  assert.equal(retryReport.json.report.baseline.suiteSelection, 'all')
 
   const failedCase = await call('/suites/' + fullSuiteId + '/run', { method: 'POST', body: { select: 'case', caseId: failingId } })
   assert.equal(failedCase.status, 202)
@@ -646,6 +650,83 @@ test('suite select=case and failed-only use stable step ids', async () => {
   assert.equal(byFlow.status, 200)
   assert.ok(byFlow.json.runs.length >= 2)
   assert.ok(byFlow.json.runs.every((run) => run.flowId === fullSuiteId))
+})
+
+test('case data rows expand into stable steps and preserve row secrets', async () => {
+  const created = await call('/cases', {
+    method: 'POST',
+    body: {
+      projectId,
+      key: 'row-case',
+      name: 'Row case',
+      requestId,
+      rows: [
+        { id: 'row-one', name: 'alice', variables: [{ key: 'user', value: 'alice' }] },
+        { name: 'bob', variables: [{ key: 'password', value: 's3cret', secret: true }] },
+      ],
+    },
+  })
+  assert.equal(created.status, 200)
+  assert.equal(created.json.case.rows.length, 2)
+  assert.equal(created.json.case.rows[0].id, 'row-one')
+  assert.ok(created.json.case.rows[1].id.startsWith('row_'))
+  assert.equal(created.json.case.rows[1].variables[0].value, '***')
+  assert.equal(created.json.case.rows[1].variables[0].masked, true)
+  const caseId = created.json.case.id
+  const secondRowId = created.json.case.rows[1].id
+
+  const started = await call('/cases/' + caseId + '/run', { method: 'POST' })
+  assert.equal(started.status, 202)
+  const finished = await finishRun(started)
+  assert.ok(finished)
+  assert.equal(finished.status, 'passed')
+  assert.equal(finished.steps.length, 2)
+  assert.equal(finished.steps[0].stepId, 'case_' + caseId + '__row-one')
+  assert.equal(finished.steps[0].rowName, 'alice')
+  assert.equal(finished.steps[1].stepId, 'case_' + caseId + '__' + secondRowId)
+  assert.equal(finished.steps[1].rowName, 'bob')
+
+  const report = await call('/runs/' + started.json.runId + '/report?format=json')
+  assert.equal(report.status, 200)
+  assert.equal(report.json.report.steps[1].rowId, secondRowId)
+  assert.equal(report.json.report.steps[1].rowName, 'bob')
+
+  const patched = await call('/cases/' + caseId, {
+    method: 'PATCH',
+    body: { name: 'Row case updated', rows: created.json.case.rows, baseRev: created.json.case.rev },
+  })
+  assert.equal(patched.status, 200)
+  const raw = (await import('../src/host/store.js')).loadStore()
+  const stored = raw.cases.find((item) => item.id === caseId)
+  assert.equal(stored.rows[1].variables[0].value, 's3cret')
+
+  const suite = await call('/suites', {
+    method: 'POST',
+    body: { projectId, key: 'row-suite', name: 'Row suite', steps: [{ caseId }] },
+  })
+  assert.equal(suite.status, 200)
+  const suiteStepId = suite.json.suite.steps[0].id
+  const suiteRun = await call('/suites/' + suite.json.suite.id + '/run', { method: 'POST', body: { select: 'all' } })
+  assert.equal(suiteRun.status, 202)
+  const suiteFinished = await finishRun(suiteRun)
+  assert.ok(suiteFinished)
+  assert.equal(suiteFinished.status, 'passed')
+  assert.equal(suiteFinished.steps.length, 2)
+  assert.equal(suiteFinished.steps[0].stepId, suiteStepId + '__row-one')
+  assert.equal(suiteFinished.steps[0].rowName, 'alice')
+  assert.equal(suiteFinished.steps[1].rowId, secondRowId)
+
+  const repeated = await call('/suites/' + suite.json.suite.id + '/run', { method: 'POST', body: { select: 'all' } })
+  assert.equal(repeated.status, 202)
+  const repeatedFinished = await finishRun(repeated)
+  assert.ok(repeatedFinished)
+  const compared = await call('/runs/' + repeated.json.runId + '/report?format=json')
+  assert.equal(compared.status, 200)
+  assert.equal(compared.json.report.baseline.runId, suiteRun.json.runId)
+  assert.equal(compared.json.report.comparison.newFailures, 0)
+  assert.equal(compared.json.report.steps[0].baseline.status, 'passed')
+  assert.equal(compared.json.report.steps[0].flake.state, 'stable')
+  assert.ok(compared.json.report.flake.historyCount >= 2)
 })
 
 test('deleting a space cascades graph, flows, runs and history', async () => {

@@ -57,12 +57,13 @@ export function Sidebar({ app, onManageEnvironments, onCreateProject }) {
       { className: 'hv-sidebar-head' },
       h(
         'div',
-        { className: 'hv-segment hv-segment-six' },
+        { className: 'hv-segment hv-segment-seven' },
         h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'requests' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('requests') }, t('requests'), h('span', { className: 'hv-count' }, String(app.requests.length))),
         h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'graph' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('graph') }, t('graph'), h('span', { className: 'hv-count' }, String(app.requests.length))),
         h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'flows' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('flows') }, t('flows'), h('span', { className: 'hv-count' }, String(app.flows.length))),
         h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'cases' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('cases') }, t('cases'), h('span', { className: 'hv-count' }, String((app.cases || []).length))),
         h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'suites' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('suites') }, t('suites'), h('span', { className: 'hv-count' }, String((app.suites || []).length))),
+        h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'reports' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('reports') }, t('reports'), h('span', { className: 'hv-count' }, String((app.testRuns || []).length))),
         h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'history' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('history') }, t('history'), h('span', { className: 'hv-count' }, String(app.history.length))),
       ),
       h(
@@ -74,8 +75,10 @@ export function Sidebar({ app, onManageEnvironments, onCreateProject }) {
             ? h('div', { className: 'hv-hint hv-flow-tools-hint' }, t('noCasesHint'))
             : mode === 'suites'
               ? h('div', { className: 'hv-hint hv-flow-tools-hint' }, t('noSuitesHint'))
-              : h('div', { className: 'hv-search' }, h(Icon, { name: 'search', size: 14 }), h(TextInput, { value: search, placeholder: t('searchPlaceholder'), onChange: (event) => setSearch(event.target.value) })),
-        h('button', {
+              : mode === 'reports'
+                ? h('div', { className: 'hv-hint hv-flow-tools-hint' }, t('reportHint'))
+                : h('div', { className: 'hv-search' }, h(Icon, { name: 'search', size: 14 }), h(TextInput, { value: search, placeholder: t('searchPlaceholder'), onChange: (event) => setSearch(event.target.value) })),
+        mode === 'reports' ? null : h('button', {
           type: 'button',
           className: 'hv-iconbtn hv-iconbtn-primary',
           title: mode === 'flows' || mode === 'graph' ? t('newFlow') : mode === 'cases' ? t('newCase') : mode === 'suites' ? t('newSuite') : t('newRequest'),
@@ -215,7 +218,13 @@ export function Sidebar({ app, onManageEnvironments, onCreateProject }) {
                       }, h(Icon, { name: 'trash', size: 13 }))),
                   )),
               )
-              : h(
+              : mode === 'reports'
+                ? h(
+                  'div',
+                  { className: 'hv-list' },
+                  h('div', { className: 'hv-hint hv-flow-tools-hint' }, t('reportHint')),
+                )
+                : h(
           'div',
           { className: 'hv-list' },
           app.history.length === 0

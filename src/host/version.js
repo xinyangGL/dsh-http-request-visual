@@ -1,3 +1,3 @@
-export const VERSION = '0.3.0'
+export const VERSION = '0.3.1'
 export const CLIENT_ID = 'http-request-visual'
 export const ROUTE_PREFIX = '/api/dsh-http-visual'

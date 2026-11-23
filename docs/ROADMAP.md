@@ -43,7 +43,7 @@
 - [x] 同一流程并发运行返回 409 `run_in_progress`；重启遗留 running 记录标 `interrupted`
 - [x] primitive extract 值打码；59 用例、构建与文档同步
 
-## 0.3.0（当前）
+## 0.3.0（已发布）
 
 - [x] schema v5：新增 `cases` / `suites`，请求补 `key` / `tags` / `status` / `notes` / `lastVerifiedAt`；v4 升级先备份 `.v4.bak`
 - [x] 单一 runs 实体：同一个运行引擎与 `flowRuns` 表承载 `flow | suite | case`，运行写 `targetKind` / `suiteId` / `caseId`，Flow 保留为兼容入口
@@ -52,13 +52,14 @@
 - [x] 第 6/7 个 agent 工具：`http_visual_context` 与 `http_visual_test`（summary / failures / full 预算）
 - [x] `http_visual_save` 支持 `mode` / `key` / `tags` / `status` / `notes`；`http_visual_list` 支持 tag / status / stale / detail
 - [x] 测试 UI：用例/套件列表与编辑器、运行全部/只跑失败/按标签、项目记忆条、请求记忆字段与近况
-- [x] 64 用例（7 个文件）、真实 GUI 用例/套件 E2E、构建与文档同步
+- [x] 65 用例（7 个文件）、真实 GUI 用例/套件 E2E、构建与文档同步
 
-## 0.3.1
+## 0.3.1（当前）
 
-- [ ] 数据行迭代（0.3.0 先定 schema，0.3.1 做 UI/执行）
-- [ ] headless CLI `bin/run-suite`：读 store、输出 JSON/JUnit、退出码
-- [ ] 报告页、基线对比、失败 flake 标记
+- [x] 数据行：用例 `rows`（≤50 行、每行 ≤30 变量）在用例与套件中按行展开为稳定步骤，报告带 `rowId` / `rowName`
+- [x] headless CLI `bin/run-suite.mjs`（bin 名 `dsh-http-visual-run-suite`）：读 store、JSON/JUnit、`all|failed|tag|case`、退出码 0/1/2
+- [x] 报告页：最近运行、基线对比（新增失败/已修复/仍失败/耗时变化）、步骤级与整体 flake 标记
+- [x] 70 用例（8 个文件，含 CLI 3 个）、真实 GUI 数据行与报告页 E2E、构建与文档同步
 
 ## 0.4.0
 

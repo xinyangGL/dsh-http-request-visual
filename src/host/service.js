@@ -661,6 +661,23 @@ export async function updateCase(id, patch) {
         return variable
       })
     }
+    if (Array.isArray(clean.rows)) {
+      merged.rows = clean.rows.map((row) => {
+        if (!isObject(row) || !Array.isArray(row.variables)) return row
+        const previous = (existing.rows || []).find((item) => item.id === row.id) || null
+        if (previous === null) return row
+        return {
+          ...row,
+          variables: row.variables.map((variable) => {
+            if (variable.masked === true && (variable.value === '' || variable.value === undefined || variable.value === '***')) {
+              const old = previous.variables.find((item) => item.key === variable.key)
+              return old === undefined ? variable : { ...variable, value: old.value }
+            }
+            return variable
+          }),
+        }
+      })
+    }
     const normalized = normalizeCase({ ...merged, id: existing.id, projectId: existing.projectId, createdAt: existing.createdAt })
     normalized.rev = existing.rev + 1
     assertCaseKey(draft, existing.projectId, normalized.key, existing.id)

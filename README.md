@@ -12,7 +12,7 @@ dsh plugin --profile desktop add link:C:/workspace/dsh-http-request-visual
 
 # 或发布包
 npm pack
-dsh plugin --profile desktop add dsh-http-request-visual-0.3.0.tgz
+dsh plugin --profile desktop add dsh-http-request-visual-0.3.1.tgz
 ```
 
 安装后重启 DeepSeek Harness，侧边栏出现「接口台」。要求 DSH >= 0.2.2-rc.5。
@@ -45,6 +45,12 @@ dsh plugin --profile desktop add dsh-http-request-visual-0.3.0.tgz
 
 用例和套件复用与流程相同的运行引擎和运行记录，agent 可以用 http_visual_test 运行、列出或取 JSON 报告。
 
+## 数据行、报告与 CLI
+
+1. 用例的「数据行」为同一请求准备多组变量（如 alice / bob）；运行时每行展开为一个独立步骤，报告按行名区分。套件引用该用例时同样按行展开。
+2. 侧边栏「报告」列出最近运行，选中后显示基线、对比（新增失败 / 已修复 / 仍失败 / 耗时变化）与步骤级 flake 标记。
+3. headless 运行同一套件：`dsh-http-visual-run-suite --suite <id|key|name> --format junit --out report.xml`；退出码 0 通过、1 失败/取消/中断、2 用法或运行错误。
+
 ## 空间与业务图
 
 1. 侧边栏切到「业务图」，选一个流程。画布上实线是流程顺序边（带步骤号），紫色虚线是提取变量到下游 `{{var}}` 的依赖边，右侧泳道是尚未编排进流程的请求。
@@ -64,6 +70,9 @@ dsh plugin --profile desktop add dsh-http-request-visual-0.3.0.tgz
 - **断言**：状态码、JSON 路径、响应头、正文、耗时；结果逐条 pass/fail，历史保留摘要。
 - **流程编排**：项目内有序步骤复用已保存请求；步骤级变量、附加断言、间隔、失败后停止；跨步骤提取变量并用 `{{var}}` 串联；每次运行持久化完整时间线（入参/出参/断言/提取/错误），可回看历史运行。
 - **用例与套件**：用例 = 一个请求 + 断言/提取/变量；套件 = 有序用例或请求步骤，支持运行全部、只跑失败、按标签运行与失败后停止；三种目标共用同一运行引擎。
+- **数据行**：一个用例可带多行变量，运行与套件引用都按行展开为稳定步骤，报告带 `rowId` / `rowName`；最多 50 行、每行 30 个变量。
+- **报告与基线**：报告页与 JSON 报告提供基线对比（新增失败/已修复/仍失败/耗时变化）和最近 10 次运行的 flake 标记。
+- **headless CLI**：`dsh-http-visual-run-suite` 读同一 store，支持 `all|failed|tag|case`、JSON/JUnit 与退出码，便于 CI。
 - **接口记忆**：请求/用例/套件可带 key、tags、status、notes 与 lastVerifiedAt；成功的运行才写验证时间，项目记忆摘要汇总最近变更、失败与待验证资产。
 - **业务图**：React Flow + dagre 自动布局，每个流程步骤一个节点（同一请求出现两次也分开），顺序边/变量边/未编排泳道；运行中实时 overlay（排队中/发送中），结束后按步骤回放节点状态与耗时，工具栏可重播；布局、人工标注与静音边持久化，带 `layoutRev` 乐观锁。
 - **互操作**：cURL 导入/导出（保留 `{{var}}`）、Postman v2.1 collection 导入。
@@ -100,7 +109,7 @@ dsh plugin --profile desktop add dsh-http-request-visual-0.3.0.tgz
 
 - 数据文件：`~/.dsh/http-request-visual/store.json`（可用 `DSH_HOME` 或 `DSH_HTTP_VISUAL_DIR` 覆盖），权限 0600。
 - 历史保存请求模板（`{{var}}` 不展开）与响应样本（每项目最多 200 条，正文样本 4KB）。
-- 流程、用例、套件、运行记录与业务图布局同样落库；schema v4→v5 升级会先备份 `store.json.v4.bak`。每次运行最多保留 100 条步骤样本，响应样本 4KB，secret 步骤变量与敏感提取值在读取时打码。
+- 流程、用例、套件、运行记录与业务图布局同样落库；schema v4→v5 升级会先备份 `store.json.v4.bak`。每次运行最多保留 500 条步骤样本，响应样本 4KB，secret 步骤变量、行变量与敏感提取值在读取时打码。
 - `authorization`、`cookie`、`x-api-key` 等敏感头在落库前替换为 `***`。
 - 卸载：删除依赖并移除 `bundle` 条目，重启；数据目录可手动删除，插件不会自动清除。
 
@@ -121,7 +130,7 @@ npm run build        # src/client/*.jsx -> client.js
 npm test             # node:test 单测与 smoke
 ```
 
-Host 半在 `src/host/`，纯 node: 内置模块，无运行时依赖。客户端产物 `client.js` 入库，安装时无需构建；React Flow 与 dagre 作为 devDependencies 打包进 `client.js`（gzip 约 154KB）。
+Host 半在 `src/host/`，纯 node: 内置模块，无运行时依赖。客户端产物 `client.js` 入库，安装时无需构建；React Flow 与 dagre 作为 devDependencies 打包进 `client.js`（gzip 约 158KB）。
 
 ## 文档
 

@@ -130,6 +130,10 @@ export function emptyFlowStep(requestId) {
   return { id: '', requestId: requestId || null, caseId: null, name: '', enabled: true, delayMs: 0, variables: [], assertions: [], extract: [] }
 }
 
+export function emptyCaseRow() {
+  return { id: '', name: '', variables: [] }
+}
+
 export function emptyCase(projectId) {
   return {
     id: '',
@@ -142,6 +146,7 @@ export function emptyCase(projectId) {
     assertions: [],
     extract: [],
     variables: [],
+    rows: [],
     notes: [],
     purpose: '',
     expectation: '',
@@ -161,6 +166,11 @@ export function fromServerCase(testCase) {
     assertions: Array.isArray(testCase.assertions) ? testCase.assertions : [],
     extract: Array.isArray(testCase.extract) ? testCase.extract : [],
     variables: Array.isArray(testCase.variables) ? testCase.variables : [],
+    rows: (Array.isArray(testCase.rows) ? testCase.rows : []).map((row) => ({
+      ...emptyCaseRow(),
+      ...row,
+      variables: Array.isArray(row.variables) ? row.variables : [],
+    })),
     notes: Array.isArray(testCase.notes) ? testCase.notes : [],
   }
 }

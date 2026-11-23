@@ -37,6 +37,12 @@ Restart the web UI, then open **API Console** in the sidebar.
 
 Cases and suites reuse the same run engine and run records as flows; agents can run, list or export a JSON report with `http_visual_test`.
 
+## Data rows, reports and CLI
+
+1. A case can carry **data rows** (for example alice / bob), each with its own variables. A run expands one stable step per row, and the run/report keeps the row name; suites referencing the case expand the same way.
+2. **Reports** lists recent runs with a baseline, a comparison (new failures / fixed / still failing / duration change) and per-step flake badges.
+3. Run the same suite headlessly: `dsh-http-visual-run-suite --suite <id|key|name> --format junit --out report.xml`; exit code 0 passed, 1 failed/cancelled/interrupted, 2 usage or runtime error.
+
 ## Spaces and the business graph
 
 1. Switch the sidebar to **Graph** and pick a flow. Solid edges are flow order (with step numbers), violet dashed edges are extracted variables consumed by later `{{var}}` references, and the right lane holds requests not yet in the flow.
@@ -58,6 +64,9 @@ The graph is not a low-code workflow platform: no conditions, branches, parallel
 - cURL import/export, Postman Collection v2 import.
 - Ordered flows over saved requests: step-level variables, extra assertions, delay, stop-on-failure, cross-step variable extraction and persisted run timelines (request, response, assertions, extracted values, errors).
 - Cases and suites: a case is one request plus assertions, extraction and variables; a suite is ordered case or request steps with run-all, failed-only, tag selection and stop-on-failure. All three targets share one run engine.
+- Case data rows: up to 50 rows of up to 30 variables each expand into stable steps (`rowId` / `rowName` in runs and reports).
+- Reports and baselines: baseline comparison (new failures / fixed / still failing / duration change) and flake badges over the last 10 runs.
+- Headless CLI: `dsh-http-visual-run-suite` reads the same store, supports `all|failed|tag|case`, JSON/JUnit and exit codes for CI.
 - Memory on requests, cases and suites: `key`, `tags`, `status`, `notes` and `lastVerifiedAt` (written only by passing runs); the project memory summary lists recent changes, failures and stale assets.
 - Business graph: React Flow + dagre layout, sequence/variable edges, unplanned lane, live run overlay and step-by-step replay; layout, annotations and mutes persist with `layoutRev` optimistic locking.
 - Secrets are masked in every read path; store file is 0600.
@@ -89,7 +98,7 @@ npm test
 npm run smoke
 ```
 
-Host code lives in `src/host/`, the panel in `src/client/` (bundled to `client.js` by esbuild). React Flow and dagre are devDependencies bundled into `client.js` (about 154KB gzip).
+Host code lives in `src/host/`, the panel in `src/client/` (bundled to `client.js` by esbuild). React Flow and dagre are devDependencies bundled into `client.js` (about 158KB gzip).
 
 ## License
 

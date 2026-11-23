@@ -144,6 +144,9 @@
   "assertions": [{ "type": "status", "op": "eq", "expected": "200" }],
   "extract": [{ "variable": "token", "from": "json", "path": "token" }],
   "variables": [], "notes": [], "purpose": "", "expectation": "", "description": "",
+  "rows": [
+    { "id": "row_...", "name": "alice", "variables": [{ "key": "username", "value": "alice", "secret": false, "enabled": true }] }
+  ],
   "lastVerifiedAt": "...", "lastRun": { "id": "run_...", "status": "passed" },
   "rev": 1, "createdAt": "...", "updatedAt": "..."
 }
@@ -151,6 +154,7 @@
 
 - `key` 项目内唯一（409 `duplicate_key`）；`name` 可重复。
 - 运行用例走与流程相同的运行引擎，run 的 `targetKind` 为 `case`，`flowId` 指向用例 id。
+- `rows` 可选：每行一组变量，用例运行与套件引用都按行展开为独立步骤，`stepId` 为 `<base>__<rowId>`，运行与报告带 `rowId` / `rowName`。最多 50 行、每行 30 个变量；无变量的行忽略；secret 值读取时打码，PATCH 回写掩码时保留原值。无 `rows` 时保持单步行为。
 
 ## Suite
 
@@ -186,7 +190,8 @@
   "environmentId": "e_...", "environmentName": "Dev", "stopOnFailure": true,
   "variables": { "token": "..." }, "startedAt": "...", "finishedAt": "...", "ms": 312,
   "steps": [{
-    "index": 0, "stepId": "s_...", "requestId": "r_login", "caseId": null, "name": "登录取 token",
+    "index": 0, "stepId": "s_...", "requestId": "r_login", "caseId": null,
+    "rowId": null, "rowName": "", "name": "登录取 token",
     "method": "POST", "url": "https://.../login", "skipped": false, "notRun": false, "queued": false, "phase": "passed", "ok": true,
     "status": 200, "ms": 120, "size": 88,
     "assertions": { "passed": 1, "total": 1, "results": [] },
@@ -208,6 +213,24 @@
 - `source`：`panel | agent`。
 - 列表接口返回 `publicRunSummary`（不含 steps 正文），详情接口返回 `publicRun`（步骤请求/响应头、请求 URL query、`variables` 与敏感 `extract` 值均再打码）。
 - 失败或取消步骤 `error.code`：`assertion_failed | extract_failed | request_not_found | cancelled` 或发送引擎错误码；未执行步骤 `error` 为 null。
+- 单次运行最多保留 500 步（数据行展开后可能多于套件步骤数）。
+
+## Run report
+
+`GET /runs/:id/report?format=json` 在运行与步骤之外返回对比信息：
+
+```json
+{
+  "schemaVersion": 1,
+  "run": { "id": "run_...", "status": "failed", "suiteSelection": "failed" },
+  "baseline": { "runId": "run_...", "status": "failed", "startedAt": "...", "ms": 19, "suiteSelection": "all" },
+  "comparison": { "newFailures": 0, "fixed": 0, "stillFailing": 1, "newSteps": 0, "removedSteps": 0, "durationDeltaMs": 8 },
+  "flake": { "historyCount": 10, "flakySteps": [], "failingSteps": 1 },
+  "steps": [{ "rowId": "row_...", "rowName": "alice", "baseline": null, "flake": { "state": "new", "runs": 1, "passes": 1, "failures": 0, "transitions": 0 } }]
+}
+```
+
+基线取同目标的最近一次已完成运行；`select=failed` 的基线取最近一次 `all` / `failed` 运行，`case` / `tag` 只与同选择比较。失败步骤按稳定 `stepId`（含行后缀）匹配。步骤 `baseline.change` 为 `new | fixed | still-failing | regressed | changed | unchanged`；步骤 `flake.state` 为 `new | stable | failing | flaky`，统计最近 10 次运行。
 
 ## Graph
 

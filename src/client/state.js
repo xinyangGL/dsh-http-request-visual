@@ -659,9 +659,9 @@ export function useApp() {
   }, [refresh, notify])
 
   const selectMode = useCallback((next) => {
-    const normalized = ['flows', 'history', 'graph', 'cases', 'suites'].includes(next) ? next : 'requests'
+    const normalized = ['flows', 'history', 'graph', 'cases', 'suites', 'reports'].includes(next) ? next : 'requests'
     setMode(normalized)
-    if (normalized === 'cases' || normalized === 'suites') loadTestRuns(projectRef.current)
+    if (normalized === 'cases' || normalized === 'suites' || normalized === 'reports') loadTestRuns(projectRef.current)
     if (normalized === 'graph' && mode !== 'graph') {
       const flows = store && Array.isArray(store.flows) ? store.flows : []
       const projectFlows = flows.filter((item) => item.projectId === projectRef.current)
@@ -952,6 +952,7 @@ export function useApp() {
       assertions: current.assertions || [],
       extract: current.extract || [],
       variables: current.variables || [],
+      rows: current.rows || [],
       notes: current.notes || [],
       purpose: current.purpose || '',
       expectation: current.expectation || '',

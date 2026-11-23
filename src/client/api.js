@@ -181,7 +181,7 @@ export const api = {
     return request('/runs' + query({ projectId, targetKind: options && options.targetKind, status: options && options.status, suiteId: options && options.suiteId, limit: options && options.limit }))
   },
   runReport(id) {
-    return request('/runs/' + encodeURIComponent(id) + '/report')
+    return request('/runs/' + encodeURIComponent(id) + '/report').then((data) => (data && data.report ? data.report : data))
   },
   getRun(id) {
     return request('/runs/' + encodeURIComponent(id))

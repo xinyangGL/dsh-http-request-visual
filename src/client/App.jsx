@@ -12,6 +12,7 @@ import { Inspector } from './components/Inspector.jsx'
 import { RunDrawer } from './components/RunDrawer.jsx'
 import { CasesView } from './components/CasesView.jsx'
 import { SuitesView } from './components/SuitesView.jsx'
+import { ReportsView } from './components/ReportsView.jsx'
 import { EnvironmentModal } from './components/EnvironmentModal.jsx'
 import { Icon, Modal, Field, TextInput, Select, Toast, Spinner } from './components/ui.jsx'
 import { fromServer } from './model.js'
@@ -96,7 +97,9 @@ export function App() {
           ? h('div', { className: 'hv-test-main' }, h(CasesView, { app }))
           : app.mode === 'suites'
             ? h('div', { className: 'hv-test-main' }, h(SuitesView, { app }))
-            : app.mode === 'graph'
+            : app.mode === 'reports'
+              ? h('div', { className: 'hv-test-main' }, h(ReportsView, { app }))
+              : app.mode === 'graph'
           ? h('div', { className: 'hv-graph-layout' },
             h('div', { className: 'hv-graph-cell hv-graph-canvas-cell' }, h(GraphView, { app })),
             h('div', { className: 'hv-graph-cell hv-graph-inspector-cell' }, h(Inspector, { app })),

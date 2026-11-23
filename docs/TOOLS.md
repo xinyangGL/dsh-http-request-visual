@@ -193,8 +193,22 @@
 }
 ```
 
-- `action=report` 返回 JSON 报告 schemaVersion 1，含运行、项目、步骤、断言、提取与变量。
+- `action=report` 返回 JSON 报告 schemaVersion 1，含运行、项目、步骤（带 `rowId` / `rowName`）、断言、提取与变量，以及 `baseline` / `comparison` / `flake` 对比信息。
 - 目标不存在：404 `case_not_found` / `suite_not_found`；未给目标：400 `target_required`。
+
+## CLI：dsh-http-visual-run-suite
+
+headless 运行套件，读取同一个 store（可用 `DSH_HTTP_VISUAL_DIR` / `DSH_HOME` 指向其他数据目录）：
+
+```bash
+dsh-http-visual-run-suite --suite regression --project demo --format junit --out report.xml
+dsh-http-visual-run-suite --suite su_... --select failed --verbose
+```
+
+- `--suite` 接受 id、key 或名称；项目内只有一个套件时可省略。
+- `--select all|failed|tag|case`，`--tag` 配 tag，`--case` 配 case id/key/name。
+- `--format json|junit`（默认 json）；`--out` 写文件，否则 stdout。
+- 退出码：0 通过，1 失败/取消/中断，2 用法或运行错误。
 
 ## 示例
 

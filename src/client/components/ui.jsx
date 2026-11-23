@@ -31,6 +31,7 @@ const PATHS = {
   info: 'M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12z M8 7v4 M8 5v.5',
   alert: 'M8 2l6 11H2z M8 6v4 M8 11v.5',
   server: 'M3 3h10v4H3z M3 9h10v4H3z M5 5h.5 M5 11h.5',
+  chart: 'M3 13h10 M4 13V8 M8 13V4 M12 13V6',
 }
 
 export function Icon({ name, size = 16, className = '' }) {

@@ -1,0 +1,111 @@
+import test, { after } from 'node:test'
+import assert from 'node:assert/strict'
+import http from 'node:http'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { execFile } from 'node:child_process'
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-http-visual-cli-'))
+const dataDir = path.join(root, 'data')
+process.env.DSH_HTTP_VISUAL_DIR = dataDir
+process.env.DSH_HOME = path.join(root, 'home')
+const workspace = path.join(root, 'workspace')
+fs.mkdirSync(workspace, { recursive: true })
+
+const target = http.createServer((req, res) => {
+  res.writeHead(200, { 'content-type': 'application/json' })
+  res.end(JSON.stringify({ ok: true, id: 'u1' }))
+})
+await new Promise((resolve) => target.listen(0, '127.0.0.1', resolve))
+const targetBase = 'http://127.0.0.1:' + target.address().port
+
+const service = await import('../src/host/service.js')
+const created = await service.createRequest({
+  projectRef: workspace,
+  cwd: workspace,
+  sessionId: 'sess_cli',
+  input: {
+    name: 'CLI request',
+    method: 'GET',
+    url: targetBase + '/json',
+    assertions: [{ type: 'status', op: 'eq', expected: '200' }],
+  },
+})
+const requestId = created.request.id
+const passingCase = await service.createCase({
+  projectRef: workspace,
+  cwd: workspace,
+  sessionId: 'sess_cli',
+  input: { key: 'cli-passing', name: 'CLI passing', requestId },
+})
+const passingSuite = await service.createSuite({
+  projectRef: workspace,
+  cwd: workspace,
+  sessionId: 'sess_cli',
+  input: { key: 'cli-suite', name: 'CLI suite', steps: [{ caseId: passingCase.case.id }] },
+})
+const failingCase = await service.createCase({
+  projectRef: workspace,
+  cwd: workspace,
+  sessionId: 'sess_cli',
+  input: {
+    key: 'cli-failing',
+    name: 'CLI failing',
+    requestId,
+    assertions: [{ type: 'status', op: 'eq', expected: '500' }],
+  },
+})
+await service.createSuite({
+  projectRef: workspace,
+  cwd: workspace,
+  sessionId: 'sess_cli',
+  input: { key: 'cli-failing-suite', name: 'CLI failing suite', steps: [{ caseId: failingCase.case.id }] },
+})
+
+after(() => {
+  target.closeAllConnections()
+  target.close()
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+function runCli(args) {
+  return new Promise((resolve) => {
+    execFile(process.execPath, ['bin/run-suite.mjs', ...args], {
+      cwd: path.resolve('.'),
+      env: { ...process.env, DSH_HTTP_VISUAL_DIR: dataDir, DSH_HOME: path.join(root, 'home') },
+      encoding: 'utf8',
+      timeout: 60000,
+    }, (error, stdout, stderr) => {
+      const status = error === null ? 0 : (typeof error.code === 'number' ? error.code : 2)
+      resolve({ status, stdout, stderr })
+    })
+  })
+}
+
+test('run-suite prints a JSON report and exits zero when the suite passes', async () => {
+  const result = await runCli(['--suite', 'cli-suite'])
+  assert.equal(result.status, 0, result.stderr)
+  const report = JSON.parse(result.stdout)
+  assert.equal(report.run.status, 'passed')
+  assert.equal(report.run.suiteId, passingSuite.suite.id)
+  assert.equal(report.steps[0].caseId, passingCase.case.id)
+  assert.equal(report.comparison.newFailures, 0)
+})
+
+test('run-suite emits JUnit XML for CI', async () => {
+  const result = await runCli(['--suite', 'cli-suite', '--format', 'junit'])
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stdout, /<testsuites tests="1" failures="0"/)
+  assert.match(result.stdout, /<testcase classname="CLI suite" name="CLI passing"/)
+})
+
+test('run-suite exits one for a failing suite and supports a case filter', async () => {
+  const result = await runCli(['--suite', 'cli-failing-suite', '--select', 'case', '--case', 'cli-failing'])
+  assert.equal(result.status, 1, result.stderr)
+  const report = JSON.parse(result.stdout)
+  assert.equal(report.run.status, 'failed')
+  assert.equal(report.run.suiteSelection, 'case')
+  assert.equal(report.steps.length, 1)
+  assert.equal(report.steps[0].ok, false)
+})

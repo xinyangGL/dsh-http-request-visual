@@ -297,6 +297,28 @@ export function normalizeFlow(input, defaults = {}) {
   }
 }
 
+const MAX_CASE_ROWS = 50
+const MAX_ROW_VARIABLES = 30
+
+export function normalizeCaseRows(input) {
+  const list = Array.isArray(input) ? input : []
+  const out = []
+  const seen = new Set()
+  for (let index = 0; index < list.length && out.length < MAX_CASE_ROWS; index += 1) {
+    const row = isObject(list[index]) ? list[index] : null
+    if (row === null) continue
+    const name = str(row.name, '').trim().slice(0, 80)
+    const variables = normalizeVariableRows(row.variables).slice(0, MAX_ROW_VARIABLES)
+    if (name === '' && variables.length === 0) continue
+    let id = str(row.id, '').trim()
+    if (id === '' || seen.has(id)) id = newId('row')
+    while (seen.has(id)) id = newId('row')
+    seen.add(id)
+    out.push({ id, name, variables })
+  }
+  return out
+}
+
 export function normalizeCase(input, defaults = {}) {
   const source = isObject(input) ? input : {}
   const projectId = str(source.projectId, str(defaults.projectId, ''))
@@ -316,6 +338,7 @@ export function normalizeCase(input, defaults = {}) {
       .map(normalizeExtractor)
       .filter((item) => item.variable !== ''),
     variables: normalizeVariableRows(source.variables),
+    rows: normalizeCaseRows(source.rows),
     notes: normalizeNotes(source.notes),
     purpose: str(source.purpose, ''),
     expectation: str(source.expectation, ''),
@@ -373,6 +396,8 @@ function normalizeRunStep(input, index) {
     stepId: str(step.stepId, ''),
     requestId: step.requestId === null || step.requestId === undefined ? null : String(step.requestId),
     caseId: step.caseId === null || step.caseId === undefined || step.caseId === '' ? null : String(step.caseId),
+    rowId: str(step.rowId, ''),
+    rowName: str(step.rowName, ''),
     name: str(step.name, ''),
     method: normalizeMethod(step.method || step.request?.method),
     url: str(step.url, str(step.request?.url, '')),
@@ -418,7 +443,7 @@ export function normalizeRun(input) {
     startedAt: str(run.startedAt, nowIso()),
     finishedAt: str(run.finishedAt, str(run.startedAt, nowIso())),
     ms: typeof run.ms === 'number' ? run.ms : 0,
-    steps: (Array.isArray(run.steps) ? run.steps : []).slice(0, 100).map(normalizeRunStep),
+    steps: (Array.isArray(run.steps) ? run.steps : []).slice(0, 500).map(normalizeRunStep),
     error: run.error === undefined ? null : run.error,
   }
 }
@@ -657,6 +682,12 @@ export function publicCase(item) {
       : [],
     assertions: Array.isArray(item.assertions) ? item.assertions.map((row) => ({ ...row })) : [],
     extract: Array.isArray(item.extract) ? item.extract.map((row) => ({ ...row })) : [],
+    rows: (Array.isArray(item.rows) ? item.rows : []).map((row) => ({
+      ...row,
+      variables: (Array.isArray(row.variables) ? row.variables : []).map((variable) => (isObject(variable) && variable.secret === true
+        ? { ...variable, value: '***', masked: true }
+        : { ...variable })),
+    })),
     notes: Array.isArray(item.notes) ? item.notes.map((row) => ({ ...row })) : [],
   }
 }
