@@ -4,8 +4,9 @@
 
 - Canvas v2: the graph toolbar switches between one-node-per-step and an
   aggregated requests view; repeated steps collapse into one node with
-  `#1–3 ×2`, sequence/variable edges merge by node pair, and unplanned
-  requests stay in their own lane.
+  `#1–3 ×2` (or `#1, #3 ×2` when the steps are not contiguous); sequence
+  and variable edges merge by node pair, and unplanned requests stay in their
+  own lane.
 - Live runs and replay now share one timeline model (`src/client/timeline.js`):
   the graph, inspector and run drawer all render the same cursor-limited run
   view. Live runs can be paused and resumed, completed runs can be scrubbed or
@@ -19,8 +20,13 @@
   for requests/cases/suites based on method, path and name; the panel's
   "Suggestions" dialog applies one proposal at a time through
   `POST /suggestions/apply` and never writes automatically.
-- Tests: 73 cases across 8 files, adding shared-timeline, requests-view
-  aggregation and suggestions propose/apply coverage.
+- Aggregate replay keeps every occurrence of a repeated request in the count:
+  at replay 1/3 a request used at steps 1 and 3 reports `1/2`, not `1/1`.
+  Cancelled, not-run and skipped steps render as warning states instead of
+  failures, and skipped steps render without throwing.
+- Tests: 74 cases across 8 files, adding shared-timeline, requests-view
+  aggregation, cancelled/not-run classification and suggestions propose/apply
+  coverage.
 
 ## 0.3.1 - 2026-11-23
 

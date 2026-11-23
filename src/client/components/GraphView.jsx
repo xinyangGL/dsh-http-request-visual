@@ -33,7 +33,9 @@ function stepLabel(data) {
     : (data.stepIndex > 0 ? [data.stepIndex] : [])
   if (indexes.length === 0) return ''
   if (indexes.length === 1) return '#' + indexes[0]
-  return '#' + indexes[0] + '–' + indexes[indexes.length - 1]
+  const contiguous = indexes.every((value, index) => index === 0 || value === indexes[index - 1] + 1)
+  if (contiguous) return '#' + indexes[0] + '–' + indexes[indexes.length - 1]
+  return indexes.map((value) => '#' + value).join(', ')
 }
 
 function RequestNode({ data, selected }) {
@@ -41,14 +43,18 @@ function RequestNode({ data, selected }) {
   const run = data.runStep
   const aggregate = data.aggregate === true && run && Number(run.count) > 0
   const failed = run && (aggregate ? Number(run.failed) > 0 : (run.ok === false && run.skipped !== true && run.cancelled !== true && run.notRun !== true))
-  const skipped = run && !aggregate && (run.skipped === true || run.cancelled === true || run.notRun === true)
+  const cancelled = run && aggregate && Number(run.cancelled) > 0
+  const notRun = run && aggregate && (Number(run.notRun) > 0 || run.phase === 'notRun')
+  const inactive = run && (aggregate
+    ? (cancelled || notRun || Number(run.skipped) > 0)
+    : (run.skipped === true || run.cancelled === true || run.notRun === true))
   const live = run && (run.queued === true || run.phase === 'queued' || run.phase === 'running' || run.phase === 'sending' || run.phase === 'delaying' || Number(run.queued) > 0)
   const classes = [
     'hv-node',
     selected ? 'hv-node-selected' : '',
     data.orphan ? 'hv-node-orphan' : '',
     failed ? 'hv-node-fail' : '',
-    skipped ? 'hv-node-skip' : '',
+    inactive ? 'hv-node-skip' : '',
     live ? 'hv-node-run' : '',
   ].filter(Boolean).join(' ')
   const status = run && run.response && run.response.status
@@ -58,7 +64,11 @@ function RequestNode({ data, selected }) {
   let foot = ''
   if (run) {
     if (aggregate) {
-      foot = t('stepProgress', { done: run.executed, total: run.count }) + ' · ' + formatMs(run.ms)
+      const phaseText = cancelled
+        ? t('stepCancelled')
+        : (notRun ? t('stepNotRun') : (Number(run.skipped) > 0 ? t('stepSkipped') : ''))
+      foot = (phaseText !== '' ? phaseText + ' · ' : '')
+        + t('stepProgress', { done: run.executed, total: run.count }) + ' · ' + formatMs(run.ms)
     } else if (run.queued === true || run.phase === 'queued') {
       foot = t('stepQueued')
     } else if (run.phase === 'sending' || run.phase === 'delaying') {
@@ -67,7 +77,7 @@ function RequestNode({ data, selected }) {
       foot = t('stepCancelled')
     } else if (run.notRun === true) {
       foot = t('stepNotRun')
-    } else if (skipped) {
+    } else if (run.skipped === true) {
       foot = t('stepSkipped')
     } else {
       foot = formatMs(run.ms)
@@ -94,7 +104,7 @@ function RequestNode({ data, selected }) {
     h(
       'div',
       { className: 'hv-node-foot' },
-      h('span', { className: live ? 'hv-node-run-live' : (failed ? 'hv-node-run-bad' : 'hv-node-run-ok') }, foot),
+      h('span', { className: live ? 'hv-node-run-live' : (failed ? 'hv-node-run-bad' : (inactive ? 'hv-node-run-skip' : 'hv-node-run-ok')) }, foot),
       entries.length > 0
         ? h('span', {
           className: 'hv-node-vars',

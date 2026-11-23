@@ -443,6 +443,7 @@
 .hv-node-foot { display: flex; align-items: center; gap: 5px; min-height: 13px; margin-top: auto; font-size: 10px; color: var(--hv-muted); }
 .hv-node-run-ok { color: var(--hv-ok); }
 .hv-node-run-bad { color: var(--hv-danger); }
+.hv-node-run-skip { color: var(--hv-warn); }
 .hv-node-vars { margin-left: auto; color: var(--hv-violet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hv-node-handle { width: 7px; height: 7px; background: var(--hv-panel); border: 1px solid var(--hv-muted); }
 

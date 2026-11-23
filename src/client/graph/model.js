@@ -357,7 +357,7 @@ function requestsView(options, shared) {
     const node = nodes.find((item) => item.id === group.nodeId)
     if (!node) continue
     node.data.stepIndexes = group.indexes
-    node.data.runStep = aggregateRunSteps(group.runSteps)
+    node.data.runStep = aggregateRunSteps(group.runSteps, group.steps.length)
     const selected = (selectedRequestId !== '' && group.request.id === selectedRequestId)
       || (selectedStepId !== '' && group.steps.some((step) => step && step.id === selectedStepId))
     node.selected = selected

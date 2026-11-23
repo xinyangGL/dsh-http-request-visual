@@ -38,13 +38,24 @@ function stepDone(step) {
   return step && step.phase !== 'queued' && step.notRun !== true && step.skipped !== true
 }
 
-export function aggregateRunSteps(steps) {
+function stepFailed(step) {
+  if (!step) return false
+  if (step.cancelled === true || step.notRun === true || step.skipped === true) return false
+  if (step.phase === 'cancelled' || step.phase === 'notRun' || step.phase === 'skipped') return false
+  return step.ok === false || step.phase === 'failed' || step.status === 'failed'
+}
+
+export function aggregateRunSteps(steps, total) {
   const list = (Array.isArray(steps) ? steps : []).filter(Boolean)
   if (list.length === 0) return null
+  const expected = Number.isFinite(Number(total)) && Number(total) >= 0
+    ? Math.max(list.length, Math.floor(Number(total)))
+    : list.length
   const done = list.filter(stepDone)
-  const failed = done.filter((step) => step.ok === false || step.phase === 'failed' || step.status === 'failed')
+  const failed = done.filter(stepFailed)
   const cancelled = list.filter((step) => step.cancelled === true || step.phase === 'cancelled')
   const skipped = list.filter((step) => step.skipped === true)
+  const notRun = list.filter((step) => step.notRun === true || step.phase === 'notRun')
   const queued = list.filter((step) => step.phase === 'queued' && step.notRun !== true)
   const running = list.filter((step) => step.phase === 'delaying' || step.phase === 'sending')
   const ms = done.reduce((sum, step) => sum + (Number(step.ms) || 0), 0)
@@ -56,20 +67,23 @@ export function aggregateRunSteps(steps) {
   else if (cancelled.length > 0) phase = 'cancelled'
   else if (running.length > 0) phase = 'running'
   else if (queued.length > 0) phase = 'queued'
-  else if (skipped.length === list.length) phase = 'skipped'
+  else if (skipped.length > 0) phase = 'skipped'
+  else if (done.length === 0 && notRun.length > 0) phase = 'notRun'
   const status = last && last.response && Number.isInteger(last.response.status)
     ? last.response.status
     : (last && Number.isInteger(last.status) ? last.status : 0)
   return {
-    count: list.length,
+    count: expected,
     executed: done.length,
     failed: failed.length,
     skipped: skipped.length,
     cancelled: cancelled.length,
+    notRun: notRun.length,
     queued: queued.length,
     ms,
     phase,
-    ok: failed.length === 0 && cancelled.length === 0 && running.length === 0 && queued.length === 0,
+    ok: failed.length === 0 && cancelled.length === 0 && running.length === 0 && queued.length === 0
+      && skipped.length === 0 && notRun.length === 0 && done.length > 0,
     status,
     entries,
     extract: entries.reduce((acc, entry) => {

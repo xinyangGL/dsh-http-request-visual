@@ -45,7 +45,7 @@ Cases and suites reuse the same run engine and run records as flows; agents can 
 
 ## Canvas v2, replay and suggestions
 
-1. The graph toolbar switches between one node per step and an aggregated **Requests** view: repeated requests collapse into one node (`#1–3 ×2`), while unplanned requests stay in the right lane. Switching view or flow refits the canvas.
+1. The graph toolbar switches between one node per step and an aggregated **Requests** view: repeated requests collapse into one node (`#1–3 ×2`, or `#1, #3 ×2` when the steps are not contiguous), while unplanned requests stay in the right lane. Switching view or flow refits the canvas.
 2. Live runs and replay share one timeline: pause a live run and return live, or scrub/play a completed run; node state, timing and extracted values follow the cursor.
 3. The run drawer lists each extraction's actual value, source and the later steps that consume it.
 4. **Suggestions** in the top bar proposes missing stable keys and tags for requests/cases/suites; each proposal is applied only after confirmation.

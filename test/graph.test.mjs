@@ -254,7 +254,7 @@ test('requests view aggregates repeated request steps into one node', () => {
     status: 'passed',
     steps: [
       { index: 0, ok: true, ms: 4, response: { status: 200 } },
-      { index: 1, ok: true, ms: 6, response: { status: 200 } },
+      { index: 1, ok: true, ms: 6, response: { status: 200 }, extract: { late: { ok: true, value: 'x' } } },
       { index: 2, ok: false, ms: 3, response: { status: 500 } },
     ],
   }
@@ -268,8 +268,10 @@ test('requests view aggregates repeated request steps into one node', () => {
   assert.equal(a.data.stepIndexes.length, 2)
   assert.equal(a.data.duplicates, 1)
   assert.equal(a.data.runStep.count, 2)
+  assert.equal(a.data.runStep.executed, 2)
   assert.equal(a.data.runStep.ms, 10)
   assert.equal(a.data.runStep.status, 200)
+  assert.equal(a.data.runStep.entries.length, 1)
   assert.equal(a.selected, true)
   assert.equal(a.data.selected, true)
   const b = built.nodes.find((node) => node.id === 'b')
@@ -277,4 +279,48 @@ test('requests view aggregates repeated request steps into one node', () => {
   assert.equal(built.edges.some((edge) => edge.id === 'seq:a->b'), true)
   assert.equal(built.edges.some((edge) => edge.id === 'seq:s1->s2'), false)
   assert.equal(built.nodes.find((node) => node.id === 'c').data.orphan, true)
+
+  // A scrubbed replay keeps the full occurrence count but only exposes values from visible steps.
+  const replay = buildGraph({ requests, flow, activeRun: runViewAt(run, 1), view: 'requests', selectedStepId: 's2' })
+  const replayA = replay.nodes.find((node) => node.id === 'a')
+  assert.equal(replayA.data.runStep.count, 2)
+  assert.equal(replayA.data.runStep.executed, 1)
+  assert.equal(replayA.data.runStep.entries.length, 0)
+})
+
+test('requests view reports cancelled and not-run steps without calling them failures', () => {
+  const requests = [request('a'), request('b')]
+  const flow = {
+    id: 'f_cancel',
+    name: 'cancel',
+    steps: [step('a', { id: 's1' }), step('b', { id: 's2' }), step('a', { id: 's3' })],
+  }
+  const cancelled = {
+    id: 'run_cancel',
+    status: 'cancelled',
+    steps: [
+      { index: 0, cancelled: true, ok: false, phase: 'cancelled', ms: 5, response: { status: 0 } },
+      { index: 1, ok: true, phase: 'passed', ms: 3, response: { status: 200 } },
+      { index: 2, notRun: true, ok: false, phase: 'notRun' },
+    ],
+  }
+  const built = buildGraph({ requests, flow, activeRun: cancelled, view: 'requests' })
+  const a = built.nodes.find((node) => node.id === 'a').data.runStep
+  assert.equal(a.count, 2)
+  assert.equal(a.executed, 1)
+  assert.equal(a.failed, 0)
+  assert.equal(a.cancelled, 1)
+  assert.equal(a.notRun, 1)
+  assert.equal(a.phase, 'cancelled')
+  assert.equal(a.ok, false)
+  assert.equal(built.nodes.find((node) => node.id === 'b').data.runStep.phase, 'passed')
+
+  const notRunFlow = { id: 'f_notrun', name: 'notrun', steps: [step('a', { id: 's4' })] }
+  const notRunRun = { id: 'run_notrun', status: 'failed', steps: [{ index: 0, notRun: true, ok: false, phase: 'notRun' }] }
+  const onlyNotRun = buildGraph({ requests, flow: notRunFlow, activeRun: notRunRun, view: 'requests' })
+  const skipped = onlyNotRun.nodes.find((node) => node.id === 'a').data.runStep
+  assert.equal(skipped.count, 1)
+  assert.equal(skipped.executed, 0)
+  assert.equal(skipped.phase, 'notRun')
+  assert.equal(skipped.ok, false)
 })

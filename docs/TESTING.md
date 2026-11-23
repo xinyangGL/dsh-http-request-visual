@@ -3,7 +3,7 @@
 ## 运行
 
 ```bash
-npm test          # node --test，8 个文件 73 个用例
+npm test          # node --test，8 个文件 74 个用例
 npm run smoke     # 用 fake ctx 验证插件契约（7 工具 + 1 条 prefix 路由）
 npm run build     # esbuild 打包 src/client/index.jsx -> client.js
 ```
@@ -21,7 +21,7 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 | test/flow.test.mjs | 18 | normalizeFlow/normalizeExtractor 默认值与上限（含重复 stepId 去重）；extractValue 的 json/header/status/regex 与全部失败分支；createFlow 掩码与 listFlows lastRun；真实本机 HTTP 上跑通「提取 token → 下一步注入头」；断言失败 + stopOnFailure；在途请求取消（stopOnFailure true/false）记为 cancelled；extract_failed 与 defaultValue 兜底；request_not_found；禁用步骤跳过；/flows 与 /runs 路由全链路（创建/列表/运行/摘要/明细/清空/改名/删除/404/405）；http_visual_flow 工具按项目路径 save/list/run 与 project_not_found；http_visual_graph 只读视图、变量依赖与 flow/project 404；notRun 补齐、取消状态、敏感 extract 打码与 flow_rev_conflict；startRun 事件顺序与 running 计划；同流程 409 + 在途取消；活动运行路由与事件增量；重启遗留 running 标 interrupted |
 | test/tools.test.mjs | 3 | fake ctx + 独立 store：`http_visual_save` 默认 upsert、create 重 key 409、key 复用不换 id；`http_visual_list` 按 tag/status/stale 过滤且默认 brief；`http_visual_context` 注入计数与文本；`http_visual_test` 运行套件，summary 不含 steps、failures/full 预算正确，action=list/report 读取同一运行 |
 | test/cli.test.mjs | 3 | 临时 store 与父进程 HTTP 服务：`bin/run-suite.mjs` 的 JSON、JUnit 与失败退出码；异步 spawn 避免阻塞 target server |
-| test/graph.test.mjs | 10 | 纯函数派生：顺序边/变量边/人工边、步骤级变量间接依赖、一步骤一节点与重复步骤两节点、未编排泳道、静音顺序边与变量边、回放中只标记已执行步骤；extractEntries 的对象/旧数组/空值适配；布局保留已保存坐标、两次结果一致、200 节点链式布局耗时上限；活动运行恢复时优先选中其流程；live/回放共用时间线（clamp / next / runViewAt / aggregate）；接口视图把重复步骤聚合为单节点并合并顺序边 |
+| test/graph.test.mjs | 11 | 纯函数派生：顺序边/变量边/人工边、步骤级变量间接依赖、一步骤一节点与重复步骤两节点、未编排泳道、静音顺序边与变量边、回放中只标记已执行步骤；extractEntries 的对象/旧数组/空值适配；布局保留已保存坐标、两次结果一致、200 节点链式布局耗时上限；活动运行恢复时优先选中其流程；live/回放共用时间线（clamp / next / runViewAt / aggregate）；接口视图把重复步骤聚合为单节点并合并顺序边，回放 1/3 时仍保留完整重复计数（1/2），cancelled/notRun 不记为失败 |
 
 ## 约定
 
@@ -65,7 +65,9 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 31. 打开「报告」，选「用例」：能看到最近运行、基线、新增失败/已修复/仍失败/耗时变化与稳定性；新步骤显示「新步骤 / 无历史」。
 32. 用 `dsh-http-visual-run-suite --suite <key> --format json` 运行同一套件，stdout 是报告 JSON，退出码 0；失败套件退出码 1；`--format junit --out report.xml` 生成 JUnit。
 33. 运行中或刷新后报告页列表刷新，不出现 `.hv-error`，控制台无异常。
-34. 业务图切「步骤 / 接口」：步骤视图一 step 一节点；接口视图把同一请求的多次出现聚合成一个节点，步骤号显示为 `#1–3` 与 `×2`，切换后画布自动适配且不重叠。
+34. 业务图切「步骤 / 接口」：步骤视图一 step 一节点；接口视图把同一请求的多次出现聚合成一个节点，连续步骤显示 `#1–3 ×2`，不连续显示 `#1, #3 ×2`，切换后画布自动适配且不重叠。
 35. 运行一个含提取变量的流程，选中步骤：抽屉显示变量实际值、来源与消费它的后续步骤；secret 仍打码。
 36. 运行中暂停回放，节点只显示已开始步骤；「回到实时」恢复跟随。结束后拖动 scrubber 或播放，画布、抽屉与检查器同步。
 37. 窄窗口（约 800×900）：检查器隐藏、运行抽屉为底部 Sheet；顶栏「记忆建议」打开后可逐条应用 key/tags，取消或关闭不改数据。
+38. 重复步骤流程跑完后切接口视图，scrubber 拖到 1/3：聚合节点显示 `1/2 步`（不是 `1/1`）；拖到 3/3 变为 `2/2 步`。
+39. 取消含重复请求的流程后把 scrubber 拖到末尾：已取消节点显示「已取消」警告色，未执行节点显示「未执行」，都不显示为红色失败。
