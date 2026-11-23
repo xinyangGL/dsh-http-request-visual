@@ -87,7 +87,7 @@ test('bootstrap proposes a project for an unknown workspace', async () => {
   const res = await call('/bootstrap?cwd=' + encodeURIComponent(workspace))
   assert.equal(res.status, 200)
   assert.equal(res.json.ok, true)
-  assert.equal(res.json.state.schemaVersion, 4)
+  assert.equal(res.json.state.schemaVersion, 5)
   assert.equal(res.json.resolved.project, null)
   assert.equal(res.json.resolved.proposed.willCreate, true)
 })
@@ -338,6 +338,135 @@ test('graph routes persist layout, annotations and mutes', async () => {
   const unknown = await call('/graph?projectId=p_missing')
   assert.equal(unknown.status, 404)
   assert.equal(unknown.json.code, 'project_not_found')
+})
+
+test('cases and suites run through the shared run engine', async () => {
+  const createdCase = await call('/cases', {
+    method: 'POST',
+    body: {
+      projectId,
+      key: 'smoke-case',
+      name: 'Smoke case',
+      requestId,
+      tags: ['smoke', 'auth'],
+      assertions: [{ type: 'status', op: 'eq', expected: '200' }],
+    },
+  })
+  assert.equal(createdCase.status, 200)
+  const caseId = createdCase.json.case.id
+  assert.ok(caseId.startsWith('c_'))
+  assert.equal(createdCase.json.case.key, 'smoke-case')
+  assert.deepEqual(createdCase.json.case.tags, ['smoke', 'auth'])
+
+  const duplicateCase = await call('/cases', { method: 'POST', body: { projectId, key: 'smoke-case', name: 'Other case' } })
+  assert.equal(duplicateCase.status, 409)
+  assert.equal(duplicateCase.json.code, 'duplicate_key')
+
+  const fetchedCase = await call('/cases/' + caseId)
+  assert.equal(fetchedCase.status, 200)
+  assert.equal(fetchedCase.json.case.id, caseId)
+
+  const updatedCase = await call('/cases/' + caseId, { method: 'PATCH', body: { baseRev: 1, name: 'Smoke case v2' } })
+  assert.equal(updatedCase.status, 200)
+  assert.equal(updatedCase.json.case.name, 'Smoke case v2')
+  assert.equal(updatedCase.json.case.rev, 2)
+
+  const createdSuite = await call('/suites', {
+    method: 'POST',
+    body: {
+      projectId,
+      key: 'smoke-suite',
+      name: 'Smoke suite',
+      tags: ['smoke'],
+      steps: [{ caseId, enabled: true, delayMs: 0 }],
+    },
+  })
+  assert.equal(createdSuite.status, 200)
+  const suiteId = createdSuite.json.suite.id
+  assert.ok(suiteId.startsWith('su_'))
+  assert.equal(createdSuite.json.suite.steps[0].caseId, caseId)
+
+  const duplicateSuite = await call('/suites', { method: 'POST', body: { projectId, key: 'smoke-suite', name: 'Other suite' } })
+  assert.equal(duplicateSuite.status, 409)
+  assert.equal(duplicateSuite.json.code, 'duplicate_key')
+
+  const fetchedSuite = await call('/suites/' + suiteId)
+  assert.equal(fetchedSuite.status, 200)
+  assert.equal(fetchedSuite.json.suite.id, suiteId)
+
+  const updatedSuite = await call('/suites/' + suiteId, { method: 'PATCH', body: { baseRev: 1, description: 'suite note' } })
+  assert.equal(updatedSuite.status, 200)
+  assert.equal(updatedSuite.json.suite.description, 'suite note')
+  assert.equal(updatedSuite.json.suite.rev, 2)
+
+  const started = await call('/suites/' + suiteId + '/run', { method: 'POST', body: { select: 'all' } })
+  assert.equal(started.status, 202)
+  assert.ok(started.json.runId.startsWith('run_'))
+  let finished = null
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const snapshot = await call('/runs/' + started.json.runId)
+    assert.equal(snapshot.status, 200)
+    if (snapshot.json.run.status !== 'running') {
+      finished = snapshot.json.run
+      break
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  assert.ok(finished)
+  assert.equal(finished.status, 'passed')
+  assert.equal(finished.targetKind, 'suite')
+  assert.equal(finished.suiteId, suiteId)
+  assert.equal(finished.steps[0].caseId, caseId)
+  assert.equal(finished.steps[0].status, 200)
+
+  const verifiedSuite = await call('/suites/' + suiteId)
+  assert.ok(verifiedSuite.json.suite.lastVerifiedAt)
+  assert.equal(verifiedSuite.json.suite.lastRun.id, started.json.runId)
+
+  const listed = await call('/runs?projectId=' + projectId + '&targetKind=suite')
+  assert.equal(listed.status, 200)
+  assert.ok(listed.json.runs.some((run) => run.id === started.json.runId))
+
+  const report = await call('/runs/' + started.json.runId + '/report')
+  assert.equal(report.status, 200)
+  assert.equal(report.json.report.schemaVersion, 1)
+  assert.equal(report.json.report.run.id, started.json.runId)
+  assert.equal(report.json.report.steps[0].caseId, caseId)
+  assert.deepEqual(report.json.report.variables, [])
+
+  const caseRun = await call('/cases/' + caseId + '/run', { method: 'POST', body: {} })
+  assert.equal(caseRun.status, 202)
+  let caseFinished = null
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const snapshot = await call('/runs/' + caseRun.json.runId)
+    if (snapshot.json.run.status !== 'running') {
+      caseFinished = snapshot.json.run
+      break
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  assert.ok(caseFinished)
+  assert.equal(caseFinished.status, 'passed')
+  assert.equal(caseFinished.targetKind, 'case')
+
+  const verifiedCase = await call('/cases/' + caseId)
+  assert.ok(verifiedCase.json.case.lastVerifiedAt)
+  assert.equal(verifiedCase.json.case.lastRun.id, caseRun.json.runId)
+  const verifiedRequest = await call('/requests/' + requestId)
+  assert.ok(verifiedRequest.json.request.lastVerifiedAt)
+  assert.ok(verifiedRequest.json.request.stats.runs >= 1)
+  assert.equal(verifiedRequest.json.request.stats.lastStatus, 200)
+
+  const context = await call('/context?projectId=' + projectId)
+  assert.equal(context.status, 200)
+  assert.equal(context.json.counts.cases, 1)
+  assert.equal(context.json.counts.suites, 1)
+  assert.match(context.json.text, /用例/)
+  assert.match(context.json.text, /套件/)
+
+  const missing = await call('/context')
+  assert.equal(missing.status, 400)
+  assert.equal(missing.json.code, 'project_required')
 })
 
 test('deleting a space cascades graph, flows, runs and history', async () => {

@@ -33,7 +33,7 @@
 - [x] 掩码模板回写恢复原值；重复 stepId 写入时去重
 - [x] 54 用例、构建与文档同步
 
-## 0.2.2（当前）
+## 0.2.2（已发布）
 
 - [x] 运行作业化：先落 running 记录与完整 queued 计划，`POST /flows/:id/runs` 返回 202 + runId；`POST /flows/:id/run` 保留同步兼容
 - [x] run 级 SSE 事件 `run.start` / `run.step.start` / `run.step` / `run.cancel` / `run.end`；`GET /runs/active` 与 `GET /runs/:id/events?after=` 提供活动快照和增量补帧
@@ -43,13 +43,16 @@
 - [x] 同一流程并发运行返回 409 `run_in_progress`；重启遗留 running 记录标 `interrupted`
 - [x] primitive extract 值打码；59 用例、构建与文档同步
 
-## 0.3.0
+## 0.3.0（当前）
 
-- [ ] 统一 runs 实体，Flow 演进为 Suite，不建第二套 runner
-- [ ] Case / Suite CRUD、单用例运行、历史生成草稿、JSON 报告
-- [ ] 记忆原语：`key` / `tags` / `notes` / `lastVerifiedAt` / `status` + 项目 `/context`
-- [ ] 第 6 个 agent 工具 `http_visual_test`（list / run / report，summary 预算）
-- [ ] 测试 UI：用例/套件列表、用例编辑器、套件编辑器、运行视图
+- [x] schema v5：新增 `cases` / `suites`，请求补 `key` / `tags` / `status` / `notes` / `lastVerifiedAt`；v4 升级先备份 `.v4.bak`
+- [x] 单一 runs 实体：同一个运行引擎与 `flowRuns` 表承载 `flow | suite | case`，运行写 `targetKind` / `suiteId` / `caseId`，Flow 保留为兼容入口
+- [x] Case / Suite CRUD、单用例运行、套件 `select=all|failed|tag|case`、`GET /runs` 列表与 JSON 报告
+- [x] 记忆原语与项目 `/context`：计数、命名与 tag、最近变更/失败、待验证资产与建议（≤2KB）
+- [x] 第 6/7 个 agent 工具：`http_visual_context` 与 `http_visual_test`（summary / failures / full 预算）
+- [x] `http_visual_save` 支持 `mode` / `key` / `tags` / `status` / `notes`；`http_visual_list` 支持 tag / status / stale / detail
+- [x] 测试 UI：用例/套件列表与编辑器、运行全部/只跑失败/按标签、项目记忆条、请求记忆字段与近况
+- [x] 64 用例（7 个文件）、真实 GUI 用例/套件 E2E、构建与文档同步
 
 ## 0.3.1
 

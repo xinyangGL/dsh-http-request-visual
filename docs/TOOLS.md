@@ -1,6 +1,6 @@
 # Agent 工具契约
 
-五个工具都在插件 `apply()` 时注册；每个工具声明 `parameters`（JSON Schema）与 `output.schema`，`render` 返回一段文本摘要供模型直接阅读。
+七个工具都在插件 `apply()` 时注册；每个工具声明 `parameters`（JSON Schema）与 `output.schema`，`render` 返回一段文本摘要供模型直接阅读。
 
 ## http_visual_send
 
@@ -60,15 +60,17 @@
 
 ## http_visual_save
 
-保存/更新请求。`name` 必填，项目内唯一；重名返回 409 `duplicate_name`，`details.id` 给出已有请求。支持 `purpose`、`expectation`、`description`、`visibility`。
+保存/更新请求。`mode` 默认 `upsert`：先按 `key`、再按 `name` 复用；`create` 要求 `name` + `url`，重名或重 key 返回 409（`duplicate_name` / `duplicate_key`），`details.id` 给出已有请求；`update` 需要 `key` 或 `name`，不存在返回 404 `request_not_found`。
+
+记忆字段：`key`（≤64，项目内唯一稳定标识）、`tags`（≤8，小写）、`status`（`active | draft | deprecated`）、`notes`（≤10 条，`{ kind: "gotcha"|"convention"|"fixture"|"deprecation", text }`，正文 ≤280 字符）、`purpose`、`expectation`、`description`、`visibility`。secret 变量与敏感头仍打码。
 
 ## http_visual_list
 
-列项目内请求，`query` 模糊匹配名称/URL，默认 50 条、上限 200。没有 `project` 时先按会话工作区找项目，找不到则列出全部项目。secret 已打码。
+列项目内请求。`query` 模糊匹配名称/URL/method/purpose/expectation/tag；`tag`、`status`、`stale`（从未验证或超过 30 天）过滤；`detail` 默认 `brief`（id / name / method / url / key / tags / stats），`full` 返回完整请求。默认 50 条、上限 200。没有 `project` 时先按会话工作区找项目，找不到则列出全部项目。secret 已打码。`stats` 包含 `runs / passed / failed / lastStatus / lastMs / p95Ms / lastError / lastRunAt`。
 
 ## http_visual_flow
 
-列出、保存或运行流程。流程属于项目，步骤引用已保存请求；运行按顺序执行并持久化运行记录。
+列出、保存或运行流程。流程属于项目，步骤引用已保存请求；运行按顺序执行并持久化运行记录。0.3.0 起新资产优先用用例/套件（`http_visual_test`），`http_visual_flow` 保留为流程兼容入口。运行结果含 `runId`，可再用 `http_visual_test action=report` 取报告。
 
 | 参数 | 类型 | 说明 |
 | --- | --- | --- |
@@ -133,6 +135,65 @@
 - 找不到项目：404 `project_not_found`；既没有 `project` 又无法从会话工作区解析：400 `project_required`。
 - 指定了 `flow` 但不存在：404 `flow_not_found`。
 - 没有流程时仍返回全部请求，均标为 `orphan: true`。
+
+## http_visual_context
+
+读取项目记忆摘要，agent 开始任务前应先调用：资产计数、tag、环境、最近变更、最近失败、待验证资产、推荐动作，以及可选的关键词/tag 匹配资产。返回 `text` ≤2KB。
+
+| 参数 | 类型 | 说明 |
+| --- | --- | --- |
+| project | string | 项目 id、名称或工作区路径；省略时按会话工作区 |
+| query | string | 可选：只补充匹配的接口/用例/套件 |
+| tags | string[] | 可选：只补充带这些 tag 的资产 |
+
+返回：
+
+```json
+{
+  "ok": true,
+  "counts": { "requests": 4, "cases": 2, "suites": 1, "stale": 3 },
+  "recentFailures": [{ "id": "run_...", "status": "failed" }],
+  "recommended": [],
+  "text": "项目 demo …\n接口 4 · 用例 2 · 套件 1 …",
+  "summary": "…"
+}
+```
+
+找不到项目：400 `project_required` / 404 `project_not_found`。
+
+## http_visual_test
+
+运行或查看用例/套件测试。默认 `verbosity=summary`，只返回计数和首个失败步骤，不携带完整响应体。
+
+| 参数 | 类型 | 说明 |
+| --- | --- | --- |
+| action | string | `run`（默认）\| `list` \| `report` |
+| project | string | 项目 id、名称或工作区路径 |
+| suite / case | string | id、key 或名称；`action=run` 二选一 |
+| select | string | 套件步骤选择：`all`（默认）\| `failed` \| `tag` \| `case` |
+| tag | string | `select=tag` 时按用例 tag 过滤 |
+| environment / stopOnFailure | string/boolean | 本次运行覆盖 |
+| verbosity | string | `summary`（默认）\| `failures` \| `full`；full 的响应体每步最多 512B |
+| runId | string | `action=report` 的运行 id |
+| limit | number | `action=list` 条数，默认 10 |
+
+返回（run）：
+
+```json
+{
+  "ok": false,
+  "runId": "run_...",
+  "status": "failed",
+  "counts": { "total": 2, "passed": 1, "failed": 1, "skipped": 0, "notRun": 0, "cancelled": 0 },
+  "failedStep": { "index": 1, "name": "失败用例", "status": 200, "error": { "code": "assertion_failed" } },
+  "ms": 19,
+  "run": { "id": "run_...", "targetKind": "suite", "suiteName": "回归套件", "counts": {}, "failedStep": {} },
+  "summary": "运行 run_...: failed · 19ms · 1/2 通过 · 1 失败\n首个失败: #2 …"
+}
+```
+
+- `action=report` 返回 JSON 报告 schemaVersion 1，含运行、项目、步骤、断言、提取与变量。
+- 目标不存在：404 `case_not_found` / `suite_not_found`；未给目标：400 `target_required`。
 
 ## 示例
 

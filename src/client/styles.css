@@ -523,6 +523,57 @@
 .hv-danger-text { color: var(--hv-danger); }
 .hv-badge-warn { background: color-mix(in srgb, var(--hv-warn) 15%, transparent); color: var(--hv-warn); }
 
+.hv-segment-six { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.hv-test-main { flex: 1; min-width: 0; min-height: 0; display: flex; }
+.hv-test-view { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.hv-context-bar {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 6px 10px; border-bottom: 1px solid var(--hv-border);
+  background: var(--hv-panel-soft); font-size: 11px; color: var(--hv-muted);
+}
+.hv-context-title { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--hv-text); }
+.hv-context-fail { color: var(--hv-danger); }
+.hv-context-next { margin-left: auto; color: var(--hv-accent); }
+.hv-test-head { align-items: flex-start; flex-wrap: wrap; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--hv-border); background: var(--hv-panel); }
+.hv-test-title { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 320px; }
+.hv-test-title .hv-flow-name-input { flex: 1; min-width: 120px; }
+.hv-test-head-fields { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.hv-test-key { width: 150px; }
+.hv-test-check { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--hv-muted); white-space: nowrap; }
+.hv-test-head-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.hv-test-body { flex: 1; min-height: 0; overflow: auto; padding: 10px; display: flex; flex-direction: column; gap: 10px; }
+.hv-test-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+.hv-test-section { border: 1px solid var(--hv-border); border-radius: 8px; background: var(--hv-panel); padding: 8px; }
+.hv-test-verified { color: var(--hv-text); font-size: 12px; }
+.hv-test-request { color: var(--hv-text); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hv-suite-step { display: grid; grid-template-columns: 20px minmax(160px, 1.4fr) minmax(120px, 1.2fr) auto 84px 28px; gap: 6px; align-items: center; padding: 5px 0; border-top: 1px dashed var(--hv-border); }
+.hv-suite-step:first-of-type { border-top: 0; }
+.hv-suite-add { display: flex; gap: 6px; margin-top: 6px; }
+.hv-suite-tag-run { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
+.hv-suite-tag-run .hv-input { width: 160px; }
+.hv-test-run { border: 1px solid var(--hv-border); border-left: 3px solid var(--hv-accent); border-radius: 8px; padding: 8px; background: var(--hv-panel); }
+.hv-test-run-pass { border-left-color: var(--hv-ok); }
+.hv-test-run-fail { border-left-color: var(--hv-danger); }
+.hv-test-run-warn { border-left-color: var(--hv-warn); }
+.hv-test-run-live { border-left-color: var(--hv-accent); }
+.hv-test-run-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 12px; }
+.hv-test-run-status { font-weight: 600; }
+.hv-test-run-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hv-test-run-steps { margin-top: 6px; display: flex; flex-direction: column; gap: 2px; }
+.hv-test-run-step { display: flex; align-items: center; gap: 7px; font-size: 11.5px; padding: 2px 0; }
+.hv-test-run-step-name { flex: 0 1 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hv-test-run-step-state { color: var(--hv-muted); }
+.hv-test-run-error { color: var(--hv-danger); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hv-test-runs { border-top: 1px solid var(--hv-border); padding-top: 6px; }
+.hv-test-runs-empty { padding: 6px 0; }
+.hv-test-run-row { display: flex; align-items: center; gap: 7px; width: 100%; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; font-size: 11.5px; padding: 4px 6px; cursor: pointer; text-align: left; }
+.hv-test-run-row:hover { background: var(--hv-bg); }
+.hv-test-run-row-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hv-test-run-row-status { color: var(--hv-muted); }
+.hv-test-run-row-status.hv-test-run-pass { color: var(--hv-ok); }
+.hv-test-run-row-status.hv-test-run-fail { color: var(--hv-danger); }
+.hv-test-run-row-status.hv-test-run-warn { color: var(--hv-warn); }
+
 @media (max-width: 1180px) {
   .hv-graph-layout { grid-template-columns: minmax(0, 1fr) 320px; }
 }

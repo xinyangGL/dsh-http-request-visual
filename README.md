@@ -12,7 +12,7 @@ dsh plugin --profile desktop add link:C:/workspace/dsh-http-request-visual
 
 # 或发布包
 npm pack
-dsh plugin --profile desktop add dsh-http-request-visual-0.2.2.tgz
+dsh plugin --profile desktop add dsh-http-request-visual-0.3.0.tgz
 ```
 
 安装后重启 DeepSeek Harness，侧边栏出现「接口台」。要求 DSH >= 0.2.2-rc.5。
@@ -36,6 +36,15 @@ dsh plugin --profile desktop add dsh-http-request-visual-0.2.2.tgz
 4. 后续步骤用 `{{token}}` 引用提取结果，点 **运行**。
 5. 右侧时间线按执行顺序展示每步入参、出参、断言与提取值；失败步骤标红，开启「失败后停止」时后续步骤标记为「未执行」而不是被省略。
 
+## 第一个用例与套件
+
+1. 侧边栏切到「用例」→ **新建用例**：选一个已保存请求，加断言、提取与 key/tags/notes，保存后可直接运行；成功运行会写 lastVerifiedAt。
+2. 切到「套件」→ **新建套件**，添加用例步骤（也可以直接加请求步骤），设置失败后停止与环境。
+3. **运行套件** 得到逐步通过/失败；**只跑失败** 只重跑上次失败的用例，**按标签** 只跑带指定 tag 的用例。
+4. 请求编辑器的「说明」面板可维护 key/tags/status/notes；顶栏项目记忆条显示接口、用例、套件计数、最近失败与待验证资产。
+
+用例和套件复用与流程相同的运行引擎和运行记录，agent 可以用 http_visual_test 运行、列出或取 JSON 报告。
+
 ## 空间与业务图
 
 1. 侧边栏切到「业务图」，选一个流程。画布上实线是流程顺序边（带步骤号），紫色虚线是提取变量到下游 `{{var}}` 的依赖边，右侧泳道是尚未编排进流程的请求。
@@ -48,12 +57,14 @@ dsh plugin --profile desktop add dsh-http-request-visual-0.2.2.tgz
 ## 功能
 
 - **空间 = DSH 工作区**：按会话 cwd 自动派生，路径归一化后 1:1 对应；可重命名，不随目录删除而丢失；导入空间保留资产但默认未绑定。
-- **集合与命名请求**：方法、URL、Params、Headers、Body、Auth、变量、断言可保存；请求名项目内唯一。
+- **集合与命名请求**：方法、URL、Params、Headers、Body、Auth、变量、断言可保存；key 是项目内稳定唯一标识，name 可重复。
 - **环境变量**：全局 < 项目 < 选中环境 < 请求级 < 调用级，逐层覆盖；secret 变量在界面、工具输出、历史、导出中始终掩码。
 - **响应查看**：状态/耗时/大小/重定向链、响应头、正文（JSON 格式化、二进制识别、4MB 截断）、请求快照。
 - **历史与可视化**：人工与 agent 调用统一时间线，带来源徽标、会话 ID、状态、耗时；面板实时刷新（SSE，失败回退轮询）。
 - **断言**：状态码、JSON 路径、响应头、正文、耗时；结果逐条 pass/fail，历史保留摘要。
 - **流程编排**：项目内有序步骤复用已保存请求；步骤级变量、附加断言、间隔、失败后停止；跨步骤提取变量并用 `{{var}}` 串联；每次运行持久化完整时间线（入参/出参/断言/提取/错误），可回看历史运行。
+- **用例与套件**：用例 = 一个请求 + 断言/提取/变量；套件 = 有序用例或请求步骤，支持运行全部、只跑失败、按标签运行与失败后停止；三种目标共用同一运行引擎。
+- **接口记忆**：请求/用例/套件可带 key、tags、status、notes 与 lastVerifiedAt；成功的运行才写验证时间，项目记忆摘要汇总最近变更、失败与待验证资产。
 - **业务图**：React Flow + dagre 自动布局，每个流程步骤一个节点（同一请求出现两次也分开），顺序边/变量边/未编排泳道；运行中实时 overlay（排队中/发送中），结束后按步骤回放节点状态与耗时，工具栏可重播；布局、人工标注与静音边持久化，带 `layoutRev` 乐观锁。
 - **互操作**：cURL 导入/导出（保留 `{{var}}`）、Postman v2.1 collection 导入。
 - **零遥测**：除你显式发送的请求外，不向外发任何数据。
@@ -63,12 +74,14 @@ dsh plugin --profile desktop add dsh-http-request-visual-0.2.2.tgz
 | 工具 | 作用 |
 |---|---|
 | `http_visual_send` | 发送请求（临时 URL 或已保存 requestId），返回状态、头、正文与断言结果；自动进入历史。 |
-| `http_visual_save` | 把一次调用沉淀为命名请求（name / purpose / expectation），默认仅当前会话可见。 |
-| `http_visual_list` | 列出项目、集合、已保存请求、环境（值掩码）与最近历史。 |
-| `http_visual_flow` | 列出 / 保存 / 运行流程；运行返回逐步结果、提取变量与失败原因。 |
+| `http_visual_save` | 保存请求，支持 key / tags / status / notes 与 create / update / upsert；同名或同 key 冲突返回 409。 |
+| `http_visual_list` | 列出已保存请求，可按 tag / status / stale 过滤，默认只返回决策所需字段。 |
+| `http_visual_flow` | 列出 / 保存 / 运行流程；运行返回逐步结果、提取变量与失败原因（0.3 起新资产优先用例/套件）。 |
 | `http_visual_graph` | 只读查看业务图：步骤顺序、变量依赖、未编排接口、人工标注与静音边。 |
+| `http_visual_context` | 读取项目记忆摘要：资产计数、tag、最近变更/失败、待验证与建议（≤2KB）。 |
+| `http_visual_test` | 运行 / 列出 / 报告用例与套件；默认 summary 只回计数和首个失败，报告为 JSON。 |
 
-典型用法：agent 先 `http_visual_list` 找已有接口；没有就 `http_visual_send` 调通；值得复跑时 `http_visual_save`。多个接口有先后依赖时，用 `http_visual_flow` 保存并运行流程，提取的变量会注入后续步骤；需要确认执行顺序或变量从哪来，用 `http_visual_graph` 只读查看。项目由调用会话的工作区自动决定，无需传 `project`。
+典型用法：agent 先 `http_visual_context` 读项目记忆与命名约定，`http_visual_list` 找已有接口；没有就 `http_visual_send` 调通；值得复跑时 `http_visual_save`。单接口回归写成用例，多个用例组成套件，用 `http_visual_test` 运行或取 JSON 报告；需要看流程顺序或变量从哪来，用 `http_visual_graph` 只读查看。项目由调用会话的工作区自动决定，无需传 `project`。
 
 断言示例：
 
@@ -87,7 +100,7 @@ dsh plugin --profile desktop add dsh-http-request-visual-0.2.2.tgz
 
 - 数据文件：`~/.dsh/http-request-visual/store.json`（可用 `DSH_HOME` 或 `DSH_HTTP_VISUAL_DIR` 覆盖），权限 0600。
 - 历史保存请求模板（`{{var}}` 不展开）与响应样本（每项目最多 200 条，正文样本 4KB）。
-- 流程、运行记录与业务图布局同样落库；每次运行最多保留 100 条步骤样本，响应样本 4KB，secret 步骤变量在读取时打码。
+- 流程、用例、套件、运行记录与业务图布局同样落库；schema v4→v5 升级会先备份 `store.json.v4.bak`。每次运行最多保留 100 条步骤样本，响应样本 4KB，secret 步骤变量与敏感提取值在读取时打码。
 - `authorization`、`cookie`、`x-api-key` 等敏感头在落库前替换为 `***`。
 - 卸载：删除依赖并移除 `bundle` 条目，重启；数据目录可手动删除，插件不会自动清除。
 
@@ -108,7 +121,7 @@ npm run build        # src/client/*.jsx -> client.js
 npm test             # node:test 单测与 smoke
 ```
 
-Host 半在 `src/host/`，纯 node: 内置模块，无运行时依赖。客户端产物 `client.js` 入库，安装时无需构建；React Flow 与 dagre 作为 devDependencies 打包进 `client.js`（gzip 约 143KB）。
+Host 半在 `src/host/`，纯 node: 内置模块，无运行时依赖。客户端产物 `client.js` 入库，安装时无需构建；React Flow 与 dagre 作为 devDependencies 打包进 `client.js`（gzip 约 154KB）。
 
 ## 文档
 

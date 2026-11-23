@@ -1,23 +1,31 @@
 // dsh-http-request-visual — host half.
 //
-// Five agent tools and the panel share the same operation layer (service.js),
+// The agent tools and the panel share the same operation layer (service.js),
 // so a request sent by an agent and one sent from the UI produce identical
 // history records, assertions and store commits.
 
-import { loadStore, publicFlow, publicRequest, StoreError } from './store.js'
+import { loadStore, publicFlow, publicRequest, publicRunSummary, StoreError } from './store.js'
 import {
+  contextSummary,
   createRequest,
   ensureProjectByCwd,
+  listCases,
   listRequests,
+  listSuites,
   performSend,
   resolveSessionCwd,
+  saveRequest,
 } from './service.js'
 import { createHandler } from './routes.js'
 import {
   createFlow,
+  getRunReport,
   listFlows,
+  listRuns,
   resolveFlow,
+  runCase,
   runFlow,
+  runSuite,
   updateFlow,
 } from './flows.js'
 import { CLIENT_ID, ROUTE_PREFIX, VERSION } from './version.js'
@@ -107,6 +115,10 @@ function buildRequest(args, fallbackName) {
     purpose: typeof args.purpose === 'string' ? args.purpose : '',
     expectation: typeof args.expectation === 'string' ? args.expectation : '',
     visibility: args.visibility === 'shared' ? 'shared' : 'private',
+    key: typeof args.key === 'string' ? args.key : '',
+    tags: Array.isArray(args.tags) ? args.tags : [],
+    status: typeof args.status === 'string' ? args.status : 'active',
+    notes: Array.isArray(args.notes) ? args.notes : [],
   }
 }
 
@@ -121,6 +133,14 @@ function buildPatch(args) {
   if (args.variables !== undefined) patch.variables = variableList(args.variables)
   if (args.assertions !== undefined) patch.assertions = args.assertions
   if (args.name !== undefined) patch.name = args.name
+  if (args.key !== undefined) patch.key = args.key
+  if (args.tags !== undefined) patch.tags = args.tags
+  if (args.status !== undefined) patch.status = args.status
+  if (args.notes !== undefined) patch.notes = args.notes
+  if (args.purpose !== undefined) patch.purpose = args.purpose
+  if (args.expectation !== undefined) patch.expectation = args.expectation
+  if (args.description !== undefined) patch.description = args.description
+  if (args.visibility !== undefined) patch.visibility = args.visibility
   return patch
 }
 
@@ -297,7 +317,7 @@ function makeSaveTool(ctx) {
   return {
     name: 'http_visual_save',
     description:
-      '把一个 HTTP 请求保存到「接口台」项目，形成可复用、可命名的接口（带 purpose 用途与 expectation 预期，方便下次直接调用或给其他 agent 复用）。同一项目内名称必须唯一；重名会返回 duplicate_name 与已有 id。敏感头与 secret 变量在存储和返回中都会打码。',
+      '把 HTTP 请求保存到「接口台」项目，形成可复用、可命名的接口。支持 key（稳定标识，项目内唯一）、tags、status、notes 等记忆字段，以及 purpose 用途与 expectation 预期。mode=create 要求 name+url 且重名/重 key 返回 409；mode=update 按 key 或 name 更新；mode=upsert 默认按 key 或 name 复用。敏感头与 secret 变量在存储和返回中都会打码。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -319,27 +339,35 @@ function makeSaveTool(ctx) {
         expectation: { type: 'string', description: '正常响应的预期，例如 200 且 data.id 存在' },
         description: { type: 'string', description: '补充说明' },
         visibility: { type: 'string', enum: ['private', 'shared'], description: '默认 private' },
+        key: { type: 'string', description: '稳定标识，项目内唯一，例如 login-token' },
+        tags: { type: 'array', items: { type: 'string' }, description: '标签，最多 8 个，如 auth、smoke' },
+        status: { type: 'string', enum: ['active', 'draft', 'deprecated'], description: '接口状态，默认 active' },
+        notes: { type: 'array', items: { type: 'object', additionalProperties: true }, description: '记忆备注 [{kind:"gotcha"|"convention"|"fixture"|"deprecation",text}]' },
+        mode: { type: 'string', enum: ['create', 'update', 'upsert'], description: '默认 upsert：按 key 或 name 复用；create 冲突返回 409；update 不存在返回 404' },
       },
-      required: ['name'],
+      required: [],
     },
     output: { schema: outputObject(), render: renderSummary },
     async execute(args, exec) {
       try {
-        if (typeof args.name !== 'string' || args.name.trim() === '') {
+        const mode = args.mode === 'create' || args.mode === 'update' ? args.mode : 'upsert'
+        if (mode !== 'update' && (typeof args.name !== 'string' || args.name.trim() === '')) {
           return failure(new StoreError('name_required', 'name 不能为空', 400))
         }
-        if (typeof args.url !== 'string' || args.url === '') {
+        if (mode === 'create' && (typeof args.url !== 'string' || args.url === '')) {
           return failure(new StoreError('url_required', 'url 不能为空', 400))
         }
+        if (mode === 'update' && (typeof args.key !== 'string' || args.key === '') && (typeof args.name !== 'string' || args.name === '')) {
+          return failure(new StoreError('key_required', 'update 需要 key 或 name', 400))
+        }
         const cwd = await sessionCwd(ctx, exec)
-        const request = buildRequest(args, args.name)
-        request.name = args.name.trim()
-        const out = await createRequest({
+        const input = mode === 'update' ? buildPatch(args) : buildRequest(args, args.name)
+        if (typeof args.name === 'string' && args.name.trim() !== '') input.name = args.name.trim()
+        const out = await saveRequest({
           projectRef: typeof args.project === 'string' && args.project !== '' ? args.project : (cwd !== '' ? cwd : undefined),
-          input: request,
+          input,
           sessionId: sessionIdOf(exec),
-          onDuplicate: 'error',
-          source: 'agent',
+          mode,
         })
         const value = {
           ok: true,
@@ -347,7 +375,8 @@ function makeSaveTool(ctx) {
           project: out.project,
           revision: out.revision,
         }
-        value.summary = '已保存 ' + out.request.id + ' 「' + out.request.name + '」\n项目: ' + out.project.name + ' (' + out.project.id + ')\n' + out.request.method + ' ' + out.request.url
+        value.created = out.created
+        value.summary = (out.created ? '已创建 ' : '已更新 ') + out.request.id + ' 「' + out.request.name + '」' + (out.request.key ? ' key=' + out.request.key : '') + '\n项目: ' + out.project.name + ' (' + out.project.id + ')\n' + out.request.method + ' ' + out.request.url
         return value
       } catch (error) {
         return failure(error)
@@ -366,7 +395,11 @@ function makeListTool(ctx) {
       additionalProperties: false,
       properties: {
         project: { type: 'string', description: '项目 id、项目名或工作区路径；省略时优先当前会话工作区，找不到则列出全部' },
-        query: { type: 'string', description: '按名称、URL 或方法过滤' },
+        query: { type: 'string', description: '按名称、URL、方法、purpose、expectation 或 tag 过滤' },
+        tag: { type: 'string', description: '只返回带该 tag 的接口' },
+        status: { type: 'string', enum: ['active', 'draft', 'deprecated'], description: '按状态过滤' },
+        stale: { type: 'boolean', description: '只看从未成功或超过 30 天未验证的接口' },
+        detail: { type: 'string', enum: ['brief', 'full'], description: '默认 brief，只返回决策所需字段；full 返回完整请求' },
         limit: { type: 'integer', description: '最多返回条数，默认 50，上限 200' },
       },
       required: [],
@@ -391,20 +424,44 @@ function makeListTool(ctx) {
           }
         }
         const limit = Math.max(1, Math.min(Number(args.limit) || 50, 200))
-        const requests = listRequests(projectId, typeof args.query === 'string' ? args.query : '', limit)
+        const staleBefore = Date.now() - 30 * 24 * 60 * 60 * 1000
+        const raw = listRequests(projectId, typeof args.query === 'string' ? args.query : '', 200)
+        const requests = raw
+          .filter((request) => typeof args.tag !== 'string' || args.tag === '' || (request.tags || []).includes(args.tag))
+          .filter((request) => typeof args.status !== 'string' || args.status === '' || request.status === args.status)
+          .filter((request) => args.stale !== true || request.lastVerifiedAt === '' || Date.parse(request.lastVerifiedAt) < staleBefore)
+          .slice(0, limit)
         const lines = []
         lines.push(projectId !== '' ? '项目 ' + projectName + ' 的接口（' + requests.length + '）' : '全部接口（' + requests.length + '）')
         for (const request of requests) {
-          lines.push('- ' + request.id + ' [' + request.method + '] ' + request.name + ' — ' + request.url)
+          lines.push('- ' + request.id + ' [' + request.method + '] ' + request.name + ' — ' + request.url + (request.key ? ' · key=' + request.key : ''))
           if (request.purpose) lines.push('  用途: ' + request.purpose)
           if (request.expectation) lines.push('  预期: ' + request.expectation)
+          if ((request.tags || []).length > 0) lines.push('  tag: ' + request.tags.join(', '))
+          if (request.stats && request.stats.runs > 0) lines.push('  近况: ' + request.stats.runs + ' 次 · 失败 ' + request.stats.failed + ' · 最近 ' + String(request.stats.lastStatus || '') + ' ' + String(request.stats.lastMs || 0) + 'ms')
+          if (request.status !== 'active') lines.push('  状态: ' + request.status)
         }
         if (requests.length === 0) lines.push('（暂无；可用 http_visual_save 保存第一个接口）')
+        const view = args.detail === 'full'
+          ? requests
+          : requests.map((request) => ({
+              id: request.id,
+              name: request.name,
+              method: request.method,
+              url: request.url,
+              key: request.key,
+              purpose: request.purpose,
+              expectation: request.expectation,
+              tags: request.tags,
+              status: request.status,
+              lastVerifiedAt: request.lastVerifiedAt,
+              stats: request.stats,
+            }))
         return {
           ok: true,
           projectId: projectId || null,
           total: requests.length,
-          requests,
+          requests: view,
           summary: lines.join('\n'),
         }
       } catch (error) {
@@ -641,7 +698,7 @@ function makeGraphTool(ctx) {
           if (explicitProject !== '') return failure(new StoreError('project_not_found', '项目不存在: ' + explicitProject, 404))
           return failure(new StoreError('project_required', '请提供 project（项目 id、名称或工作区路径）', 400))
         }
-        const requests = (store.requests || []).filter((request) => request.projectId === project.id).map(publicRequest)
+        const requests = (store.requests || []).filter((request) => request.projectId === project.id).map((request) => publicRequest(request, store))
         const flows = listFlows(project.id)
         let flow = null
         if (typeof args.flow === 'string' && args.flow.trim() !== '') {
@@ -726,6 +783,263 @@ function makeGraphTool(ctx) {
   }
 }
 
+function makeContextTool(ctx) {
+  return {
+    name: 'http_visual_context',
+    description:
+      '读取「接口台」项目的记忆摘要：资产计数、命名约定与 tag、环境、最近变更、最近失败、待验证接口和推荐动作。agent 在开始一个项目任务前应先调用它，避免重复造接口、漏掉既有约定。返回 ≤2KB。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        project: { type: 'string', description: '项目 id、项目名或工作区路径；省略时使用当前会话工作区' },
+        query: { type: 'string', description: '可选：只补充与该关键词相关的资产' },
+        tags: { type: 'array', items: { type: 'string' }, description: '可选：只补充带这些 tag 的资产' },
+      },
+      required: [],
+    },
+    output: { schema: outputObject(), render: renderSummary },
+    async execute(args, exec) {
+      try {
+        const cwd = await sessionCwd(ctx, exec)
+        const store = loadStore()
+        const explicit = typeof args.project === 'string' && args.project.trim() !== '' ? args.project.trim() : ''
+        const project = explicit !== '' ? findProject(store, explicit) : (cwd !== '' ? findProject(store, cwd) : null)
+        if (project === null) {
+          return failure(new StoreError('project_required', '请提供 project（项目 id、名称或工作区路径）', 400))
+        }
+        const summary = contextSummary(project.id)
+        let text = summary.text
+        const needle = typeof args.query === 'string' ? args.query.trim().toLowerCase() : ''
+        const wanted = Array.isArray(args.tags) ? args.tags.filter((tag) => typeof tag === 'string' && tag !== '') : []
+        if (needle !== '' || wanted.length > 0) {
+          const matchedRequests = listRequests(project.id, needle, 50).filter((request) => wanted.every((tag) => (request.tags || []).includes(tag)))
+          const matchedCases = listCases(project.id, needle, 50).filter((item) => wanted.every((tag) => (item.tags || []).includes(tag)))
+          const matchedSuites = listSuites(project.id, needle, 50).filter((item) => wanted.every((tag) => (item.tags || []).includes(tag)))
+          const lines = ['匹配资产: ' + (matchedRequests.length + matchedCases.length + matchedSuites.length)]
+          for (const item of matchedRequests.slice(0, 5)) lines.push('- 接口 ' + item.id + ' ' + item.name + (item.key ? ' key=' + item.key : '') + ((item.tags || []).length ? ' [' + item.tags.join(',') + ']' : ''))
+          for (const item of matchedCases.slice(0, 5)) lines.push('- 用例 ' + item.id + ' ' + item.name + (item.key ? ' key=' + item.key : ''))
+          for (const item of matchedSuites.slice(0, 5)) lines.push('- 套件 ' + item.id + ' ' + item.name + (item.key ? ' key=' + item.key : ''))
+          text = (text + '\n' + lines.join('\n')).slice(0, 2000)
+        }
+        return {
+          ok: true,
+          project: summary.project,
+          counts: summary.counts,
+          tags: summary.tags,
+          environments: summary.environments,
+          recentChanges: summary.recentChanges,
+          recentFailures: summary.recentFailures,
+          stale: summary.stale,
+          recommended: summary.recommended,
+          text,
+          summary: text,
+        }
+      } catch (error) {
+        return failure(error)
+      }
+    },
+  }
+}
+
+function runCounts(run) {
+  const summary = publicRunSummary(run)
+  return {
+    total: summary.stepCount,
+    passed: summary.passedSteps,
+    failed: summary.failedSteps,
+    skipped: summary.skippedSteps,
+    notRun: summary.notRunSteps,
+    cancelled: summary.cancelledSteps,
+  }
+}
+
+function failedStepOf(run) {
+  for (const step of run.steps || []) {
+    if (step.ok === false && step.notRun !== true && step.cancelled !== true && step.skipped !== true) return step
+  }
+  return null
+}
+
+function formatTestRun(run, verbosity) {
+  const counts = runCounts(run)
+  const lines = []
+  lines.push('运行 ' + String(run.id) + ': ' + String(run.status) + ' · ' + String(run.ms || 0) + 'ms · ' + counts.passed + '/' + counts.total + ' 通过' + (counts.failed ? ' · ' + counts.failed + ' 失败' : '') + (counts.notRun ? ' · ' + counts.notRun + ' 未执行' : ''))
+  if (run.suiteName) lines.push('套件: ' + run.suiteName)
+  if (run.flowName && !run.suiteName) lines.push('用例: ' + run.flowName)
+  const failed = failedStepOf(run)
+  if (failed) {
+    lines.push('首个失败: #' + String((failed.index || 0) + 1) + ' ' + String(failed.name || '') + (failed.status ? ' → ' + String(failed.status) : ''))
+    if (failed.error) lines.push('  错误: [' + String(failed.error.code || 'error') + '] ' + String(failed.error.message || ''))
+    for (const item of (failed.assertions && failed.assertions.results) || []) {
+      if (item.passed === true) continue
+      lines.push('  断言: ' + String(item.type) + (item.path ? ' ' + item.path : '') + ' ' + String(item.op) + ' 期望 ' + String(item.expected) + ' 实际 ' + String(item.actual))
+    }
+  }
+  if (verbosity !== 'summary') {
+    for (const step of run.steps || []) {
+      if (verbosity === 'failures' && step.ok !== false) continue
+      const parts = ['#' + String((step.index || 0) + 1), String(step.method || ''), String(step.name || '')]
+      if (step.status !== null && step.status !== undefined) parts.push('→ ' + String(step.status))
+      parts.push(String(step.ms || 0) + 'ms')
+      if (step.notRun) parts.push('未执行')
+      if (step.cancelled) parts.push('已取消')
+      lines.push(parts.join(' '))
+      if (step.error) lines.push('  ' + String(step.error.code || 'error') + ': ' + String(step.error.message || ''))
+    }
+  }
+  return lines.join('\n')
+}
+
+function compactRun(run, verbosity) {
+  const value = {
+    id: run.id,
+    status: run.status,
+    targetKind: run.targetKind || 'flow',
+    flowId: run.flowId,
+    flowName: run.flowName,
+    suiteId: run.suiteId,
+    suiteName: run.suiteName,
+    projectId: run.projectId,
+    startedAt: run.startedAt,
+    finishedAt: run.finishedAt,
+    ms: run.ms,
+    counts: runCounts(run),
+    error: run.error || null,
+  }
+  if (verbosity === 'summary') {
+    const failed = failedStepOf(run)
+    value.failedStep = failed ? {
+      index: failed.index,
+      name: failed.name,
+      status: failed.status,
+      ms: failed.ms,
+      error: failed.error || null,
+      assertions: failed.assertions ? {
+        passed: failed.assertions.passed,
+        total: failed.assertions.total,
+        results: (failed.assertions.results || []).filter((item) => item.passed !== true),
+      } : null,
+    } : null
+    return value
+  }
+  const steps = (run.steps || []).filter((step) => verbosity === 'full' || step.ok === false)
+  value.steps = steps.map((step) => ({
+    index: step.index,
+    name: step.name,
+    method: step.method,
+    url: step.url,
+    status: step.status,
+    ok: step.ok,
+    ms: step.ms,
+    size: step.size,
+    phase: step.phase,
+    notRun: step.notRun === true,
+    cancelled: step.cancelled === true,
+    error: step.error || null,
+    assertions: step.assertions || null,
+    extract: step.extract || null,
+    response: step.response ? {
+      status: step.response.status,
+      ms: step.response.ms,
+      size: step.response.size,
+      contentType: step.response.contentType,
+      bodyText: typeof step.response.bodyText === 'string' ? step.response.bodyText.slice(0, 512) : '',
+    } : null,
+  }))
+  return value
+}
+
+function makeTestTool(ctx) {
+  return {
+    name: 'http_visual_test',
+    description:
+      '运行或查看「接口台」的用例/套件测试。action=run 运行套件（select=all|failed|tag|case）或用例；action=list 列出最近运行；action=report 取 JSON 报告。默认 verbosity=summary 只返回计数与首个失败步骤，避免把完整响应体塞进上下文。',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        action: { type: 'string', enum: ['run', 'list', 'report'], description: '默认 run' },
+        project: { type: 'string', description: '项目 id、项目名或工作区路径；省略时使用当前会话工作区' },
+        suite: { type: 'string', description: '套件 id、key 或名称（action=run）' },
+        case: { type: 'string', description: '用例 id、key 或名称（action=run；与 suite 二选一）' },
+        select: { type: 'string', enum: ['all', 'failed', 'tag', 'case'], description: '套件步骤选择，默认 all' },
+        tag: { type: 'string', description: 'select=tag 时按用例 tag 过滤' },
+        environment: { type: 'string', description: '环境 id 或名称；省略时用项目当前激活环境' },
+        stopOnFailure: { type: 'boolean', description: '覆盖套件的失败停止设置' },
+        verbosity: { type: 'string', enum: ['summary', 'failures', 'full'], description: '默认 summary；failures 只带失败步骤；full 带全部步骤（响应体最多 512B）' },
+        runId: { type: 'string', description: 'action=report 时的运行 id' },
+        limit: { type: 'integer', description: 'action=list 的条数，默认 10' },
+      },
+      required: [],
+    },
+    output: { schema: outputObject(), render: renderSummary },
+    async execute(args, exec) {
+      try {
+        const action = args.action === 'list' || args.action === 'report' ? args.action : 'run'
+        const cwd = await sessionCwd(ctx, exec)
+        const store = loadStore()
+        const explicit = typeof args.project === 'string' && args.project.trim() !== '' ? args.project.trim() : ''
+        const project = explicit !== '' ? findProject(store, explicit) : (cwd !== '' ? findProject(store, cwd) : null)
+        const projectId = project === null ? '' : project.id
+        if (action === 'list') {
+          const runs = listRuns({ projectId, limit: Math.max(1, Math.min(Number(args.limit) || 10, 50)) })
+          const lines = ['最近运行（' + runs.length + '）']
+          for (const run of runs) lines.push('- ' + run.id + ' ' + run.status + ' · ' + run.stepCount + ' 步 · ' + run.passedSteps + ' 通过 · ' + String(run.startedAt || ''))
+          return { ok: true, runs, summary: lines.join('\n') }
+        }
+        if (action === 'report') {
+          if (typeof args.runId !== 'string' || args.runId === '') return failure(new StoreError('run_id_required', 'action=report 需要 runId', 400))
+          const report = getRunReport(args.runId)
+          return { ok: true, report, summary: '报告 ' + report.run.id + ': ' + report.run.status + ' · ' + report.summary.stepCount + ' 步' }
+        }
+        const verbosity = args.verbosity === 'failures' || args.verbosity === 'full' ? args.verbosity : 'summary'
+        let out
+        if (typeof args.case === 'string' && args.case.trim() !== '') {
+          const needle = args.case.trim().toLowerCase()
+          const found = listCases(projectId, '', 200).find((item) => item.id === args.case || (item.key || '').toLowerCase() === needle || item.name.toLowerCase() === needle)
+          if (found === undefined) return failure(new StoreError('case_not_found', '用例不存在: ' + args.case, 404))
+          out = await runCase({ caseId: found.id, environment: args.environment, source: 'agent', sessionId: sessionIdOf(exec) })
+        } else if (typeof args.suite === 'string' && args.suite.trim() !== '') {
+          const needle = args.suite.trim().toLowerCase()
+          const found = listSuites(projectId, '', 200).find((item) => item.id === args.suite || (item.key || '').toLowerCase() === needle || item.name.toLowerCase() === needle)
+          if (found === undefined) return failure(new StoreError('suite_not_found', '套件不存在: ' + args.suite, 404))
+          out = await runSuite({
+            suiteId: found.id,
+            select: args.select,
+            tag: args.tag,
+            environment: args.environment,
+            stopOnFailure: args.stopOnFailure,
+            source: 'agent',
+            sessionId: sessionIdOf(exec),
+          })
+        } else {
+          return failure(new StoreError('target_required', 'action=run 需要 suite 或 case', 400))
+        }
+        const run = out.run
+        const value = {
+          ok: run.status === 'passed',
+          runId: run.id,
+          status: run.status,
+          counts: runCounts(run),
+          failedStep: failedStepOf(run) ? {
+            index: failedStepOf(run).index,
+            name: failedStepOf(run).name,
+            status: failedStepOf(run).status,
+            error: failedStepOf(run).error || null,
+          } : null,
+          ms: run.ms,
+          run: compactRun(run, verbosity),
+        }
+        value.summary = formatTestRun(run, verbosity)
+        return value
+      } catch (error) {
+        return failure(error)
+      }
+    },
+  }
+}
+
 export function apply(ctx) {
   try {
     loadStore()
@@ -739,8 +1053,10 @@ export function apply(ctx) {
     const disposeList = ctx.tools.register(makeListTool(ctx))
     const disposeFlow = ctx.tools.register(makeFlowTool(ctx))
     const disposeGraph = ctx.tools.register(makeGraphTool(ctx))
+    const disposeContext = ctx.tools.register(makeContextTool(ctx))
+    const disposeTest = ctx.tools.register(makeTestTool(ctx))
     return () => {
-      for (const dispose of [disposeSend, disposeSave, disposeList, disposeFlow, disposeGraph]) {
+      for (const dispose of [disposeSend, disposeSave, disposeList, disposeFlow, disposeGraph, disposeContext, disposeTest]) {
         if (typeof dispose === 'function') dispose()
       }
     }

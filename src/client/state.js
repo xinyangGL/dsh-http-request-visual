@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api.js'
-import { emptyFlow, emptyFlowStep, fromServerFlow, emptyRequest, fromServer, toServer, flowSignature, pickGraphFlowId, activeRunForFlow } from './model.js'
+import { emptyFlow, emptyFlowStep, fromServerFlow, emptyRequest, fromServer, toServer, flowSignature, pickGraphFlowId, activeRunForFlow, emptyCase, fromServerCase, emptySuite, fromServerSuite } from './model.js'
 import { t } from './i18n.js'
 import { STORAGE } from './constants.js'
 
@@ -33,6 +33,12 @@ export function useApp() {
   const [graphStepId, setGraphStepId] = useState('')
   const [graphFocusToken, setGraphFocusToken] = useState(0)
   const [layoutPatch, setLayoutPatch] = useState({})
+  const [contextSummary, setContextSummary] = useState(null)
+  const [caseId, setCaseId] = useState('')
+  const [caseDraft, setCaseDraft] = useState(null)
+  const [suiteId, setSuiteId] = useState('')
+  const [suiteDraft, setSuiteDraft] = useState(null)
+  const [testRuns, setTestRuns] = useState([])
   const layoutRevRef = useRef(0)
   const layoutQueueRef = useRef(Promise.resolve())
   const [toast, setToast] = useState(null)
@@ -41,6 +47,8 @@ export function useApp() {
   dirtyRef.current = dirty
   const flowIdRef = useRef('')
   flowIdRef.current = flowId
+  const modeRef = useRef('requests')
+  modeRef.current = mode
   const storeRef = useRef(null)
   storeRef.current = store
 
@@ -86,6 +94,32 @@ export function useApp() {
     }
   }, [])
 
+  const loadContext = useCallback(async (pid) => {
+    if (!pid) {
+      setContextSummary(null)
+      return
+    }
+    try {
+      const data = await api.context(pid)
+      setContextSummary(data && data.context ? data.context : data)
+    } catch {
+      setContextSummary(null)
+    }
+  }, [])
+
+  const loadTestRuns = useCallback(async (pid) => {
+    if (!pid) {
+      setTestRuns([])
+      return
+    }
+    try {
+      const data = await api.runs(pid, { limit: 20 })
+      setTestRuns(Array.isArray(data.runs) ? data.runs : [])
+    } catch {
+      /* run history is best effort */
+    }
+  }, [])
+
   const refresh = useCallback(async () => {
     try {
       const data = await api.state(revisionRef.current)
@@ -96,10 +130,24 @@ export function useApp() {
     }
   }, [applySnapshot])
 
+  useEffect(() => {
+    setCaseId('')
+    setCaseDraft(null)
+    setSuiteId('')
+    setSuiteDraft(null)
+    setTestRuns([])
+    if (projectId) {
+      loadContext(projectId)
+      loadTestRuns(projectId)
+    } else {
+      setContextSummary(null)
+    }
+  }, [projectId, loadContext, loadTestRuns])
+
   const handleRunEvent = useCallback((event) => {
     if (!event || !event.runId) return
     if (event.projectId && projectRef.current && event.projectId !== projectRef.current) return
-    if (event.flowId && flowIdRef.current && event.flowId !== flowIdRef.current) return
+    if (event.flowId && flowIdRef.current && (modeRef.current === 'flows' || modeRef.current === 'graph') && event.flowId !== flowIdRef.current) return
     if (event.type === 'run.start') {
       if (event.run) setActiveRun(event.run)
       setRunning(true)
@@ -124,8 +172,27 @@ export function useApp() {
       setRunning(false)
       if (event.run && event.run.flowId === flowIdRef.current) loadFlowRuns(event.run.flowId)
       refresh()
+      loadTestRuns(projectRef.current)
+      loadContext(projectRef.current)
+      if (event.run && event.run.targetKind === 'case') {
+        setCaseDraft((current) => (current && current.id === event.run.flowId
+          ? {
+            ...current,
+            lastVerifiedAt: event.run.status === 'passed' ? event.run.finishedAt : current.lastVerifiedAt,
+            lastRun: { id: event.run.id, status: event.run.status, startedAt: event.run.startedAt, finishedAt: event.run.finishedAt, ms: event.run.ms },
+          }
+          : current))
+      }
+      if (event.run && event.run.targetKind === 'suite') {
+        setSuiteDraft((current) => (current && current.id === event.run.suiteId
+          ? {
+            ...current,
+            lastRun: { id: event.run.id, status: event.run.status, startedAt: event.run.startedAt, finishedAt: event.run.finishedAt, ms: event.run.ms },
+          }
+          : current))
+      }
     }
-  }, [loadFlowRuns, refresh])
+  }, [loadFlowRuns, loadTestRuns, loadContext, refresh])
 
   useEffect(() => {
     let alive = true
@@ -264,6 +331,16 @@ export function useApp() {
     return (store.flows || []).filter((item) => item.projectId === projectId)
   }, [store, projectId])
   const selectedFlow = useMemo(() => flows.find((item) => item.id === flowId) || null, [flows, flowId])
+  const cases = useMemo(() => {
+    if (!store) return []
+    return (store.cases || []).filter((item) => item.projectId === projectId)
+  }, [store, projectId])
+  const selectedCase = useMemo(() => cases.find((item) => item.id === caseId) || null, [cases, caseId])
+  const suites = useMemo(() => {
+    if (!store) return []
+    return (store.suites || []).filter((item) => item.projectId === projectId)
+  }, [store, projectId])
+  const selectedSuite = useMemo(() => suites.find((item) => item.id === suiteId) || null, [suites, suiteId])
   const environments = useMemo(() => {
     if (!store) return []
     return (store.environments || []).filter((item) => item.projectId === null || item.projectId === projectId)
@@ -550,8 +627,9 @@ export function useApp() {
   }, [refresh, notify])
 
   const selectMode = useCallback((next) => {
-    const normalized = next === 'flows' ? 'flows' : next === 'history' ? 'history' : next === 'graph' ? 'graph' : 'requests'
+    const normalized = ['flows', 'history', 'graph', 'cases', 'suites'].includes(next) ? next : 'requests'
     setMode(normalized)
+    if (normalized === 'cases' || normalized === 'suites') loadTestRuns(projectRef.current)
     if (normalized === 'graph' && mode !== 'graph') {
       const flows = store && Array.isArray(store.flows) ? store.flows : []
       const projectFlows = flows.filter((item) => item.projectId === projectRef.current)
@@ -567,7 +645,7 @@ export function useApp() {
         loadFlowRuns(target.id)
       }
     }
-  }, [mode, flowId, store, loadFlowRuns, activeRun])
+  }, [mode, flowId, store, loadFlowRuns, loadTestRuns, activeRun])
 
   const selectFlow = useCallback((id) => {
     if (!store) return
@@ -796,6 +874,215 @@ export function useApp() {
     return persistFlowSteps((flowDraft.steps || []).filter((step, i) => i !== index))
   }, [flowDraft, persistFlowSteps])
 
+  const selectCase = useCallback((id) => {
+    if (!store) return
+    const found = (store.cases || []).find((item) => item.id === id)
+    if (!found) return
+    setMode('cases')
+    setCaseId(id)
+    setCaseDraft(fromServerCase(found))
+    loadTestRuns(projectRef.current)
+  }, [store, loadTestRuns])
+
+  const newCase = useCallback(() => {
+    setMode('cases')
+    setCaseId('')
+    setCaseDraft(emptyCase(projectRef.current))
+    loadTestRuns(projectRef.current)
+  }, [loadTestRuns])
+
+  const updateCaseDraft = useCallback((patch) => {
+    setCaseDraft((current) => (current ? { ...current, ...patch } : current))
+  }, [])
+
+  const saveCase = useCallback(async () => {
+    const current = caseDraft
+    if (!current) return null
+    if (projectRef.current === '') {
+      notify(t('selectProjectFirst'), 'warn')
+      return null
+    }
+    if (String(current.name || '').trim() === '') {
+      notify(t('caseNameRequired'), 'warn')
+      return null
+    }
+    if (!current.requestId) {
+      notify(t('caseRequestRequired'), 'warn')
+      return null
+    }
+    const payload = {
+      projectId: projectRef.current,
+      key: current.key || '',
+      name: String(current.name).trim(),
+      requestId: current.requestId,
+      tags: Array.isArray(current.tags) ? current.tags : [],
+      status: current.status || 'active',
+      assertions: current.assertions || [],
+      extract: current.extract || [],
+      variables: current.variables || [],
+      notes: current.notes || [],
+      purpose: current.purpose || '',
+      expectation: current.expectation || '',
+      description: current.description || '',
+      baseRev: Number.isInteger(current.rev) ? current.rev : undefined,
+    }
+    try {
+      const out = caseId ? await api.updateCase(caseId, payload) : await api.createCase(payload)
+      const saved = out.case
+      setCaseId(saved.id)
+      setCaseDraft(fromServerCase(saved))
+      notify(t('caseSaved'))
+      await refresh()
+      await loadContext(projectRef.current)
+      return saved
+    } catch (err) {
+      if (err && err.code === 'duplicate_key') notify(t('duplicateKey'), 'warn')
+      else if (err && err.code === 'conflict') notify(t('conflict'), 'warn')
+      else notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+      return null
+    }
+  }, [caseDraft, caseId, refresh, loadContext, notify])
+
+  const removeCase = useCallback(async (id) => {
+    try {
+      await api.deleteCase(id)
+      if (id === caseId) {
+        setCaseId('')
+        setCaseDraft(null)
+      }
+      notify(t('deleted'))
+      await refresh()
+      await loadContext(projectRef.current)
+    } catch (err) {
+      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+    }
+  }, [caseId, refresh, loadContext, notify])
+
+  const runCase = useCallback(async () => {
+    const saved = await saveCase()
+    if (!saved) return null
+    setRunning(true)
+    setActiveRun(null)
+    try {
+      const out = await api.runCase(saved.id, { environment: activeEnvironmentId || undefined })
+      setActiveRun(out.run || null)
+      await loadTestRuns(projectRef.current)
+      notify(t('caseRunning'), 'info')
+      return out.run || null
+    } catch (err) {
+      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+      setRunning(false)
+      return null
+    }
+  }, [saveCase, activeEnvironmentId, loadTestRuns, notify])
+
+  const selectSuite = useCallback((id) => {
+    if (!store) return
+    const found = (store.suites || []).find((item) => item.id === id)
+    if (!found) return
+    setMode('suites')
+    setSuiteId(id)
+    setSuiteDraft(fromServerSuite(found))
+    loadTestRuns(projectRef.current)
+  }, [store, loadTestRuns])
+
+  const newSuite = useCallback(() => {
+    setMode('suites')
+    setSuiteId('')
+    setSuiteDraft(emptySuite(projectRef.current))
+    loadTestRuns(projectRef.current)
+  }, [loadTestRuns])
+
+  const updateSuiteDraft = useCallback((patch) => {
+    setSuiteDraft((current) => (current ? { ...current, ...patch } : current))
+  }, [])
+
+  const saveSuite = useCallback(async () => {
+    const current = suiteDraft
+    if (!current) return null
+    if (projectRef.current === '') {
+      notify(t('selectProjectFirst'), 'warn')
+      return null
+    }
+    if (String(current.name || '').trim() === '') {
+      notify(t('suiteNameRequired'), 'warn')
+      return null
+    }
+    const payload = {
+      projectId: projectRef.current,
+      key: current.key || '',
+      name: String(current.name).trim(),
+      description: current.description || '',
+      tags: Array.isArray(current.tags) ? current.tags : [],
+      status: current.status || 'active',
+      variables: current.variables || [],
+      notes: current.notes || [],
+      stopOnFailure: current.stopOnFailure !== false,
+      steps: current.steps || [],
+      baseRev: Number.isInteger(current.rev) ? current.rev : undefined,
+    }
+    try {
+      const out = suiteId ? await api.updateSuite(suiteId, payload) : await api.createSuite(payload)
+      const saved = out.suite
+      setSuiteId(saved.id)
+      setSuiteDraft(fromServerSuite(saved))
+      notify(t('suiteSaved'))
+      await refresh()
+      await loadContext(projectRef.current)
+      return saved
+    } catch (err) {
+      if (err && err.code === 'duplicate_key') notify(t('duplicateKey'), 'warn')
+      else if (err && err.code === 'conflict') notify(t('conflict'), 'warn')
+      else if (err && err.code === 'case_not_found') notify(t('caseMissing'), 'warn')
+      else if (err && err.code === 'request_not_found') notify(t('requestMissingHint'), 'warn')
+      else notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+      return null
+    }
+  }, [suiteDraft, suiteId, refresh, loadContext, notify])
+
+  const removeSuite = useCallback(async (id) => {
+    try {
+      await api.deleteSuite(id)
+      if (id === suiteId) {
+        setSuiteId('')
+        setSuiteDraft(null)
+      }
+      notify(t('deleted'))
+      await refresh()
+      await loadContext(projectRef.current)
+    } catch (err) {
+      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+    }
+  }, [suiteId, refresh, loadContext, notify])
+
+  const runSuite = useCallback(async (options = {}) => {
+    const saved = await saveSuite()
+    if (!saved) return null
+    if (!Array.isArray(saved.steps) || saved.steps.length === 0) {
+      notify(t('suiteEmpty'), 'warn')
+      return null
+    }
+    setRunning(true)
+    setActiveRun(null)
+    try {
+      const out = await api.runSuite(saved.id, {
+        environment: activeEnvironmentId || undefined,
+        stopOnFailure: suiteDraft ? suiteDraft.stopOnFailure !== false : true,
+        select: options.select || undefined,
+        tag: options.tag || undefined,
+        case: options.case || undefined,
+      })
+      setActiveRun(out.run || null)
+      await loadTestRuns(projectRef.current)
+      notify(t('suiteRunning'), 'info')
+      return out.run || null
+    } catch (err) {
+      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+      setRunning(false)
+      return null
+    }
+  }, [saveSuite, suiteDraft, activeEnvironmentId, loadTestRuns, notify])
+
   const selectGraphRequest = useCallback((id, stepId = '') => {
     setGraphRequestId(id || '')
     setGraphStepId(stepId || '')
@@ -932,6 +1219,16 @@ export function useApp() {
     selectedFlow,
     flowDraft,
     flowRuns,
+    cases,
+    caseId,
+    selectedCase,
+    caseDraft,
+    suites,
+    suiteId,
+    selectedSuite,
+    suiteDraft,
+    testRuns,
+    contextSummary,
     activeRun,
     running,
     graphMeta,
@@ -973,6 +1270,20 @@ export function useApp() {
       runFlow,
       cancelRun,
       removeFlow,
+      selectCase,
+      newCase,
+      updateCaseDraft,
+      saveCase,
+      removeCase,
+      runCase,
+      selectSuite,
+      newSuite,
+      updateSuiteDraft,
+      saveSuite,
+      removeSuite,
+      runSuite,
+      loadContext,
+      loadTestRuns,
       loadRun,
       clearFlowRuns,
       appendFlowStep,

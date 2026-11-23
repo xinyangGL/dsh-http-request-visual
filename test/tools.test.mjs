@@ -1,0 +1,175 @@
+import test, { after } from 'node:test'
+import assert from 'node:assert/strict'
+import http from 'node:http'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-http-visual-tools-'))
+process.env.DSH_HTTP_VISUAL_DIR = path.join(root, 'data')
+process.env.DSH_HOME = path.join(root, 'home')
+const workspace = path.join(root, 'workspace')
+fs.mkdirSync(workspace, { recursive: true })
+
+const target = http.createServer((req, res) => {
+  res.writeHead(200, { 'content-type': 'application/json' })
+  res.end(JSON.stringify({ ok: true, id: 'u1' }))
+})
+await new Promise((resolve) => target.listen(0, '127.0.0.1', resolve))
+const targetBase = 'http://127.0.0.1:' + target.address().port
+
+const mod = await import('../src/host/index.js')
+const { createCase, createSuite } = await import('../src/host/service.js')
+
+const tools = new Map()
+const ctx = {
+  effect(fn) {
+    return fn()
+  },
+  tools: {
+    register(tool) {
+      tools.set(tool.name, tool)
+      return () => {}
+    },
+  },
+  inject() {},
+}
+mod.apply(ctx)
+const exec = { agent: { session: { header: { id: 'sess_tools' } } } }
+
+after(() => {
+  target.closeAllConnections()
+  target.close()
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+test('save creates, upserts and reports duplicate keys', async () => {
+  const save = tools.get('http_visual_save')
+  const created = await save.execute({
+    project: workspace,
+    name: 'Tool smoke request',
+    method: 'GET',
+    url: targetBase + '/json',
+    key: 'tool-smoke',
+    tags: ['smoke', 'auth'],
+    status: 'draft',
+    purpose: 'tool test',
+    expectation: '200',
+    notes: [{ kind: 'gotcha', text: 'needs a token' }],
+    assertions: [{ type: 'status', op: 'eq', expected: '200' }],
+  }, exec)
+  assert.equal(created.ok, true)
+  assert.equal(created.created, true)
+  assert.equal(created.request.key, 'tool-smoke')
+  assert.deepEqual(created.request.tags, ['smoke', 'auth'])
+  assert.equal(created.request.status, 'draft')
+  assert.equal(created.request.notes[0].text, 'needs a token')
+
+  const updated = await save.execute({
+    project: workspace,
+    key: 'tool-smoke',
+    mode: 'upsert',
+    name: 'Tool smoke request v2',
+    tags: ['smoke'],
+    status: 'active',
+  }, exec)
+  assert.equal(updated.ok, true)
+  assert.equal(updated.created, false)
+  assert.equal(updated.request.id, created.request.id)
+  assert.equal(updated.request.name, 'Tool smoke request v2')
+  assert.deepEqual(updated.request.tags, ['smoke'])
+  assert.equal(updated.request.status, 'active')
+
+  const duplicate = await save.execute({
+    project: workspace,
+    key: 'tool-smoke',
+    mode: 'create',
+    name: 'Another request',
+    url: targetBase + '/json',
+  }, exec)
+  assert.equal(duplicate.ok, false)
+  assert.equal(duplicate.code, 'duplicate_key')
+})
+
+test('list filters by tag and status and stays brief', async () => {
+  const list = tools.get('http_visual_list')
+  const byTag = await list.execute({ project: workspace, tag: 'smoke', detail: 'brief' }, exec)
+  assert.equal(byTag.ok, true)
+  assert.equal(byTag.total, 1)
+  assert.equal(byTag.requests[0].key, 'tool-smoke')
+  assert.equal(byTag.requests[0].stats.runs, 0)
+
+  const byDraft = await list.execute({ project: workspace, status: 'draft' }, exec)
+  assert.equal(byDraft.ok, true)
+  assert.equal(byDraft.total, 0)
+
+  const stale = await list.execute({ project: workspace, stale: true }, exec)
+  assert.equal(stale.ok, true)
+  assert.equal(stale.total, 1)
+})
+
+test('context and test tools use the same assets and run engine', async () => {
+  const saved = await tools.get('http_visual_save').execute({
+    project: workspace,
+    key: 'tool-run',
+    name: 'Tool run request',
+    method: 'GET',
+    url: targetBase + '/json',
+    tags: ['run'],
+  }, exec)
+  assert.equal(saved.ok, true)
+
+  const createdCase = await createCase({
+    projectRef: workspace,
+    input: {
+      key: 'tool-case',
+      name: 'Tool case',
+      requestId: saved.request.id,
+      tags: ['run'],
+      assertions: [{ type: 'status', op: 'eq', expected: '200' }],
+    },
+  })
+  const caseId = createdCase.case.id
+  const createdSuite = await createSuite({
+    projectRef: workspace,
+    input: {
+      key: 'tool-suite',
+      name: 'Tool suite',
+      tags: ['run'],
+      steps: [{ caseId, enabled: true }],
+    },
+  })
+  const suiteId = createdSuite.suite.id
+
+  const context = await tools.get('http_visual_context').execute({ project: workspace }, exec)
+  assert.equal(context.ok, true)
+  assert.equal(context.counts.requests, 2)
+  assert.equal(context.counts.cases, 1)
+  assert.equal(context.counts.suites, 1)
+  assert.match(context.text, /Tool smoke request/)
+  assert.match(context.text, /Tool case/)
+  assert.match(context.text, /Tool suite/)
+
+  const testTool = tools.get('http_visual_test')
+  const run = await testTool.execute({ project: workspace, suite: suiteId, verbosity: 'summary' }, exec)
+  assert.equal(run.ok, true)
+  assert.equal(run.status, 'passed')
+  assert.equal(run.counts.total, 1)
+  assert.equal(run.counts.passed, 1)
+  assert.equal(run.failedStep, null)
+  assert.equal(run.run.steps, undefined)
+
+  const failures = await testTool.execute({ project: workspace, suite: suiteId, verbosity: 'full' }, exec)
+  assert.equal(failures.ok, true)
+  assert.equal(failures.run.steps.length, 1)
+  assert.equal(failures.run.steps[0].response.status, 200)
+
+  const listed = await testTool.execute({ project: workspace, action: 'list', limit: 5 }, exec)
+  assert.equal(listed.ok, true)
+  assert.ok(listed.runs.some((item) => item.id === run.runId))
+
+  const report = await testTool.execute({ project: workspace, action: 'report', runId: run.runId }, exec)
+  assert.equal(report.ok, true)
+  assert.equal(report.report.schemaVersion, 1)
+  assert.equal(report.report.steps[0].caseId, caseId)
+})

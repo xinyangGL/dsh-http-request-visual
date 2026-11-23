@@ -6,17 +6,23 @@ import {
   StoreError,
   activeEnvironmentId,
   appendHistory,
+  findCase,
   findCollection,
   findEnvironment,
   findRequest,
+  findSuite,
   loadStore,
   mutate,
   newRequest,
+  normalizeCase,
   normalizeRequest,
+  normalizeSuite,
+  publicCase,
   publicEnvironment,
   publicHistory,
   publicRequest,
   publicStore,
+  publicSuite,
   setActiveEnvironment,
   storeStats,
   takeNotices,
@@ -112,7 +118,7 @@ export function listRequests(projectId, query = '', limit = 100) {
     if (ca !== cb) return ca.localeCompare(cb)
     return (a.order || 0) - (b.order || 0)
   })
-  return list.slice(0, limit).map(publicRequest)
+  return list.slice(0, limit).map((request) => publicRequest(request, store))
 }
 
 function buildHistory(projectId, request, requestId, result, source, sessionId) {
@@ -241,7 +247,7 @@ export async function createRequest(options) {
     request.order = nextOrder(draft.requests.filter((item) => item.projectId === project.id && item.collectionId === request.collectionId))
     draft.requests.push(request)
     return {
-      request: publicRequest(clone(request)),
+      request: publicRequest(clone(request), draft),
       project: clone(project),
       revision: draft.revision,
       source,
@@ -274,7 +280,7 @@ function preserveMasked(existing, incoming) {
   }
   if (Array.isArray(incoming.variables) && Array.isArray(existing.variables)) {
     next.variables = normalizeVariableRows(incoming.variables.map((variable) => {
-      if (variable.masked === true && (variable.value === '' || variable.value === undefined)) {
+      if (variable.masked === true && (variable.value === '' || variable.value === undefined || variable.value === '***')) {
         const previous = existing.variables.find((item) => item.key === variable.key)
         return previous === undefined ? variable : { ...variable, value: previous.value }
       }
@@ -320,7 +326,7 @@ export async function updateRequest(id, patch) {
     normalized.updatedAt = nowIso()
     const index = draft.requests.findIndex((item) => item.id === id)
     draft.requests[index] = normalized
-    return { request: publicRequest(clone(normalized)), revision: draft.revision }
+    return { request: publicRequest(clone(normalized), draft), revision: draft.revision }
   }, { domains: ['requests'], projectId: null })
 }
 
@@ -438,7 +444,7 @@ export async function updateEnvironment(id, patch) {
     if (patch.name !== undefined) environment.name = str(patch.name, environment.name)
     if (Array.isArray(patch.variables)) {
       environment.variables = normalizeVariableRows(patch.variables.map((variable) => {
-        if (variable.masked === true && (variable.value === '' || variable.value === undefined)) {
+        if (variable.masked === true && (variable.value === '' || variable.value === undefined || variable.value === '***')) {
           const previous = environment.variables.find((item) => item.key === variable.key)
           return previous === undefined ? variable : { ...variable, value: previous.value }
         }
@@ -556,4 +562,315 @@ export async function importCollection(options) {
       revision: draft.revision,
     }
   }, { domains: ['collections', 'requests', 'environments'] })
+}
+
+function requireProjectId(store, ref) {
+  const project = projectOrThrow(store, ref)
+  return project
+}
+
+function assertCaseKey(draft, projectId, key, exceptId) {
+  if (key === '') return
+  const duplicate = (draft.cases || []).find((item) => item.projectId === projectId && item.key === key && item.id !== exceptId)
+  if (duplicate !== undefined) {
+    throw new StoreError('duplicate_key', '项目内已存在同 key 的用例: ' + key, 409, { id: duplicate.id, key: duplicate.key })
+  }
+}
+
+function assertSuiteKey(draft, projectId, key, exceptId) {
+  if (key === '') return
+  const duplicate = (draft.suites || []).find((item) => item.projectId === projectId && item.key === key && item.id !== exceptId)
+  if (duplicate !== undefined) {
+    throw new StoreError('duplicate_key', '项目内已存在同 key 的套件: ' + key, 409, { id: duplicate.id, key: duplicate.key })
+  }
+}
+
+function validateSuiteSteps(draft, steps) {
+  for (const step of steps) {
+    if (step.caseId !== null && findCase(draft, step.caseId) === null) {
+      throw new StoreError('case_not_found', '用例不存在: ' + step.caseId, 404)
+    }
+    if (step.requestId !== null && findRequest(draft, step.requestId) === null) {
+      throw new StoreError('request_not_found', '请求不存在: ' + step.requestId, 404)
+    }
+  }
+}
+
+export function listCases(projectId, query = '', limit = 200) {
+  const store = loadStore()
+  const project = projectId === '' ? null : requireProjectId(store, projectId)
+  const needle = String(query || '').trim().toLowerCase()
+  let list = (store.cases || []).filter((item) => project === null || item.projectId === project.id)
+  if (needle !== '') {
+    list = list.filter((item) => (
+      item.name.toLowerCase().includes(needle)
+      || item.key.toLowerCase().includes(needle)
+      || item.tags.some((tag) => tag.includes(needle))
+      || item.requestId === query
+    ))
+  }
+  return list
+    .slice()
+    .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+    .slice(0, Math.min(Math.max(Number(limit) || 200, 1), 500))
+    .map(publicCase)
+}
+
+export function getCase(id) {
+  const store = loadStore()
+  const item = findCase(store, id)
+  if (item === null) throw new StoreError('case_not_found', '用例不存在: ' + id, 404)
+  return publicCase(item)
+}
+
+export async function createCase(options) {
+  const { projectRef, cwd, input, sessionId = '' } = options
+  return mutate((draft) => {
+    const project = resolveProjectForWrite(draft, projectRef, cwd)
+    const item = normalizeCase({ ...input, projectId: project.id })
+    assertCaseKey(draft, project.id, item.key, null)
+    if (item.requestId !== null && findRequest(draft, item.requestId) === null) {
+      throw new StoreError('request_not_found', '请求不存在: ' + item.requestId, 404)
+    }
+    draft.cases.push(item)
+    return { case: publicCase(clone(item)), project: clone(project), revision: draft.revision }
+  }, { domains: ['cases'], projectId: null })
+}
+
+export async function updateCase(id, patch) {
+  const baseRev = patch && patch.baseRev !== undefined ? Number(patch.baseRev) : null
+  const clean = { ...patch }
+  delete clean.baseRev
+  delete clean.id
+  delete clean.projectId
+  delete clean.createdAt
+  delete clean.rev
+  return mutate((draft) => {
+    const existing = findCase(draft, id)
+    if (existing === null) throw new StoreError('case_not_found', '用例不存在: ' + id, 404)
+    if (baseRev !== null && Number.isFinite(baseRev) && existing.rev !== baseRev) {
+      throw new StoreError('conflict', '用例已被其他会话修改', 409, { current: publicCase(existing) })
+    }
+    const merged = { ...existing, ...clean }
+    if (Array.isArray(clean.variables)) {
+      merged.variables = clean.variables.map((variable) => {
+        if (variable.masked === true && (variable.value === '' || variable.value === undefined || variable.value === '***')) {
+          const previous = existing.variables.find((row) => row.key === variable.key)
+          return previous === undefined ? variable : { ...variable, value: previous.value }
+        }
+        return variable
+      })
+    }
+    const normalized = normalizeCase({ ...merged, id: existing.id, projectId: existing.projectId, createdAt: existing.createdAt })
+    normalized.rev = existing.rev + 1
+    assertCaseKey(draft, existing.projectId, normalized.key, existing.id)
+    if (normalized.requestId !== null && findRequest(draft, normalized.requestId) === null) {
+      throw new StoreError('request_not_found', '请求不存在: ' + normalized.requestId, 404)
+    }
+    const index = draft.cases.findIndex((item) => item.id === id)
+    draft.cases[index] = normalized
+    return { case: publicCase(clone(normalized)), revision: draft.revision }
+  }, { domains: ['cases'] })
+}
+
+export async function deleteCase(id) {
+  return mutate((draft) => {
+    const index = (draft.cases || []).findIndex((item) => item.id === id)
+    if (index === -1) throw new StoreError('case_not_found', '用例不存在: ' + id, 404)
+    draft.cases.splice(index, 1)
+    for (const suite of draft.suites || []) {
+      for (const step of suite.steps) if (step.caseId === id) step.caseId = null
+    }
+    return { deleted: id, revision: draft.revision }
+  }, { domains: ['cases', 'suites'] })
+}
+
+export function listSuites(projectId, query = '', limit = 200) {
+  const store = loadStore()
+  const project = projectId === '' ? null : requireProjectId(store, projectId)
+  const needle = String(query || '').trim().toLowerCase()
+  let list = (store.suites || []).filter((item) => project === null || item.projectId === project.id)
+  if (needle !== '') {
+    list = list.filter((item) => item.name.toLowerCase().includes(needle) || item.key.toLowerCase().includes(needle) || item.tags.some((tag) => tag.includes(needle)))
+  }
+  return list
+    .slice()
+    .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+    .slice(0, Math.min(Math.max(Number(limit) || 200, 1), 500))
+    .map(publicSuite)
+}
+
+export function getSuite(id) {
+  const store = loadStore()
+  const item = findSuite(store, id)
+  if (item === null) throw new StoreError('suite_not_found', '套件不存在: ' + id, 404)
+  return publicSuite(item)
+}
+
+export async function createSuite(options) {
+  const { projectRef, cwd, input, sessionId = '' } = options
+  return mutate((draft) => {
+    const project = resolveProjectForWrite(draft, projectRef, cwd)
+    const item = normalizeSuite({ ...input, projectId: project.id })
+    assertSuiteKey(draft, project.id, item.key, null)
+    validateSuiteSteps(draft, item.steps)
+    draft.suites.push(item)
+    return { suite: publicSuite(clone(item)), project: clone(project), revision: draft.revision }
+  }, { domains: ['suites'], projectId: null })
+}
+
+export async function updateSuite(id, patch) {
+  const baseRev = patch && patch.baseRev !== undefined ? Number(patch.baseRev) : null
+  const clean = { ...patch }
+  delete clean.baseRev
+  delete clean.id
+  delete clean.projectId
+  delete clean.createdAt
+  delete clean.rev
+  return mutate((draft) => {
+    const existing = findSuite(draft, id)
+    if (existing === null) throw new StoreError('suite_not_found', '套件不存在: ' + id, 404)
+    if (baseRev !== null && Number.isFinite(baseRev) && existing.rev !== baseRev) {
+      throw new StoreError('conflict', '套件已被其他会话修改', 409, { current: publicSuite(existing) })
+    }
+    const merged = { ...existing, ...clean }
+    if (Array.isArray(clean.variables)) {
+      merged.variables = clean.variables.map((variable) => {
+        if (variable.masked === true && (variable.value === '' || variable.value === undefined || variable.value === '***')) {
+          const previous = existing.variables.find((row) => row.key === variable.key)
+          return previous === undefined ? variable : { ...variable, value: previous.value }
+        }
+        return variable
+      })
+    }
+    const normalized = normalizeSuite({ ...merged, id: existing.id, projectId: existing.projectId, createdAt: existing.createdAt })
+    normalized.rev = existing.rev + 1
+    assertSuiteKey(draft, existing.projectId, normalized.key, existing.id)
+    validateSuiteSteps(draft, normalized.steps)
+    const index = draft.suites.findIndex((item) => item.id === id)
+    draft.suites[index] = normalized
+    return { suite: publicSuite(clone(normalized)), revision: draft.revision }
+  }, { domains: ['suites'] })
+}
+
+export async function deleteSuite(id) {
+  return mutate((draft) => {
+    const index = (draft.suites || []).findIndex((item) => item.id === id)
+    if (index === -1) throw new StoreError('suite_not_found', '套件不存在: ' + id, 404)
+    draft.suites.splice(index, 1)
+    draft.flowRuns = (draft.flowRuns || []).filter((run) => run.suiteId !== id)
+    return { deleted: id, revision: draft.revision }
+  }, { domains: ['suites', 'flowRuns'] })
+}
+
+export async function saveRequest(options) {
+  const { projectRef, cwd, input, sessionId = '', mode = 'upsert' } = options
+  return mutate((draft) => {
+    const project = resolveProjectForWrite(draft, projectRef, cwd)
+    const raw = isObject(input) ? input : {}
+    const key = str(raw.key, '').trim().slice(0, 64)
+    const name = str(raw.name, '').trim()
+    const byKey = key === ''
+      ? null
+      : draft.requests.find((item) => item.projectId === project.id && item.key === key) || null
+    const byName = name === ''
+      ? null
+      : draft.requests.find((item) => item.projectId === project.id && item.name.toLowerCase() === name.toLowerCase()) || null
+    if (mode === 'create' && byKey !== null) {
+      throw new StoreError('duplicate_key', '项目内已存在相同 key 的请求: ' + key, 409, { id: byKey.id, key: byKey.key })
+    }
+    if (mode === 'create' && byName !== null) {
+      throw new StoreError('duplicate_name', '项目内已存在同名请求: ' + name, 409, { id: byName.id, name: byName.name })
+    }
+    const existing = mode === 'create' ? null : (byKey || byName)
+    if (mode === 'update' && existing === null) {
+      throw new StoreError('request_not_found', '请求不存在: ' + (key || name), 404)
+    }
+    if (existing !== null) {
+      const merged = preserveMasked(existing, raw)
+      const normalized = normalizeRequest({
+        ...merged,
+        id: existing.id,
+        projectId: existing.projectId,
+        createdAt: existing.createdAt,
+        key: key || existing.key,
+      })
+      normalized.rev = existing.rev + 1
+      const index = draft.requests.findIndex((item) => item.id === existing.id)
+      draft.requests[index] = normalized
+      return {
+        request: publicRequest(clone(normalized), draft),
+        project: clone(project),
+        created: false,
+        revision: draft.revision,
+      }
+    }
+    const normalized = normalizeRequest({ ...raw, projectId: project.id, ownerSessionId: sessionId || '' })
+    if (byName !== null && normalized.key !== '') {
+      normalized.name = uniqueName(draft, project.id, normalized.name)
+    }
+    normalized.order = nextOrder(draft.requests.filter((item) => item.projectId === project.id && item.collectionId === normalized.collectionId))
+    draft.requests.push(normalized)
+    return {
+      request: publicRequest(clone(normalized), draft),
+      project: clone(project),
+      created: true,
+      revision: draft.revision,
+    }
+  }, { domains: ['requests'], projectId: null })
+}
+
+export function contextSummary(projectId) {
+  const store = loadStore()
+  const project = requireProjectId(store, projectId)
+  const requests = store.requests.filter((item) => item.projectId === project.id)
+  const cases = (store.cases || []).filter((item) => item.projectId === project.id)
+  const suites = (store.suites || []).filter((item) => item.projectId === project.id)
+  const flows = (store.flows || []).filter((item) => item.projectId === project.id)
+  const environments = store.environments.filter((item) => item.projectId === project.id)
+  const runs = (store.flowRuns || []).filter((item) => item.projectId === project.id)
+  const now = Date.now()
+  const staleBefore = now - 30 * 24 * 60 * 60 * 1000
+  const stale = requests.filter((item) => item.status !== 'deprecated' && (item.lastVerifiedAt === '' || Date.parse(item.lastVerifiedAt) < staleBefore))
+  const tagCounts = new Map()
+  for (const item of requests.concat(cases)) {
+    for (const tag of item.tags || []) tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1)
+  }
+  const tags = Array.from(tagCounts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([tag, count]) => ({ tag, count }))
+  const recentChanges = requests.map((item) => ({ kind: 'request', name: item.name, at: item.updatedAt, id: item.id }))
+    .concat(cases.map((item) => ({ kind: 'case', name: item.name, at: item.updatedAt, id: item.id })))
+    .concat(suites.map((item) => ({ kind: 'suite', name: item.name, at: item.updatedAt, id: item.id })))
+    .concat(flows.map((item) => ({ kind: 'flow', name: item.name, at: item.updatedAt, id: item.id })))
+    .sort((a, b) => String(b.at).localeCompare(String(a.at)))
+    .slice(0, 5)
+  const recentFailures = runs
+    .filter((run) => run.status === 'failed' || run.status === 'cancelled' || run.status === 'interrupted')
+    .sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)))
+    .slice(0, 5)
+    .map((run) => ({ id: run.id, name: run.flowName || run.suiteName || '', status: run.status, startedAt: run.startedAt, error: run.error }))
+  const recommended = []
+  if (stale.length > 0) recommended.push('为 ' + stale.slice(0, 3).map((item) => item.name).join('、') + ' 补一次运行，刷新 lastVerifiedAt')
+  if (requests.some((item) => item.purpose === '')) recommended.push('为缺少 purpose 的接口补一句用途，方便后续 agent 复用')
+  if (cases.length === 0) recommended.push('把关键接口整理成用例，套件才能复用断言与提取')
+  if (suites.length === 0) recommended.push('创建一个套件，把登录、鉴权、业务校验串起来')
+  if (recommended.length === 0) recommended.push('资产结构完整，可以补充失败用例与数据行')
+  const lines = []
+  lines.push('项目 ' + project.name + '（' + project.id + '）')
+  lines.push('资产: ' + requests.length + ' 接口 · ' + cases.length + ' 用例 · ' + suites.length + ' 套件 · ' + flows.length + ' 流程 · ' + environments.length + ' 环境')
+  lines.push('命名约定/tag: ' + (tags.length > 0 ? tags.map((item) => item.tag + '×' + item.count).join(', ') : '暂无 tag'))
+  lines.push('最近变更: ' + (recentChanges.length > 0 ? recentChanges.map((item) => item.kind + ' ' + item.name).join(' / ') : '暂无'))
+  lines.push('最近失败: ' + (recentFailures.length > 0 ? recentFailures.map((item) => item.name + ' ' + item.status).join(' / ') : '暂无'))
+  lines.push('待验证(>30 天或从未成功): ' + (stale.length > 0 ? stale.slice(0, 5).map((item) => item.name).join('、') + (stale.length > 5 ? ' 等 ' + stale.length + ' 个' : '') : '无'))
+  lines.push('建议: ' + recommended.join('；'))
+  return {
+    project: { id: project.id, name: project.name, path: project.path },
+    counts: { requests: requests.length, cases: cases.length, suites: suites.length, flows: flows.length, environments: environments.length, runs: runs.length },
+    tags,
+    environments: environments.map((item) => ({ id: item.id, name: item.name, variables: item.variables.length })),
+    recentChanges,
+    recentFailures,
+    stale: stale.slice(0, 10).map((item) => ({ id: item.id, name: item.name, lastVerifiedAt: item.lastVerifiedAt })),
+    recommended,
+    text: lines.join('\n').slice(0, 2000),
+  }
 }

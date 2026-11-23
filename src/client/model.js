@@ -21,6 +21,12 @@ export function emptyRequest(projectId) {
     purpose: '',
     expectation: '',
     visibility: 'private',
+    key: '',
+    tags: [],
+    status: 'active',
+    notes: [],
+    lastVerifiedAt: '',
+    stats: null,
     rev: 0,
   }
 }
@@ -56,6 +62,10 @@ export function toServer(draft) {
     purpose: draft.purpose,
     expectation: draft.expectation,
     visibility: draft.visibility,
+    key: draft.key || '',
+    tags: Array.isArray(draft.tags) ? draft.tags : [],
+    status: draft.status || 'active',
+    notes: Array.isArray(draft.notes) ? draft.notes : [],
     collectionId: draft.collectionId || null,
     projectId: draft.projectId,
   }
@@ -117,7 +127,90 @@ export function emptyFlow(projectId) {
 }
 
 export function emptyFlowStep(requestId) {
-  return { id: '', requestId: requestId || null, name: '', enabled: true, delayMs: 0, variables: [], assertions: [], extract: [] }
+  return { id: '', requestId: requestId || null, caseId: null, name: '', enabled: true, delayMs: 0, variables: [], assertions: [], extract: [] }
+}
+
+export function emptyCase(projectId) {
+  return {
+    id: '',
+    projectId: projectId || '',
+    key: '',
+    name: '',
+    requestId: null,
+    tags: [],
+    status: 'active',
+    assertions: [],
+    extract: [],
+    variables: [],
+    notes: [],
+    purpose: '',
+    expectation: '',
+    description: '',
+    lastVerifiedAt: '',
+    lastRun: null,
+    rev: 0,
+  }
+}
+
+export function fromServerCase(testCase) {
+  const base = emptyCase(testCase.projectId)
+  return {
+    ...base,
+    ...testCase,
+    tags: Array.isArray(testCase.tags) ? testCase.tags : [],
+    assertions: Array.isArray(testCase.assertions) ? testCase.assertions : [],
+    extract: Array.isArray(testCase.extract) ? testCase.extract : [],
+    variables: Array.isArray(testCase.variables) ? testCase.variables : [],
+    notes: Array.isArray(testCase.notes) ? testCase.notes : [],
+  }
+}
+
+export function emptySuite(projectId) {
+  return {
+    id: '',
+    projectId: projectId || '',
+    key: '',
+    name: '',
+    description: '',
+    tags: [],
+    status: 'active',
+    variables: [],
+    notes: [],
+    stopOnFailure: true,
+    steps: [],
+    lastRun: null,
+    rev: 0,
+  }
+}
+
+export function fromServerSuite(suite) {
+  const base = emptySuite(suite.projectId)
+  return {
+    ...base,
+    ...suite,
+    tags: Array.isArray(suite.tags) ? suite.tags : [],
+    variables: Array.isArray(suite.variables) ? suite.variables : [],
+    notes: Array.isArray(suite.notes) ? suite.notes : [],
+    steps: (Array.isArray(suite.steps) ? suite.steps : []).map((step) => ({
+      ...emptyFlowStep(step.requestId),
+      ...step,
+      variables: Array.isArray(step.variables) ? step.variables : [],
+      assertions: Array.isArray(step.assertions) ? step.assertions : [],
+      extract: Array.isArray(step.extract) ? step.extract : [],
+    })),
+  }
+}
+
+export function parseTags(text) {
+  return String(text || '')
+    .split(',')
+    .map((tag) => tag.trim().toLowerCase().replace(/\s+/g, '-'))
+    .filter((tag) => tag !== '')
+    .slice(0, 8)
+}
+
+export function formatTags(tags) {
+  return Array.isArray(tags) ? tags.join(', ') : ''
 }
 
 export function emptyExtractor() {
@@ -165,6 +258,7 @@ export function flowSignature(flow) {
   const steps = (Array.isArray(flow.steps) ? flow.steps : []).map((step) => ({
     id: step.id || '',
     requestId: step.requestId || null,
+    caseId: step.caseId || null,
     name: step.name || '',
     enabled: step.enabled !== false,
     delayMs: Number(step.delayMs) || 0,

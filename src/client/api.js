@@ -138,6 +138,51 @@ export const api = {
   clearFlowRuns(id) {
     return request('/flows/' + encodeURIComponent(id) + '/runs', { method: 'DELETE' })
   },
+  cases(projectId, search) {
+    return request('/cases' + query({ projectId, query: search }))
+  },
+  getCase(id) {
+    return request('/cases/' + encodeURIComponent(id))
+  },
+  createCase(input) {
+    return request('/cases', { method: 'POST', body: input })
+  },
+  updateCase(id, input) {
+    return request('/cases/' + encodeURIComponent(id), { method: 'PATCH', body: input })
+  },
+  deleteCase(id) {
+    return request('/cases/' + encodeURIComponent(id), { method: 'DELETE' })
+  },
+  runCase(id, payload) {
+    return request('/cases/' + encodeURIComponent(id) + '/run', { method: 'POST', body: payload || {} })
+  },
+  suites(projectId, search) {
+    return request('/suites' + query({ projectId, query: search }))
+  },
+  getSuite(id) {
+    return request('/suites/' + encodeURIComponent(id))
+  },
+  createSuite(input) {
+    return request('/suites', { method: 'POST', body: input })
+  },
+  updateSuite(id, input) {
+    return request('/suites/' + encodeURIComponent(id), { method: 'PATCH', body: input })
+  },
+  deleteSuite(id) {
+    return request('/suites/' + encodeURIComponent(id), { method: 'DELETE' })
+  },
+  runSuite(id, payload) {
+    return request('/suites/' + encodeURIComponent(id) + '/run', { method: 'POST', body: payload || {} })
+  },
+  context(projectId) {
+    return request('/context' + query({ projectId }))
+  },
+  runs(projectId, options) {
+    return request('/runs' + query({ projectId, targetKind: options && options.targetKind, status: options && options.status, suiteId: options && options.suiteId, limit: options && options.limit }))
+  },
+  runReport(id) {
+    return request('/runs/' + encodeURIComponent(id) + '/report')
+  },
   getRun(id) {
     return request('/runs/' + encodeURIComponent(id))
   },

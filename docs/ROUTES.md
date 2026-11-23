@@ -22,11 +22,18 @@
 | GET/POST | /collections | 集合列表 / 创建 |
 | PATCH/DELETE | /collections/:id | 更新 / 删除 |
 | GET/POST | /requests?projectId= | 列表 / 创建 |
-| PATCH/DELETE | /requests/:id | 更新（带 `baseRev` 乐观锁）/ 删除 |
+| GET/PATCH/DELETE | /requests/:id | 读取（含 `stats` 近况）/ 更新（带 `baseRev` 乐观锁）/ 删除 |
 | POST | /requests/:id/duplicate | 复制，可传 `name` |
 | GET/POST | /environments | 列表 / 创建（`projectId` 为 null 即全局） |
 | PATCH/DELETE | /environments/:id | 更新 / 删除 |
 | POST | /environments/:id/activate | 激活到某项目（`projectId`） |
+| GET/POST | /cases?projectId=&query=&limit= | 用例列表（含 `lastRun`、`lastVerifiedAt`）/ 创建 |
+| GET/PATCH/DELETE | /cases/:id | 读取 / 更新（`baseRev`）/ 删除（套件引用该用例的步骤会被置空） |
+| POST | /cases/:id/run | 运行单个用例；202 `{ runId, run, eventsUrl }` |
+| GET/POST | /suites?projectId=&query=&limit= | 套件列表（含 `lastRun`）/ 创建 |
+| GET/PATCH/DELETE | /suites/:id | 读取 / 更新（`baseRev`）/ 删除（连带其运行记录） |
+| POST | /suites/:id/run | 运行套件；body `{ select: "all"\|"failed"\|"tag"\|"case", tag, caseId, variables, environment, stopOnFailure }`；202 |
+| GET | /context?projectId=&query=&tags= | 项目记忆摘要：计数、tag、环境、最近变更/失败、待验证与建议（`text` ≤2KB） |
 | GET/POST | /flows?projectId= | 流程列表（含 `lastRun` 摘要）/ 创建 |
 | PATCH/DELETE | /flows/:id | 更新（`steps` 整体替换，`***` 还原 secret）/ 删除（连带运行记录） |
 | POST | /flows/:id/run | 同步兼容运行（等最终结果）；body `{ variables, environment, stopOnFailure, source, sessionId }`，响应含 `runId` |
@@ -36,6 +43,8 @@
 | GET | /runs/:id/events?after= | 活动或最近运行的增量事件 `{ runId, lastSeq, events }`；无记录 404 `run_not_found` |
 | POST | /runs/:id/cancel | 取消运行；202 `{ status: "cancelling" }`；未运行 409 `run_not_running` |
 | GET | /runs/:id | 单次运行：先返回活动快照，否则返回持久化记录（`live` 标记） |
+| GET | /runs?projectId=&flowId=&suiteId=&targetKind=&status=&limit= | 运行摘要列表（默认 20） |
+| GET | /runs/:id/report?format=json | JSON 报告（schemaVersion 1）：运行、项目、步骤、断言、提取与变量 |
 | GET | /graph?projectId= | 空间业务图：`{ project, graph, revision }`（layout/annotations/mutes/layoutRev） |
 | PATCH | /graph/layout | 保存节点坐标；body `{ projectId, moves, baseLayoutRev }`，冲突 409 `layout_conflict` |
 | POST | /graph/annotations | 新增人工边或便签；body `{ projectId, annotation }` |
@@ -58,8 +67,8 @@
 | 304 | `/state` 的 revision 未变 |
 | 400 | 参数非法（invalid_request / invalid_url / invalid_curl） |
 | 403 | 跨源（cross_origin） |
-| 404 | 未知路由或实体不存在（含 `flow_not_found`、`run_not_found`、`annotation_not_found`） |
+| 404 | 未知路由或实体不存在（含 `flow_not_found`、`case_not_found`、`suite_not_found`、`run_not_found`、`annotation_not_found`） |
 | 405 | 方法不允许 |
-| 409 | 重名（duplicate_name）、版本冲突（revision_conflict）、布局冲突（layout_conflict）、流程已在运行（run_in_progress）、运行未在跑（run_not_running） |
+| 409 | 重名（duplicate_name）、重复 key（duplicate_key）、版本冲突（revision_conflict）、流程版本冲突（flow_rev_conflict）、布局冲突（layout_conflict）、流程已在运行（run_in_progress）、运行未在跑（run_not_running） |
 | 413 | 请求体过大 |
 | 500 | 未预期错误（internal） |

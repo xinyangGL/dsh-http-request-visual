@@ -217,7 +217,7 @@ test('legacy v1 store migrates into an unpinned project with backup', () => {
   assert.equal(second.store.projects.length, 1)
 })
 
-test('schema v2 store upgrades to v4 with empty flow and graph state', async () => {
+test('schema v2 store upgrades to v5 with empty flow and graph state', async () => {
   const v2Root = mkdtempSync(join(tmpdir(), 'hrv-v2-'))
   process.env.DSH_HOME = join(v2Root, 'dsh')
   process.env.DSH_HTTP_VISUAL_DIR = join(v2Root, 'data')
@@ -266,7 +266,7 @@ test('schema v2 store upgrades to v4 with empty flow and graph state', async () 
 
   store.resetStoreForTests()
   const migrated = store.loadStore()
-  assert.equal(migrated.schemaVersion, 4)
+  assert.equal(migrated.schemaVersion, 5)
   assert.equal(migrated.revision, 9)
   assert.deepEqual(migrated.flows, [])
   assert.deepEqual(migrated.flowRuns, [])
@@ -280,13 +280,13 @@ test('schema v2 store upgrades to v4 with empty flow and graph state', async () 
     return { ok: true }
   })
   const persisted = JSON.parse(readFileSync(store.storeFile(), 'utf8'))
-  assert.equal(persisted.schemaVersion, 4)
+  assert.equal(persisted.schemaVersion, 5)
   assert.deepEqual(persisted.flows, [])
   assert.deepEqual(persisted.flowRuns, [])
   assert.deepEqual(persisted.graphs, {})
 })
 
-test('schema v3 store upgrades to v4 with a backup and space metadata', async () => {
+test('schema v3 store upgrades to v5 with a backup and space metadata', async () => {
   const v3Root = mkdtempSync(join(tmpdir(), 'hrv-v3-'))
   process.env.DSH_HOME = join(v3Root, 'dsh')
   process.env.DSH_HTTP_VISUAL_DIR = join(v3Root, 'data')
@@ -322,7 +322,7 @@ test('schema v3 store upgrades to v4 with a backup and space metadata', async ()
 
   store.resetStoreForTests()
   const migrated = store.loadStore()
-  assert.equal(migrated.schemaVersion, 4)
+  assert.equal(migrated.schemaVersion, 5)
   assert.equal(migrated.revision, 12)
   assert.deepEqual(migrated.graphs, {})
   assert.equal(migrated.projects.length, 2)
@@ -332,4 +332,65 @@ test('schema v3 store upgrades to v4 with a backup and space metadata', async ()
   assert.equal(migrated.projects[1].status, 'active')
   assert.equal(store.takeNotices().some((notice) => notice.code === 'migrated_v3'), true)
   assert.equal(existsSync(store.storeFile() + '.v3.bak'), true)
+})
+
+test('schema v4 store upgrades to v5 with a backup and memory defaults', async () => {
+  const v4Root = mkdtempSync(join(tmpdir(), 'hrv-v4-'))
+  process.env.DSH_HOME = join(v4Root, 'dsh')
+  process.env.DSH_HTTP_VISUAL_DIR = join(v4Root, 'data')
+  mkdirSync(process.env.DSH_HTTP_VISUAL_DIR, { recursive: true })
+
+  const legacy = store.emptyStore()
+  legacy.schemaVersion = 4
+  legacy.revision = 21
+  legacy.projects = [{
+    id: 'p-v4',
+    key: 'c:/workspace/v4',
+    path: 'C:/workspace/v4',
+    name: 'v4 空间',
+    alias: null,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    lastSeenAt: '2026-01-01T00:00:00.000Z',
+    rev: 1,
+  }]
+  legacy.requests = [{
+    id: 'r-v4',
+    projectId: 'p-v4',
+    name: '旧请求',
+    method: 'GET',
+    url: 'https://example.com/v4',
+    rev: 1,
+  }]
+  legacy.flows = [{
+    id: 'f-v4',
+    projectId: 'p-v4',
+    name: '旧流程',
+    steps: [],
+    rev: 1,
+  }]
+  legacy.flowRuns = [{
+    id: 'run-v4',
+    flowId: 'f-v4',
+    flowName: '旧流程',
+    projectId: 'p-v4',
+    status: 'passed',
+    steps: [],
+  }]
+  writeFileSync(store.storeFile(), JSON.stringify(legacy), 'utf8')
+
+  store.resetStoreForTests()
+  const migrated = store.loadStore()
+  assert.equal(migrated.schemaVersion, 5)
+  assert.equal(migrated.revision, 21)
+  assert.deepEqual(migrated.cases, [])
+  assert.deepEqual(migrated.suites, [])
+  assert.equal(migrated.requests[0].key, '')
+  assert.deepEqual(migrated.requests[0].tags, [])
+  assert.equal(migrated.requests[0].status, 'active')
+  assert.deepEqual(migrated.requests[0].notes, [])
+  assert.equal(migrated.requests[0].lastVerifiedAt, '')
+  assert.equal(migrated.flows[0].id, 'f-v4')
+  assert.equal(migrated.flowRuns[0].id, 'run-v4')
+  assert.equal(store.takeNotices().some((notice) => notice.code === 'migrated_v4'), true)
+  assert.equal(existsSync(store.storeFile() + '.v4.bak'), true)
 })

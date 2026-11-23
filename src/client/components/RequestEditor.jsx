@@ -1,18 +1,13 @@
-import React, { useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import { t } from '../i18n.js'
 import { Icon, Select, TextInput, Tabs, RowsEditor, Field } from './ui.jsx'
-import { METHODS, BODY_TYPES, AUTH_TYPES, ASSERTION_TYPES, ASSERTION_OPS, methodTone } from '../model.js'
+import { METHODS, BODY_TYPES, AUTH_TYPES, ASSERTION_TYPES, ASSERTION_OPS, methodTone, formatTags, parseTags, relativeTime } from '../model.js'
+import { MemoryNotes, statusOptions, OP_LABELS } from './TestAsset.jsx'
 
 const h = React.createElement
 
 const BODY_LABELS = { none: 'none', json: 'json', text: 'text', xml: 'xml', urlencoded: 'urlencoded', formdata: 'formdata', binary: 'binary' }
 const ASSERTION_LABELS = { status: 'assertionStatus', json: 'assertionJson', body: 'assertionBody', header: 'assertionHeader', time: 'assertionTime' }
-const OP_LABELS = {
-  eq: 'opEq', ne: 'opNe', neq: 'opNe', contains: 'opContains', not_contains: 'opNotContains',
-  matches: 'opMatches', not_matches: 'opNotMatches', gt: 'opGt', gte: 'opGte', lt: 'opLt', lte: 'opLte',
-  exists: 'opExists', type: 'opType', length: 'opLength', in: 'opIn',
-}
-
 function optionsOf(values, labels, fallback) {
   return values.map((value) => ({ value, label: labels[value] ? t(labels[value]) : String(value).toUpperCase() }))
 }
@@ -20,8 +15,13 @@ function optionsOf(values, labels, fallback) {
 export function RequestEditor({ app }) {
   const [tab, setTab] = useState('params')
   const [showMeta, setShowMeta] = useState(false)
+  const [tagsText, setTagsText] = useState('')
   const draft = app.draft
   const actions = app.actions
+
+  useEffect(() => {
+    setTagsText(formatTags(draft && draft.tags))
+  }, [app.requestId])
 
   const bodyOptions = useMemo(() => BODY_TYPES.map((value) => ({ value, label: t(BODY_LABELS[value] || value) })), [])
   const assertionTypeOptions = useMemo(() => ASSERTION_TYPES.map((value) => ({ value, label: t(ASSERTION_LABELS[value]) })), [])
@@ -106,6 +106,22 @@ export function RequestEditor({ app }) {
           onChange: (event) => actions.updateDraft({ visibility: event.target.value }),
         })),
         h(Field, { label: t('description') }, h(TextInput, { value: draft.description || '', onChange: (event) => actions.updateDraft({ description: event.target.value }) })),
+        h(Field, { label: t('caseKey') }, h(TextInput, { value: draft.key || '', placeholder: 'login', onChange: (event) => actions.updateDraft({ key: event.target.value }) })),
+        h(Field, { label: t('caseTags'), hint: t('tagsHint') }, h(TextInput, {
+          value: tagsText,
+          placeholder: 'auth, smoke',
+          onChange: (event) => { setTagsText(event.target.value); actions.updateDraft({ tags: parseTags(event.target.value) }) },
+        })),
+        h(Field, { label: t('caseStatus') }, h(Select, {
+          value: draft.status || 'active',
+          options: statusOptions(),
+          onChange: (event) => actions.updateDraft({ status: event.target.value }),
+        })),
+        h(Field, { label: t('caseLastVerified') }, h('span', { className: 'hv-test-verified' }, draft.lastVerifiedAt ? relativeTime(draft.lastVerifiedAt) : t('neverVerified'))),
+        h(Field, { label: t('testRuns') }, h('span', { className: 'hv-hint' }, draft.stats && draft.stats.runs > 0
+          ? String(draft.stats.runs) + ' · p95 ' + String(draft.stats.p95Ms || 0) + ' ms' + (draft.stats.failed > 0 ? ' · ' + t('runFailedCount', { n: draft.stats.failed }) : '')
+          : t('noTestRuns'))),
+        h('div', { className: 'hv-field-wide' }, h(MemoryNotes, { rows: draft.notes || [], onChange: (rows) => actions.updateDraft({ notes: rows }) })),
       )
       : null,
     h(Tabs, { tabs, value: tab, onChange: setTab }),

@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.3.0 - 2026-11-23
+
+- Schema v5 adds reusable cases and suites next to flows. Case = one request
+  with its own assertions, extract, variables and memory; Suite = ordered steps
+  that reference a case or a request. A v4 store is backed up as
+  `store.json.v4.bak` before the upgrade.
+- One run engine for `flow | suite | case`: runs stay in the single `flowRuns`
+  collection with `targetKind`, `suiteId` / `suiteName`, and per-step `caseId`.
+  Suite runs support `select=all | failed | tag | case`; failed-only reruns reuse
+  the previous run's failing steps.
+- Memory primitives live on requests, cases and suites: stable `key` (project
+  unique), `tags`, `status`, bounded `notes`, and `lastVerifiedAt` written only by
+  a successful suite/case/flow run. `GET /requests/:id` now returns request stats
+  aggregated from history and run steps.
+- New project context summary: `GET /context?projectId=` returns counts, tags,
+  environments, recent changes/failures, stale assets and recommended next
+  actions in a ≤2KB text block.
+- New routes: `/cases` CRUD + `POST /cases/:id/run`, `/suites` CRUD +
+  `POST /suites/:id/run`, `GET /runs?projectId=&targetKind=&status=`,
+  `GET /runs/:id/report?format=json`, and `GET /requests/:id`.
+- Agent tools grow from five to seven: `http_visual_context` reads project memory
+  before a task, and `http_visual_test` runs/lists/reports suites and cases with
+  a `summary | failures | full` budget. `http_visual_save` gains
+  `mode/key/tags/status/notes` upsert semantics; `http_visual_list` gains
+  `tag/status/stale/detail`.
+- Panel: cases and suites lists/editors, run-all / failed-only / by-tag runs,
+  request memory fields (key, tags, status, notes, verification stats), project
+  context bar and recent test runs.
+- Tests: 64 cases across 7 files, adding case/suite routes, report schema, tool
+  budgets, schema v5 migration, run metadata and verification timestamps.
+
 ## 0.2.2 - 2026-11-23
 
 - Runs are now jobs: `POST /flows/:id/runs` persists a `running` record with the

@@ -10,11 +10,11 @@
 
 写入流程：`tmp → fsync → rename`，权限 0600；解析失败时把原文件改名为 `store.json.corrupt-<时间戳>`，以空库启动并在 UI 顶部提示。
 
-## 顶层结构（schemaVersion 4）
+## 顶层结构（schemaVersion 5）
 
 ```json
 {
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "revision": 12,
   "updatedAt": "2026-11-20T05:00:00.000Z",
   "projects": [],
@@ -23,6 +23,8 @@
   "environments": [],
   "history": [],
   "flows": [],
+  "cases": [],
+  "suites": [],
   "flowRuns": [],
   "graphs": {},
   "settings": {
@@ -65,6 +67,9 @@
   "assertions": [{ "type": "status", "op": "eq", "expected": "201" }],
   "description": "", "purpose": "", "expectation": "",
   "visibility": "private", "ownerSessionId": null,
+  "key": "create-user", "tags": ["users", "smoke"], "status": "active",
+  "notes": [{ "kind": "gotcha", "text": "id 是字符串", "createdBy": "agent", "sessionId": "", "at": "..." }],
+  "lastVerifiedAt": "...",
   "order": 0, "rev": 3, "createdAt": "...", "updatedAt": "..."
 }
 ```
@@ -72,7 +77,8 @@
 - `body.type`：`none | json | text | xml | urlencoded | formdata | binary`。
 - `auth.type`：`none | bearer | basic | apiKey`；`apiKey.in` 为 `header | query`。
 - `assertions[].type`：`status | json | body | header | time`；`op`：`eq | neq | contains | not_contains | matches | not_matches | gt | gte | lt | lte | exists | type | length | in`。
-- `name` 在项目内唯一；重复创建返回 409 `duplicate_name` 并附已有 id。
+- `name` 从 0.3.0 起可重复；稳定标识是 `key`（≤64 字符，项目内唯一），`http_visual_save` 的 upsert / update 优先按 key 匹配。
+- 记忆字段：`tags`（≤8，小写、空格转 `-`）、`status`（`active | draft | deprecated`）、`notes`（≤10 条，`kind` 为 `gotcha | convention | fixture | deprecation`，正文 ≤280 字符）、`lastVerifiedAt`（只有成功运行才自动写）。`GET /requests/:id` 的 `stats` 由历史与运行步骤汇总：`runs / passed / failed / lastStatus / lastMs / p95Ms / lastError / lastRunAt`。
 
 ## Environment
 
@@ -127,18 +133,60 @@
 - 步骤变量只覆盖本次步骤；提取值写入运行变量，后续步骤可用 `{{var}}` 引用。
 - secret 步骤变量在读取路径（`publicFlow`）中变为 `***` 且带 `masked: true`，更新时服务端按同键还原原值。
 
-## FlowRun
+## Case
 
-每次运行持久化一条，按流程保留最近 20 条、全局最多 120 条：
+用例 = 一个请求 + 自己的断言、提取、变量与记忆，是套件的可复用单元：
 
 ```json
 {
-  "id": "run_...", "flowId": "f_...", "flowName": "登录后下单", "projectId": "p_...",
+  "id": "c_...", "projectId": "p_...", "key": "login-smoke", "name": "登录冒烟",
+  "requestId": "r_login", "tags": ["smoke", "auth"], "status": "active",
+  "assertions": [{ "type": "status", "op": "eq", "expected": "200" }],
+  "extract": [{ "variable": "token", "from": "json", "path": "token" }],
+  "variables": [], "notes": [], "purpose": "", "expectation": "", "description": "",
+  "lastVerifiedAt": "...", "lastRun": { "id": "run_...", "status": "passed" },
+  "rev": 1, "createdAt": "...", "updatedAt": "..."
+}
+```
+
+- `key` 项目内唯一（409 `duplicate_key`）；`name` 可重复。
+- 运行用例走与流程相同的运行引擎，run 的 `targetKind` 为 `case`，`flowId` 指向用例 id。
+
+## Suite
+
+套件 = 有序步骤，每步可引用用例或请求；默认复用流程步骤的全部字段：
+
+```json
+{
+  "id": "su_...", "projectId": "p_...", "key": "regression", "name": "回归套件",
+  "description": "", "tags": ["regression"], "status": "active",
+  "variables": [], "notes": [], "stopOnFailure": true,
+  "steps": [
+    { "id": "s_...", "caseId": "c_login", "requestId": "r_login", "name": "", "enabled": true,
+      "delayMs": 0, "variables": [], "assertions": [], "extract": [] }
+  ],
+  "lastVerifiedAt": "...", "lastRun": null,
+  "rev": 1, "createdAt": "...", "updatedAt": "..."
+}
+```
+
+- 每步二选一：`caseId` 引用用例，或 `requestId` 直接引用请求；用例步骤的断言/提取与步骤级覆盖合并。
+- `POST /suites/:id/run` 的 `select` 支持 `all | failed | tag | case`；`failed` 只重跑上次失败的步骤，`tag` 按用例 tag 过滤。
+- 套件运行同样是单一 `flowRuns` 实体，`targetKind` 为 `suite`，`suiteId` / `suiteName` 记录来源，步骤带 `caseId`。
+
+## FlowRun
+
+每次运行持久化一条，按目标保留最近 20 条、全局最多 120 条：
+
+```json
+{
+  "id": "run_...", "targetKind": "flow", "flowId": "f_...", "flowName": "登录后下单",
+  "suiteId": "", "suiteName": "", "projectId": "p_...",
   "status": "passed", "source": "panel", "sessionId": "",
   "environmentId": "e_...", "environmentName": "Dev", "stopOnFailure": true,
   "variables": { "token": "..." }, "startedAt": "...", "finishedAt": "...", "ms": 312,
   "steps": [{
-    "index": 0, "stepId": "s_...", "requestId": "r_login", "name": "登录取 token",
+    "index": 0, "stepId": "s_...", "requestId": "r_login", "caseId": null, "name": "登录取 token",
     "method": "POST", "url": "https://.../login", "skipped": false, "notRun": false, "queued": false, "phase": "passed", "ok": true,
     "status": 200, "ms": 120, "size": 88,
     "assertions": { "passed": 1, "total": 1, "results": [] },
@@ -152,6 +200,7 @@
 }
 ```
 
+- `targetKind`：`flow | suite | case`；套件运行写 `suiteId` / `suiteName`，用例运行把 `flowId` 指向用例 id，步骤写 `caseId`。三种目标共用同一个运行引擎与同一张运行表。
 - `status`：`running | passed | failed | cancelled | interrupted`；任一步失败即 failed，用户取消为 cancelled，宿主重启时遗留的 running 记录标为 interrupted；失败或取消后未执行的步骤带 `notRun: true` 与 `reason`。
 - 运行开始先写入一条 `running` 记录，steps 为完整的 queued 计划；每个步骤结束更新内存中的 run 并通过 SSE 推送，结束时用同 id 的最终记录替换。事件流本身不落库。
 - 活动运行的 `queued: true` 表示尚未开始，`phase` 为 `queued | delaying | sending | passed | failed | skipped`；取消与未执行步骤用 `cancelled` / `notRun` 标志区分。
@@ -192,13 +241,17 @@
 - 敏感请求头（authorization、cookie、x-api-key、x-auth、x-token、proxy-authorization 等）：值变 `***`；若值中含 `{{var}}` 模板，模板保留、其余片段打码，保证变量依赖仍可派生；
 - 面板提交 `***` 时，服务端按同键还原原值（`preserveMasked`），避免保存把密钥写成星号。
 
-## v3 → v4 迁移
+## v4 → v5 迁移
 
-读取到 `schemaVersion: 3` 时先把原文件复制为 `store.json.v3.bak`，再原地升级：补空 `graphs` 对象、项目补 `kind` / `status`（`alias: "legacy-v1"` 的旧导入标为 `imported` / `unbound`，其余为 `workspace` / `active`），落盘为 v4，并提示 `migrated_v3`。同 `key` 多份项目时，资产最多者保持 `active`，其余标 `conflict`。
+读取到 `schemaVersion: 4` 时先把原文件复制为 `store.json.v4.bak`，再原地升级：补空 `cases` / `suites` 数组、请求补 `key` / `tags` / `status` / `notes` / `lastVerifiedAt` 的缺省值，落盘为 v5，并提示 `migrated_v4`。旧流程与运行记录原样保留，仍可回看和运行。
 
-## v2 → v4 迁移
+## v3 → v5 迁移
 
-读取到 `schemaVersion: 2` 时原地升级：补空 `flows` / `flowRuns` / `graphs`，settings 缺省键回填，落盘为 v4，并提示 `migrated_v2`。旧字段不删除，可回退读取。
+读取到 `schemaVersion: 3` 时先把原文件复制为 `store.json.v3.bak`，再原地升级：先补空 `graphs` 对象与项目 `kind` / `status`（`alias: "legacy-v1"` 的旧导入标为 `imported` / `unbound`，其余为 `workspace` / `active`），再补空 `cases` / `suites` 与请求记忆字段，落盘为 v5，并提示 `migrated_v3`。同 `key` 多份项目时，资产最多者保持 `active`，其余标 `conflict`。
+
+## v2 → v5 迁移
+
+读取到 `schemaVersion: 2` 时原地升级：补空 `flows` / `flowRuns` / `graphs` / `cases` / `suites`，settings 缺省键回填，请求补记忆字段，落盘为 v5，并提示 `migrated_v2`。旧字段不删除，可回退读取。
 
 ## v1 迁移
 

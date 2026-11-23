@@ -10,6 +10,8 @@ import { FlowRunPanel } from './components/FlowRunPanel.jsx'
 import { GraphView } from './components/GraphView.jsx'
 import { Inspector } from './components/Inspector.jsx'
 import { RunDrawer } from './components/RunDrawer.jsx'
+import { CasesView } from './components/CasesView.jsx'
+import { SuitesView } from './components/SuitesView.jsx'
 import { EnvironmentModal } from './components/EnvironmentModal.jsx'
 import { Icon, Modal, Field, TextInput, Select, Toast, Spinner } from './components/ui.jsx'
 import { fromServer } from './model.js'
@@ -90,7 +92,11 @@ export function App() {
       { className: 'hv-body' },
       h(Sidebar, { app, onManageEnvironments: () => setEnvOpen(true), onCreateProject: () => setProjectOpen(true) }),
       h('div', { className: 'hv-main' },
-        app.mode === 'graph'
+        app.mode === 'cases'
+          ? h('div', { className: 'hv-test-main' }, h(CasesView, { app }))
+          : app.mode === 'suites'
+            ? h('div', { className: 'hv-test-main' }, h(SuitesView, { app }))
+            : app.mode === 'graph'
           ? h('div', { className: 'hv-graph-layout' },
             h('div', { className: 'hv-graph-cell hv-graph-canvas-cell' }, h(GraphView, { app })),
             h('div', { className: 'hv-graph-cell hv-graph-inspector-cell' }, h(Inspector, { app })),

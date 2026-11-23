@@ -57,10 +57,12 @@ export function Sidebar({ app, onManageEnvironments, onCreateProject }) {
       { className: 'hv-sidebar-head' },
       h(
         'div',
-        { className: 'hv-segment' },
+        { className: 'hv-segment hv-segment-six' },
         h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'requests' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('requests') }, t('requests'), h('span', { className: 'hv-count' }, String(app.requests.length))),
         h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'graph' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('graph') }, t('graph'), h('span', { className: 'hv-count' }, String(app.requests.length))),
         h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'flows' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('flows') }, t('flows'), h('span', { className: 'hv-count' }, String(app.flows.length))),
+        h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'cases' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('cases') }, t('cases'), h('span', { className: 'hv-count' }, String((app.cases || []).length))),
+        h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'suites' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('suites') }, t('suites'), h('span', { className: 'hv-count' }, String((app.suites || []).length))),
         h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'history' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('history') }, t('history'), h('span', { className: 'hv-count' }, String(app.history.length))),
       ),
       h(
@@ -68,12 +70,16 @@ export function Sidebar({ app, onManageEnvironments, onCreateProject }) {
         { className: 'hv-sidebar-tools' },
         mode === 'flows'
           ? h('div', { className: 'hv-hint hv-flow-tools-hint' }, t('flowHint'))
-          : h('div', { className: 'hv-search' }, h(Icon, { name: 'search', size: 14 }), h(TextInput, { value: search, placeholder: t('searchPlaceholder'), onChange: (event) => setSearch(event.target.value) })),
+          : mode === 'cases'
+            ? h('div', { className: 'hv-hint hv-flow-tools-hint' }, t('noCasesHint'))
+            : mode === 'suites'
+              ? h('div', { className: 'hv-hint hv-flow-tools-hint' }, t('noSuitesHint'))
+              : h('div', { className: 'hv-search' }, h(Icon, { name: 'search', size: 14 }), h(TextInput, { value: search, placeholder: t('searchPlaceholder'), onChange: (event) => setSearch(event.target.value) })),
         h('button', {
           type: 'button',
           className: 'hv-iconbtn hv-iconbtn-primary',
-          title: mode === 'flows' || mode === 'graph' ? t('newFlow') : t('newRequest'),
-          onClick: mode === 'flows' || mode === 'graph' ? app.actions.newFlow : app.actions.newRequest,
+          title: mode === 'flows' || mode === 'graph' ? t('newFlow') : mode === 'cases' ? t('newCase') : mode === 'suites' ? t('newSuite') : t('newRequest'),
+          onClick: mode === 'flows' || mode === 'graph' ? app.actions.newFlow : mode === 'cases' ? app.actions.newCase : mode === 'suites' ? app.actions.newSuite : app.actions.newRequest,
         }, h(Icon, { name: 'plus' })),
       ),
     ),
@@ -154,7 +160,62 @@ export function Sidebar({ app, onManageEnvironments, onCreateProject }) {
                   }, h(Icon, { name: 'trash', size: 13 }))),
               )),
           )
-          : h(
+          : mode === 'cases'
+            ? h(
+              'div',
+              { className: 'hv-list' },
+              (app.cases || []).length === 0
+                ? h(Empty, { icon: 'layers', title: t('noCases'), text: t('noCasesHint') })
+                : (app.cases || []).map((testCase) => {
+                  const request = (app.requests || []).find((item) => item.id === testCase.requestId)
+                  return h(
+                    'div',
+                    { key: testCase.id, className: 'hv-flow' + (testCase.id === app.caseId ? ' hv-flow-active' : ''), onClick: () => app.actions.selectCase(testCase.id), role: 'button', tabIndex: 0 },
+                    h('div', { className: 'hv-flow-top' },
+                      h('span', { className: 'hv-flow-name' }, testCase.name),
+                      h('span', { className: 'hv-badge hv-badge-soft' }, t('status' + String(testCase.status || 'active').charAt(0).toUpperCase() + String(testCase.status || 'active').slice(1)))),
+                    h('div', { className: 'hv-flow-desc' }, request ? request.name : t('caseRequestRequired')),
+                    h('div', { className: 'hv-flow-foot' },
+                      h('span', { className: 'hv-flow-flag' }, (testCase.tags || []).join(' · ')),
+                      h('button', {
+                        type: 'button',
+                        className: 'hv-iconbtn hv-iconbtn-danger',
+                        title: t('delete'),
+                        onClick: (event) => {
+                          event.stopPropagation()
+                          if (window.confirm(t('deleteCaseConfirm'))) app.actions.removeCase(testCase.id)
+                        },
+                      }, h(Icon, { name: 'trash', size: 13 }))),
+                  )
+                }),
+            )
+            : mode === 'suites'
+              ? h(
+                'div',
+                { className: 'hv-list' },
+                (app.suites || []).length === 0
+                  ? h(Empty, { icon: 'layers', title: t('noSuites'), text: t('noSuitesHint') })
+                  : (app.suites || []).map((suite) => h(
+                    'div',
+                    { key: suite.id, className: 'hv-flow' + (suite.id === app.suiteId ? ' hv-flow-active' : ''), onClick: () => app.actions.selectSuite(suite.id), role: 'button', tabIndex: 0 },
+                    h('div', { className: 'hv-flow-top' },
+                      h('span', { className: 'hv-flow-name' }, suite.name),
+                      h('span', { className: 'hv-count' }, t('stepCount', { n: (suite.steps || []).length }))),
+                    suite.description ? h('div', { className: 'hv-flow-desc' }, suite.description) : null,
+                    h('div', { className: 'hv-flow-foot' },
+                      h('span', { className: 'hv-flow-flag' }, suite.lastRun && suite.lastRun.status ? suite.lastRun.status : ''),
+                      h('button', {
+                        type: 'button',
+                        className: 'hv-iconbtn hv-iconbtn-danger',
+                        title: t('delete'),
+                        onClick: (event) => {
+                          event.stopPropagation()
+                          if (window.confirm(t('deleteSuiteConfirm'))) app.actions.removeSuite(suite.id)
+                        },
+                      }, h(Icon, { name: 'trash', size: 13 }))),
+                  )),
+              )
+              : h(
           'div',
           { className: 'hv-list' },
           app.history.length === 0

@@ -13,9 +13,11 @@ import { findProject } from './projects.js'
 import { ensureProjectByCwd } from './service.js'
 import {
   StoreError,
+  findCase,
   findFlow,
   findFlowRun,
   findRequest,
+  findSuite,
   loadStore,
   mutate,
   normalizeFlow,
@@ -215,6 +217,7 @@ function abortedStep(step, index, request, label) {
     index,
     stepId: step.id,
     requestId: step.requestId,
+    caseId: step.caseId || null,
     name: label,
     method: request === null ? 'GET' : request.method,
     url: request === null ? '' : request.url,
@@ -242,6 +245,7 @@ function notRunStep(step, index, request, label, reason) {
     index,
     stepId: step.id,
     requestId: step.requestId,
+    caseId: step.caseId || null,
     name: label,
     method: request === null ? 'GET' : request.method,
     url: request === null ? '' : request.url,
@@ -367,6 +371,7 @@ function planSteps(store, flow) {
       index,
       stepId: step.id,
       requestId: step.requestId,
+      caseId: step.caseId || null,
       name: step.name || (request === null ? '未绑定请求' : request.name),
       method: request === null ? 'GET' : request.method,
       url: request === null ? '' : request.url,
@@ -459,6 +464,9 @@ async function executeFlow(options) {
     onEvent,
     startedAt: startStamp,
     startedMs: startMs,
+    targetKind = 'flow',
+    suiteId = '',
+    suiteName = '',
   } = options
   const stop = stopOnFailure === undefined ? flow.stopOnFailure !== false : stopOnFailure !== false
   const runVariables = variablesToObject(variables)
@@ -491,7 +499,7 @@ async function executeFlow(options) {
     }
     if (step.enabled === false) {
       pushStep({
-        index, stepId: step.id, requestId: step.requestId, name: label,
+        index, stepId: step.id, requestId: step.requestId, caseId: step.caseId || null, name: label,
         method: request === null ? 'GET' : request.method,
         url: request === null ? '' : request.url,
         skipped: true, cancelled: false, notRun: false, queued: false, phase: 'skipped', reason: 'disabled',
@@ -505,7 +513,7 @@ async function executeFlow(options) {
     if (request === null) {
       failed = true
       pushStep({
-        index, stepId: step.id, requestId: step.requestId, name: label,
+        index, stepId: step.id, requestId: step.requestId, caseId: step.caseId || null, name: label,
         method: 'GET', url: '', skipped: false, ok: false, queued: false, phase: 'failed', status: null, ms: 0, size: 0,
         assertions: { passed: 0, total: 0, results: [] }, extract: {},
         error: { code: 'request_not_found', message: '步骤引用的请求不存在: ' + str(step.requestId, '') },
@@ -519,6 +527,7 @@ async function executeFlow(options) {
         index,
         stepId: step.id,
         requestId: step.requestId,
+        caseId: step.caseId || null,
         name: label,
         method: request.method,
         url: request.url,
@@ -609,6 +618,7 @@ async function executeFlow(options) {
       index,
       stepId: step.id,
       requestId: step.requestId,
+      caseId: step.caseId || null,
       name: label,
       method: (result.request && result.request.method) || request.method,
       url: (result.request && result.request.url) || request.url,
@@ -645,8 +655,11 @@ async function executeFlow(options) {
   const finishedAt = nowIso()
   const run = {
     id: runId,
+    targetKind,
     flowId: flow.id,
     flowName: flow.name,
+    suiteId,
+    suiteName,
     projectId: project.id,
     status: aborted ? 'cancelled' : (failed ? 'failed' : 'passed'),
     source,
@@ -668,7 +681,11 @@ async function executeFlow(options) {
 
 export async function startRun(options = {}) {
   const {
-    flowId,
+    flowId: requestedFlowId,
+    flow: providedFlow,
+    targetKind = 'flow',
+    suiteId = '',
+    suiteName = '',
     variables,
     environment,
     stopOnFailure,
@@ -677,8 +694,8 @@ export async function startRun(options = {}) {
     signal,
   } = options
   const store = loadStore()
-  const flow = findFlow(store, flowId)
-  if (flow === null) throw new StoreError('flow_not_found', '流程不存在: ' + flowId, 404)
+  const flow = isObject(providedFlow) ? providedFlow : findFlow(store, requestedFlowId)
+  if (flow === null) throw new StoreError('flow_not_found', '流程不存在: ' + requestedFlowId, 404)
   const project = (store.projects || []).find((item) => item.id === flow.projectId) || null
   if (project === null) throw new StoreError('project_not_found', '项目不存在: ' + flow.projectId, 404)
   const existing = activeByFlow.get(flow.id)
@@ -690,8 +707,11 @@ export async function startRun(options = {}) {
   const plan = planSteps(store, flow)
   const initial = {
     id: runId,
+    targetKind,
     flowId: flow.id,
     flowName: flow.name,
+    suiteId,
+    suiteName,
     projectId: project.id,
     status: 'running',
     source: ['panel', 'agent', 'mcp', 'import'].includes(source) ? source : 'panel',
@@ -756,14 +776,52 @@ export async function startRun(options = {}) {
         onEvent,
         startedAt,
         startedMs,
+        targetKind,
+        suiteId,
+        suiteName,
       })
       const final = out.run
       const savedFinal = await mutate((draft) => {
         const index = draft.flowRuns.findIndex((run) => run.id === runId)
         if (index >= 0) draft.flowRuns[index] = final
         else draft.flowRuns.push(final)
+        for (const step of final.steps) {
+          if (step.ok !== true) continue
+          const verifiedAt = step.finishedAt || final.finishedAt
+          if (step.requestId) {
+            const request = draft.requests.find((item) => item.id === step.requestId)
+            if (request) request.lastVerifiedAt = verifiedAt
+          }
+          if (step.caseId) {
+            const testCase = draft.cases.find((item) => item.id === step.caseId)
+            if (testCase) testCase.lastVerifiedAt = verifiedAt
+          }
+        }
+        if (final.targetKind === 'suite' && final.suiteId) {
+          const suite = draft.suites.find((item) => item.id === final.suiteId)
+          if (suite) suite.lastRun = publicRunSummary(final)
+        }
+        if (final.targetKind === 'case' && final.flowId) {
+          const testCase = draft.cases.find((item) => item.id === final.flowId)
+          if (testCase) testCase.lastRun = publicRunSummary(final)
+        }
+        if (final.status === 'passed') {
+          if (final.targetKind === 'suite' && final.suiteId) {
+            const suite = draft.suites.find((item) => item.id === final.suiteId)
+            if (suite) suite.lastVerifiedAt = final.finishedAt
+          }
+          if (final.targetKind === 'case' && final.flowId) {
+            const testCase = draft.cases.find((item) => item.id === final.flowId)
+            if (testCase) testCase.lastVerifiedAt = final.finishedAt
+          }
+          for (const step of Array.isArray(final.steps) ? final.steps : []) {
+            if (step.ok !== true || !step.requestId) continue
+            const request = draft.requests.find((item) => item.id === step.requestId)
+            if (request) request.lastVerifiedAt = final.finishedAt
+          }
+        }
         return { run: publicRun(clone(final)), revision: draft.revision }
-      }, { domains: ['flowRuns'], projectId: project.id })
+      }, { domains: ['flowRuns', 'requests', 'cases', 'suites'], projectId: project.id })
       entry.run = final
       publishRunEvent(entry, 'run.end', {
         run: eventRun(final),
@@ -820,6 +878,250 @@ export async function startRun(options = {}) {
 export async function runFlow(options = {}) {
   const started = await startRun(options)
   return started.done
+}
+
+function mergeVariableRows(...groups) {
+  const merged = new Map()
+  for (const group of groups) {
+    for (const row of Array.isArray(group) ? group : []) {
+      if (!isObject(row) || str(row.key, '') === '') continue
+      merged.set(String(row.key), row)
+    }
+  }
+  return Array.from(merged.values())
+}
+
+function mergeExtractRows(...groups) {
+  const merged = new Map()
+  for (const group of groups) {
+    for (const row of Array.isArray(group) ? group : []) {
+      if (!isObject(row) || str(row.variable, '') === '') continue
+      merged.set(String(row.variable), row)
+    }
+  }
+  return Array.from(merged.values())
+}
+
+function latestSuiteRun(store, suiteId) {
+  return (store.flowRuns || [])
+    .filter((run) => run.suiteId === suiteId && run.status !== 'running')
+    .slice()
+    .sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)))[0] || null
+}
+
+function buildSuiteFlow(store, suite, options = {}) {
+  const cases = new Map((store.cases || []).map((item) => [item.id, item]))
+  let indexed = (suite.steps || [])
+    .map((step, index) => ({ step, index }))
+    .filter((entry) => entry.step.enabled !== false)
+  if (options.select === 'failed') {
+    const latest = latestSuiteRun(store, suite.id)
+    const failedIndexes = new Set((latest && Array.isArray(latest.steps) ? latest.steps : [])
+      .filter((step) => step.ok === false && step.notRun !== true && step.cancelled !== true && step.skipped !== true)
+      .map((step) => step.index))
+    indexed = indexed.filter((entry) => failedIndexes.has(entry.index))
+  }
+  if (typeof options.case === 'string' && options.case !== '') {
+    indexed = indexed.filter((entry) => entry.step.caseId === options.case || entry.step.requestId === options.case)
+  }
+  if (typeof options.tag === 'string' && options.tag !== '') {
+    indexed = indexed.filter((entry) => {
+      const testCase = entry.step.caseId ? cases.get(entry.step.caseId) : null
+      return testCase !== null && (testCase.tags || []).includes(options.tag)
+    })
+  }
+  const steps = []
+  for (const entry of indexed) {
+    const step = entry.step
+    const testCase = step.caseId ? cases.get(step.caseId) || null : null
+    if (step.caseId && testCase === null) {
+      throw new StoreError('case_not_found', '用例不存在: ' + step.caseId, 404)
+    }
+    const requestId = testCase !== null ? testCase.requestId : step.requestId
+    const request = requestId === null || requestId === '' ? null : findRequest(store, requestId)
+    if (request === null) {
+      throw new StoreError('request_not_found', '步骤引用的请求不存在: ' + str(requestId, ''), 404)
+    }
+    steps.push({
+      id: step.id,
+      requestId,
+      caseId: testCase !== null ? testCase.id : null,
+      name: step.name || (testCase !== null ? testCase.name : request.name),
+      enabled: true,
+      delayMs: step.delayMs,
+      variables: mergeVariableRows(suite.variables, testCase !== null ? testCase.variables : [], step.variables),
+      assertions: [
+        ...(testCase !== null && Array.isArray(testCase.assertions) ? testCase.assertions : []),
+        ...(Array.isArray(step.assertions) ? step.assertions : []),
+      ],
+      extract: mergeExtractRows(testCase !== null ? testCase.extract : [], step.extract),
+    })
+  }
+  if (steps.length === 0) throw new StoreError('suite_empty', '套件没有可运行的步骤', 400)
+  return {
+    id: suite.id,
+    projectId: suite.projectId,
+    name: suite.name,
+    stopOnFailure: suite.stopOnFailure !== false,
+    steps,
+  }
+}
+
+export async function startSuiteRun(options = {}) {
+  const store = loadStore()
+  const suite = findSuite(store, options.suiteId)
+  if (suite === null) throw new StoreError('suite_not_found', '套件不存在: ' + options.suiteId, 404)
+  const flow = buildSuiteFlow(store, suite, options)
+  return startRun({
+    ...options,
+    flow,
+    flowId: suite.id,
+    targetKind: 'suite',
+    suiteId: suite.id,
+    suiteName: suite.name,
+    stopOnFailure: options.stopOnFailure === undefined ? suite.stopOnFailure : options.stopOnFailure,
+  })
+}
+
+export async function runSuite(options = {}) {
+  const started = await startSuiteRun(options)
+  return started.done
+}
+
+export async function startCaseRun(options = {}) {
+  const store = loadStore()
+  const testCase = findCase(store, options.caseId)
+  if (testCase === null) throw new StoreError('case_not_found', '用例不存在: ' + options.caseId, 404)
+  const request = testCase.requestId === null ? null : findRequest(store, testCase.requestId)
+  if (request === null) throw new StoreError('request_not_found', '用例引用的请求不存在: ' + str(testCase.requestId, ''), 404)
+  const step = {
+    id: 'case_' + testCase.id,
+    requestId: testCase.requestId,
+    caseId: testCase.id,
+    name: testCase.name,
+    enabled: true,
+    delayMs: 0,
+    variables: mergeVariableRows(testCase.variables),
+    assertions: Array.isArray(testCase.assertions) ? testCase.assertions : [],
+    extract: Array.isArray(testCase.extract) ? testCase.extract : [],
+  }
+  const flow = {
+    id: testCase.id,
+    projectId: testCase.projectId,
+    name: testCase.name,
+    stopOnFailure: true,
+    steps: [step],
+  }
+  return startRun({
+    ...options,
+    flow,
+    flowId: testCase.id,
+    targetKind: 'case',
+    suiteId: '',
+    suiteName: '',
+    stopOnFailure: true,
+  })
+}
+
+export async function runCase(options = {}) {
+  const started = await startCaseRun(options)
+  return started.done
+}
+
+export function listRuns(options = {}) {
+  const store = loadStore()
+  const projectId = str(options.projectId, '')
+  const targetKind = str(options.targetKind, '')
+  const status = str(options.status, '')
+  const suiteId = str(options.suiteId, '')
+  const limit = Math.min(Math.max(Number(options.limit) || 20, 1), 100)
+  return (store.flowRuns || [])
+    .filter((run) => projectId === '' || run.projectId === projectId)
+    .filter((run) => targetKind === '' || (run.targetKind || 'flow') === targetKind)
+    .filter((run) => status === '' || run.status === status)
+    .filter((run) => suiteId === '' || run.suiteId === suiteId)
+    .slice()
+    .sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)))
+    .slice(0, limit)
+    .map(publicRunSummary)
+}
+
+export function getRunReport(runId, format = 'json') {
+  if (format !== 'json') throw new StoreError('report_format_unsupported', '暂不支持的报告格式: ' + format, 400)
+  const store = loadStore()
+  const run = findFlowRun(store, runId)
+  if (run === null) throw new StoreError('run_not_found', '运行记录不存在: ' + runId, 404)
+  const safe = publicRun(run)
+  const summary = publicRunSummary(run)
+  const steps = (safe.steps || []).map((step) => {
+    const results = step.assertions && Array.isArray(step.assertions.results) ? step.assertions.results : []
+    const extractRows = Array.isArray(step.extract)
+      ? step.extract
+      : Object.entries(step.extract || {}).map(([variable, value]) => ({ variable, ...(isObject(value) ? value : {}) }))
+    return {
+      index: step.index,
+      stepId: step.stepId,
+      caseId: step.caseId || null,
+      requestId: step.requestId,
+      name: step.name,
+      method: step.method,
+      url: step.url,
+      phase: step.phase || '',
+      ok: step.ok === true,
+      status: step.status,
+      ms: step.ms,
+      size: step.size,
+      startedAt: step.startedAt,
+      finishedAt: step.finishedAt,
+      error: step.error || null,
+      warnings: Array.isArray(step.warnings) ? step.warnings : [],
+      assertions: {
+        passed: step.assertions && Number(step.assertions.passed) || 0,
+        total: step.assertions && Number(step.assertions.total) || 0,
+        results: results.map((item) => ({
+          type: item.type,
+          op: item.op,
+          path: item.path || '',
+          header: item.header || '',
+          passed: item.passed === true,
+          error: item.error || '',
+        })),
+      },
+      extract: extractRows.map((item) => ({
+        variable: item.variable,
+        ok: item.ok === true,
+        masked: item.masked === true || item.value === '***',
+      })),
+      request: step.request ? { method: step.request.method, url: step.request.url } : null,
+      response: step.response ? { status: step.response.status, ms: step.response.ms, size: step.response.size, contentType: step.response.contentType } : null,
+    }
+  })
+  return {
+    schemaVersion: 1,
+    generatedAt: nowIso(),
+    run: {
+      id: summary.id,
+      targetKind: summary.targetKind,
+      flowId: summary.flowId,
+      flowName: summary.flowName,
+      suiteId: summary.suiteId,
+      suiteName: summary.suiteName,
+      projectId: summary.projectId,
+      status: summary.status,
+      source: summary.source,
+      sessionId: summary.sessionId,
+      environmentId: summary.environmentId,
+      environmentName: summary.environmentName,
+      stopOnFailure: summary.stopOnFailure,
+      startedAt: summary.startedAt,
+      finishedAt: summary.finishedAt,
+      ms: summary.ms,
+      error: summary.error,
+    },
+    summary,
+    variables: Object.keys(safe.variables || {}),
+    steps,
+  }
 }
 
 export function listFlowRuns(flowId, limit = 20) {

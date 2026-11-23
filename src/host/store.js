@@ -1,6 +1,6 @@
 // Persistent store for the visual HTTP workbench.
 //
-// Layout: <DSH_HOME>/http-request-visual/store.json, schemaVersion 4.
+// Layout: <DSH_HOME>/http-request-visual/store.json, schemaVersion 5.
 // Every mutation runs through a single-writer queue, bumps a revision and
 // substitutes the file atomically, so concurrent panel and agent writes are
 // serialized instead of overwriting each other.
@@ -37,7 +37,7 @@ import {
   uniqueName,
 } from './util.js'
 
-export const SCHEMA_VERSION = 4
+export const SCHEMA_VERSION = 5
 export const HISTORY_LIMIT = 200
 export const RESPONSE_SAMPLE_BYTES = 4096
 
@@ -78,6 +78,8 @@ export function emptyStore() {
     environments: [],
     history: [],
     flows: [],
+    cases: [],
+    suites: [],
     flowRuns: [],
     graphs: {},
     settings: {
@@ -153,6 +155,44 @@ export function normalizeAssertions(input) {
   return out
 }
 
+const NOTE_KINDS = ['gotcha', 'convention', 'fixture', 'deprecation']
+const MAX_TAGS = 8
+const MAX_NOTES = 10
+const MAX_NOTE_TEXT = 280
+
+export function normalizeTags(input) {
+  const raw = Array.isArray(input) ? input : (typeof input === 'string' ? input.split(',') : [])
+  const out = []
+  for (const item of raw) {
+    let tag = String(item === undefined || item === null ? '' : item).trim().toLowerCase()
+    if (tag === '') continue
+    tag = tag.replace(/\s+/g, '-').replace(/[^a-z0-9\u4e00-\u9fa5._-]/g, '').slice(0, 32)
+    if (tag === '' || out.includes(tag)) continue
+    out.push(tag)
+    if (out.length >= MAX_TAGS) break
+  }
+  return out
+}
+
+export function normalizeNotes(input) {
+  const list = Array.isArray(input) ? input : []
+  const out = []
+  for (const item of list) {
+    if (!isObject(item)) continue
+    const text = str(item.text, '').trim().slice(0, MAX_NOTE_TEXT)
+    if (text === '') continue
+    out.push({
+      kind: NOTE_KINDS.includes(item.kind) ? item.kind : 'convention',
+      text,
+      createdBy: ['agent', 'panel', 'import'].includes(item.createdBy) ? item.createdBy : 'panel',
+      sessionId: str(item.sessionId, ''),
+      at: str(item.at, nowIso()),
+    })
+    if (out.length >= MAX_NOTES) break
+  }
+  return out
+}
+
 export function normalizeRequest(input, defaults = {}) {
   const source = isObject(input) ? input : {}
   const projectId = str(source.projectId, str(defaults.projectId, ''))
@@ -175,6 +215,11 @@ export function normalizeRequest(input, defaults = {}) {
     description: str(source.description, ''),
     purpose: str(source.purpose, ''),
     expectation: str(source.expectation, ''),
+    key: str(source.key, '').trim().slice(0, 64),
+    tags: normalizeTags(source.tags),
+    status: ['active', 'draft', 'deprecated'].includes(source.status) ? source.status : 'active',
+    notes: normalizeNotes(source.notes),
+    lastVerifiedAt: str(source.lastVerifiedAt, ''),
     visibility: source.visibility === 'private' ? 'private' : 'shared',
     ownerSessionId: source.visibility === 'private' ? str(source.ownerSessionId, str(defaults.ownerSessionId, '')) : '',
     order: typeof source.order === 'number' ? source.order : (defaults.order || 0),
@@ -210,6 +255,9 @@ export function normalizeFlowStep(input) {
     name: str(step.name, ''),
     enabled: step.enabled !== false,
     delayMs: Math.min(Math.max(Number(step.delayMs) || 0, 0), 10000),
+    caseId: step.caseId === null || step.caseId === undefined || step.caseId === ''
+      ? null
+      : String(step.caseId),
     variables: normalizeVariableRows(step.variables),
     assertions: normalizeAssertions(step.assertions),
     extract: (Array.isArray(step.extract) ? step.extract : [])
@@ -249,12 +297,82 @@ export function normalizeFlow(input, defaults = {}) {
   }
 }
 
+export function normalizeCase(input, defaults = {}) {
+  const source = isObject(input) ? input : {}
+  const projectId = str(source.projectId, str(defaults.projectId, ''))
+  if (projectId === '') throw new StoreError('missing_project', 'case.projectId is required')
+  return {
+    id: str(source.id, '') || newId('c'),
+    projectId,
+    key: str(source.key, '').trim().slice(0, 64),
+    name: str(source.name, str(defaults.name, '未命名用例')).trim() || '未命名用例',
+    requestId: source.requestId === null || source.requestId === undefined || source.requestId === ''
+      ? null
+      : String(source.requestId),
+    tags: normalizeTags(source.tags),
+    status: ['active', 'draft', 'deprecated'].includes(source.status) ? source.status : 'active',
+    assertions: normalizeAssertions(source.assertions),
+    extract: (Array.isArray(source.extract) ? source.extract : [])
+      .map(normalizeExtractor)
+      .filter((item) => item.variable !== ''),
+    variables: normalizeVariableRows(source.variables),
+    notes: normalizeNotes(source.notes),
+    purpose: str(source.purpose, ''),
+    expectation: str(source.expectation, ''),
+    description: str(source.description, ''),
+    lastVerifiedAt: str(source.lastVerifiedAt, ''),
+    lastRun: isObject(source.lastRun) ? { ...source.lastRun } : null,
+    createdAt: str(source.createdAt, nowIso()),
+    updatedAt: nowIso(),
+    rev: 1,
+  }
+}
+
+export function normalizeSuite(input, defaults = {}) {
+  const source = isObject(input) ? input : {}
+  const projectId = str(source.projectId, str(defaults.projectId, ''))
+  if (projectId === '') throw new StoreError('missing_project', 'suite.projectId is required')
+  const steps = (Array.isArray(source.steps) ? source.steps : []).slice(0, 100).map((step) => normalizeFlowStep(step))
+  const seen = new Set()
+  for (let index = 0; index < steps.length; index += 1) {
+    const step = steps[index]
+    if (!seen.has(step.id)) {
+      seen.add(step.id)
+      continue
+    }
+    let candidate = step.id + '#' + index
+    let suffix = 1
+    while (seen.has(candidate)) candidate = step.id + '#' + index + '-' + suffix++
+    step.id = candidate
+    seen.add(candidate)
+  }
+  return {
+    id: str(source.id, '') || newId('su'),
+    projectId,
+    key: str(source.key, '').trim().slice(0, 64),
+    name: str(source.name, str(defaults.name, '未命名套件')).trim() || '未命名套件',
+    description: str(source.description, ''),
+    tags: normalizeTags(source.tags),
+    status: ['active', 'draft', 'deprecated'].includes(source.status) ? source.status : 'active',
+    variables: normalizeVariableRows(source.variables),
+    notes: normalizeNotes(source.notes),
+    stopOnFailure: source.stopOnFailure !== false,
+    steps,
+    lastVerifiedAt: str(source.lastVerifiedAt, ''),
+    lastRun: isObject(source.lastRun) ? { ...source.lastRun } : null,
+    createdAt: str(source.createdAt, nowIso()),
+    updatedAt: nowIso(),
+    rev: 1,
+  }
+}
+
 function normalizeRunStep(input, index) {
   const step = isObject(input) ? input : {}
   return {
     index: Number.isInteger(step.index) ? step.index : index,
     stepId: str(step.stepId, ''),
     requestId: step.requestId === null || step.requestId === undefined ? null : String(step.requestId),
+    caseId: step.caseId === null || step.caseId === undefined || step.caseId === '' ? null : String(step.caseId),
     name: str(step.name, ''),
     method: normalizeMethod(step.method || step.request?.method),
     url: str(step.url, str(step.request?.url, '')),
@@ -283,8 +401,11 @@ export function normalizeRun(input) {
   const run = isObject(input) ? input : {}
   return {
     id: str(run.id, '') || newId('run'),
+    targetKind: ['flow', 'suite', 'case'].includes(run.targetKind) ? run.targetKind : 'flow',
     flowId: str(run.flowId, ''),
     flowName: str(run.flowName, ''),
+    suiteId: str(run.suiteId, ''),
+    suiteName: str(run.suiteName, ''),
     projectId: str(run.projectId, ''),
     status: ['passed', 'failed', 'cancelled', 'running', 'interrupted'].includes(run.status) ? run.status : 'failed',
     source: ['panel', 'agent', 'mcp', 'import'].includes(run.source) ? run.source : 'panel',
@@ -320,6 +441,14 @@ export function findFlowRun(store, id) {
   return (store.flowRuns || []).find((run) => run.id === id) || null
 }
 
+export function findCase(store, id) {
+  return (store.cases || []).find((item) => item.id === id) || null
+}
+
+export function findSuite(store, id) {
+  return (store.suites || []).find((item) => item.id === id) || null
+}
+
 export function findCollection(store, id) {
   return store.collections.find((collection) => collection.id === id) || null
 }
@@ -342,7 +471,44 @@ export function publicEnvironment(environment) {
   return { ...environment, variables }
 }
 
-export function publicRequest(request) {
+export function requestStats(store, requestId) {
+  const entries = (store.history || [])
+    .filter((entry) => entry.requestId === requestId)
+    .map((entry) => ({ ok: entry.ok === true, status: entry.status, ms: entry.ms, error: entry.error, createdAt: entry.createdAt }))
+  for (const run of store.flowRuns || []) {
+    for (const step of run.steps || []) {
+      if (step.requestId !== requestId) continue
+      if (step.notRun === true || step.skipped === true || step.status === null || step.status === undefined) continue
+      entries.push({
+        ok: step.ok === true,
+        status: step.status,
+        ms: step.ms,
+        error: step.error && step.error.message ? step.error.message : null,
+        createdAt: step.finishedAt || run.finishedAt || run.startedAt || '',
+      })
+    }
+  }
+  if (entries.length === 0) {
+    return { runs: 0, passed: 0, failed: 0, lastStatus: null, lastMs: 0, p95Ms: 0, lastError: null, lastRunAt: '' }
+  }
+  const sorted = entries.slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+  const passed = entries.filter((entry) => entry.ok === true).length
+  const durations = entries.map((entry) => Number(entry.ms) || 0).sort((a, b) => a - b)
+  const p95 = durations[Math.min(durations.length - 1, Math.floor(durations.length * 0.95))] || 0
+  const lastFailed = sorted.find((entry) => entry.ok !== true) || null
+  return {
+    runs: entries.length,
+    passed,
+    failed: entries.length - passed,
+    lastStatus: sorted[0].status === undefined ? null : sorted[0].status,
+    lastMs: Number(sorted[0].ms) || 0,
+    p95Ms: p95,
+    lastError: lastFailed && lastFailed.error ? lastFailed.error : null,
+    lastRunAt: str(sorted[0].createdAt, ''),
+  }
+}
+
+export function publicRequest(request, store = null) {
   if (!isObject(request)) return request
   const auth = isObject(request.auth) ? { ...request.auth } : request.auth
   if (isObject(auth)) {
@@ -355,7 +521,9 @@ export function publicRequest(request) {
         ? { ...variable, value: '', masked: true }
         : { ...variable }))
     : []
-  return { ...request, auth, variables, headers: redactHeaders(request.headers) }
+  const publicValue = { ...request, auth, variables, headers: redactHeaders(request.headers) }
+  if (store !== null) publicValue.stats = requestStats(store, request.id)
+  return publicValue
 }
 
 export function publicHistory(entry) {
@@ -406,8 +574,11 @@ export function publicRunSummary(run) {
   const executed = steps.filter((step) => step.queued !== true && step.skipped !== true && step.notRun !== true && step.cancelled !== true)
   return {
     id: run.id,
+    targetKind: run.targetKind || 'flow',
     flowId: run.flowId,
     flowName: run.flowName,
+    suiteId: run.suiteId || '',
+    suiteName: run.suiteName || '',
     projectId: run.projectId,
     status: run.status,
     source: run.source,
@@ -473,6 +644,44 @@ export function publicRun(run) {
   }
 }
 
+export function publicCase(item) {
+  if (!isObject(item)) return item
+  return {
+    ...item,
+    variables: Array.isArray(item.variables)
+      ? item.variables.map((variable) => (isObject(variable) && variable.secret === true
+          ? { ...variable, value: '***', masked: true }
+          : { ...variable }))
+      : [],
+    assertions: Array.isArray(item.assertions) ? item.assertions.map((row) => ({ ...row })) : [],
+    extract: Array.isArray(item.extract) ? item.extract.map((row) => ({ ...row })) : [],
+    notes: Array.isArray(item.notes) ? item.notes.map((row) => ({ ...row })) : [],
+  }
+}
+
+export function publicSuite(item) {
+  if (!isObject(item)) return item
+  return {
+    ...item,
+    variables: Array.isArray(item.variables)
+      ? item.variables.map((variable) => (isObject(variable) && variable.secret === true
+          ? { ...variable, value: '***', masked: true }
+          : { ...variable }))
+      : [],
+    steps: (Array.isArray(item.steps) ? item.steps : []).map((step) => ({
+      ...step,
+      variables: Array.isArray(step.variables)
+        ? step.variables.map((variable) => (isObject(variable) && variable.secret === true
+            ? { ...variable, value: '***', masked: true }
+            : { ...variable }))
+        : [],
+      assertions: Array.isArray(step.assertions) ? step.assertions.map((row) => ({ ...row })) : [],
+      extract: Array.isArray(step.extract) ? step.extract.map((row) => ({ ...row })) : [],
+    })),
+    notes: Array.isArray(item.notes) ? item.notes.map((row) => ({ ...row })) : [],
+  }
+}
+
 export function publicStore(store) {
   return {
     schemaVersion: store.schemaVersion,
@@ -480,10 +689,12 @@ export function publicStore(store) {
     updatedAt: store.updatedAt,
     projects: store.projects.map((project) => ({ ...project })),
     collections: store.collections.map((collection) => ({ ...collection })),
-    requests: store.requests.map(publicRequest),
+    requests: store.requests.map((request) => publicRequest(request, store)),
     environments: store.environments.map(publicEnvironment),
     history: store.history.map(publicHistory),
     flows: (store.flows || []).map(publicFlow),
+    cases: (store.cases || []).map(publicCase),
+    suites: (store.suites || []).map(publicSuite),
     flowRuns: (store.flowRuns || []).map(publicRunSummary),
     graphs: clone(store.graphs || {}),
     settings: {
@@ -567,6 +778,8 @@ export function normalizeGraph(input) {
 function projectAssetCount(store, projectId) {
   return store.requests.filter((item) => item.projectId === projectId).length
     + store.flows.filter((item) => item.projectId === projectId).length * 2
+    + (store.cases || []).filter((item) => item.projectId === projectId).length * 2
+    + (store.suites || []).filter((item) => item.projectId === projectId).length * 3
     + store.history.filter((item) => item.projectId === projectId).length
 }
 
@@ -643,6 +856,12 @@ function normalizeStore(input) {
   store.flows = (Array.isArray(source.flows) ? source.flows : [])
     .filter((item) => isObject(item) && typeof item.projectId === 'string' && item.projectId !== '')
     .map((item) => normalizeFlow(item))
+  store.cases = (Array.isArray(source.cases) ? source.cases : [])
+    .filter((item) => isObject(item) && typeof item.projectId === 'string' && item.projectId !== '')
+    .map((item) => normalizeCase(item))
+  store.suites = (Array.isArray(source.suites) ? source.suites : [])
+    .filter((item) => isObject(item) && typeof item.projectId === 'string' && item.projectId !== '')
+    .map((item) => normalizeSuite(item))
   store.flowRuns = (Array.isArray(source.flowRuns) ? source.flowRuns : [])
     .filter((item) => isObject(item) && typeof item.projectId === 'string' && item.projectId !== '')
     .map((item) => normalizeRun(item))
@@ -860,17 +1079,26 @@ function readStoreFile(file) {
   const parsed = JSON.parse(text)
   if (!isObject(parsed)) throw new Error('store root is not an object')
   if (parsed.schemaVersion === SCHEMA_VERSION) return normalizeStore(parsed)
+  if (parsed.schemaVersion === 4) {
+    try {
+      copyFileSync(file, file + '.v4.bak')
+    } catch {
+      /* backup is best effort */
+    }
+    noteNotice({ code: 'migrated_v4', message: 'store 已升级到 schema v5（新增用例、套件与接口记忆）' })
+    return normalizeStore(parsed)
+  }
   if (parsed.schemaVersion === 3) {
     try {
       copyFileSync(file, file + '.v3.bak')
     } catch {
       /* backup is best effort */
     }
-    noteNotice({ code: 'migrated_v3', message: 'store 已升级到 schema v4（新增空间元数据与业务图）' })
+    noteNotice({ code: 'migrated_v3', message: 'store 已升级到 schema v5（新增用例、套件与接口记忆）' })
     return normalizeStore(parsed)
   }
   if (parsed.schemaVersion === 2) {
-    noteNotice({ code: 'migrated_v2', message: 'store 已升级到 schema v4（新增流程、运行记录与业务图）' })
+    noteNotice({ code: 'migrated_v2', message: 'store 已升级到 schema v5（新增用例、套件与接口记忆）' })
     return normalizeStore(parsed)
   }
   if (parsed.version === 1 && parsed.schemaVersion === undefined) {

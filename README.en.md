@@ -1,6 +1,6 @@
 # API Console (dsh-http-request-visual)
 
-Visual HTTP request testing for DeepSeek Harness. Requests get names, spaces follow your DSH workspace, environments hold layered variables, and responses, headers and assertions render side by side. Chain saved requests into ordered flows, extract variables between steps, and replay the whole run as a timeline. Each space also has a business graph that draws requests, flow order and variable dependencies together. Agents use the same engine through five structured tools.
+Visual HTTP request testing for DeepSeek Harness. Requests get names, spaces follow your DSH workspace, environments hold layered variables, and responses, headers and assertions render side by side. Chain saved requests into ordered flows, extract variables between steps, and replay the whole run as a timeline. Each space also has a business graph that draws requests, flow order and variable dependencies together. Agents use the same engine through seven structured tools.
 
 ## Install
 
@@ -28,6 +28,15 @@ Restart the web UI, then open **API Console** in the sidebar.
 4. Later steps reference it as `{{token}}`; press **Run**.
 5. The timeline shows each step in order with input, output, assertions and extracted values. Failures turn red, and **stop on failure** marks the remaining steps as not run instead of dropping them.
 
+## First case and suite
+
+1. Switch the sidebar to **Cases** → **New case**: pick a saved request, add assertions, extraction and key/tags/notes, then save and run it. A passing run writes `lastVerifiedAt`.
+2. Switch to **Suites** → **New suite**, add case steps (or request steps), set stop-on-failure and the environment.
+3. **Run suite** shows per-step pass/fail; **Failed only** reruns just the cases that failed last time, and **By tag** runs cases carrying a chosen tag.
+4. The request editor exposes key/tags/status/notes under **About**; the project memory bar shows request, case and suite counts, recent failures and stale assets.
+
+Cases and suites reuse the same run engine and run records as flows; agents can run, list or export a JSON report with `http_visual_test`.
+
 ## Spaces and the business graph
 
 1. Switch the sidebar to **Graph** and pick a flow. Solid edges are flow order (with step numbers), violet dashed edges are extracted variables consumed by later `{{var}}` references, and the right lane holds requests not yet in the flow.
@@ -40,7 +49,7 @@ The graph is not a low-code workflow platform: no conditions, branches, parallel
 ## Features
 
 - Spaces keyed by workspace path, with manual rename; imported spaces keep their assets but stay unbound.
-- Named requests, unique per project, optional collections.
+- Named requests with a stable per-project `key` and optional collections.
 - Environments (global / project / active) plus request-level and call-level variables, `{{name}}` substitution, fail-fast on missing keys.
 - Bodies: JSON, text, XML, urlencoded, formdata, binary.
 - Auth: Bearer, Basic, API key in header or query.
@@ -48,6 +57,8 @@ The graph is not a low-code workflow platform: no conditions, branches, parallel
 - History per project (200 entries, 4KB response samples, `agent` or `panel` badge).
 - cURL import/export, Postman Collection v2 import.
 - Ordered flows over saved requests: step-level variables, extra assertions, delay, stop-on-failure, cross-step variable extraction and persisted run timelines (request, response, assertions, extracted values, errors).
+- Cases and suites: a case is one request plus assertions, extraction and variables; a suite is ordered case or request steps with run-all, failed-only, tag selection and stop-on-failure. All three targets share one run engine.
+- Memory on requests, cases and suites: `key`, `tags`, `status`, `notes` and `lastVerifiedAt` (written only by passing runs); the project memory summary lists recent changes, failures and stale assets.
 - Business graph: React Flow + dagre layout, sequence/variable edges, unplanned lane, live run overlay and step-by-step replay; layout, annotations and mutes persist with `layoutRev` optimistic locking.
 - Secrets are masked in every read path; store file is 0600.
 
@@ -56,16 +67,18 @@ The graph is not a low-code workflow platform: no conditions, branches, parallel
 | Tool | Purpose |
 | --- | --- |
 | `http_visual_send` | Send by `requestId` or inline, record history, return structured result |
-| `http_visual_save` | Save a named request into a project |
-| `http_visual_list` | List requests with optional search |
-| `http_visual_flow` | List, save or run a flow; returns per-step results, extracted variables and failure reasons |
+| `http_visual_save` | Save a request with key / tags / status / notes and create / update / upsert; duplicate name or key returns 409 |
+| `http_visual_list` | List requests, filter by tag / status / stale; brief fields by default |
+| `http_visual_flow` | List, save or run a flow; returns per-step results, extracted variables and failure reasons (prefer cases/suites for new assets) |
 | `http_visual_graph` | Read-only business graph: step order, variable dependencies, unplanned requests, annotations and muted edges |
+| `http_visual_context` | Project memory summary: counts, tags, recent changes/failures, stale assets and suggestions (≤2KB) |
+| `http_visual_test` | Run, list or report cases and suites; summary returns counts plus the first failure, report is JSON |
 
 See [docs/TOOLS.md](docs/TOOLS.md) for the full contract and error codes.
 
 ## Data
 
-`~/.dsh/http-request-visual/store.json` (override with `DSH_HTTP_VISUAL_DIR`). The plugin migrates the old `~/.dsh/postman-desktop/store.json` once and keeps a `.v1.bak` copy; schema upgrades keep `.v3.bak` before adding graph state. No telemetry, no network calls except the requests you send.
+`~/.dsh/http-request-visual/store.json` (override with `DSH_HTTP_VISUAL_DIR`). The plugin migrates the old `~/.dsh/postman-desktop/store.json` once and keeps a `.v1.bak` copy; schema v4→v5 keeps a `.v4.bak` before adding cases, suites and memory fields. No telemetry, no network calls except the requests you send.
 
 ## Development
 
@@ -76,7 +89,7 @@ npm test
 npm run smoke
 ```
 
-Host code lives in `src/host/`, the panel in `src/client/` (bundled to `client.js` by esbuild). React Flow and dagre are devDependencies bundled into `client.js` (about 143KB gzip).
+Host code lives in `src/host/`, the panel in `src/client/` (bundled to `client.js` by esbuild). React Flow and dagre are devDependencies bundled into `client.js` (about 154KB gzip).
 
 ## License
 

@@ -3,28 +3,39 @@
 // cross-origin browsers get 403, the same policy as the reference plugin.
 
 import { existsSync, readFileSync } from 'node:fs'
-import { StoreError, loadStore, publicHistory, publicStore, storeStats, subscribe, takeNotices } from './store.js'
+import { StoreError, loadStore, publicHistory, publicRequest, publicStore, storeStats, subscribe, takeNotices } from './store.js'
 import {
   activateEnvironment,
   bootstrapInfo,
   clearHistory,
   createCollection,
+  contextSummary,
+  createCase,
   createEnvironment,
   createRequest,
+  createSuite,
+  deleteCase,
   deleteCollection,
   deleteEnvironment,
   deleteProject,
   deleteRequest,
+  deleteSuite,
   ensureProjectByCwd,
+  getCase,
+  getSuite,
   importCollection,
+  listCases,
   listRequests,
+  listSuites,
   performSend,
   promoteHistory,
   renameProject,
   resolvedProjectForCwd,
+  updateCase,
   updateCollection,
   updateEnvironment,
   updateRequest,
+  updateSuite,
 } from './service.js'
 import { parseCurl, toCurl } from './curl.js'
 import {
@@ -43,13 +54,17 @@ import {
   deleteFlow,
   getFlowRun,
   getRunEvents,
+  getRunReport,
   getRunSnapshot,
   listActiveRuns,
   listFlowRuns,
   listFlows,
+  listRuns,
   recoverInterruptedRuns,
   runFlow,
+  startCaseRun,
   startRun,
+  startSuiteRun,
   subscribeRunEvents,
   updateFlow,
 } from './flows.js'
@@ -438,6 +453,13 @@ export function createHandler(options = {}) {
       match = /^\/requests\/([^/]+)$/.exec(suffix)
       if (match !== null) {
         const id = decodeId(match[1])
+        if (method === 'GET') {
+          const snapshot = loadStore()
+          const request = snapshot.requests.find((item) => item.id === id)
+          if (!request) throw new StoreError('request_not_found', '请求不存在', 404)
+          writeJson(res, 200, { ok: true, request: publicRequest(request, snapshot) })
+          return
+        }
         if (method === 'PATCH') {
           const body = await readJson(req)
           const updated = await updateRequest(id, body)
@@ -449,7 +471,7 @@ export function createHandler(options = {}) {
           writeJson(res, 200, { ok: true, ...deleted })
           return
         }
-        methodNotAllowed(res, 'PATCH, DELETE')
+        methodNotAllowed(res, 'GET, PATCH, DELETE')
         return
       }
 
@@ -639,6 +661,202 @@ export function createHandler(options = {}) {
           importVariables: body.importVariables,
         })
         writeJson(res, 200, { ok: true, ...imported })
+        return
+      }
+
+      if (suffix === '/cases') {
+        if (method === 'GET') {
+          const projectId = query.get('projectId') || ''
+          const store = loadStore()
+          writeJson(res, 200, {
+            ok: true,
+            revision: store.revision,
+            cases: listCases(projectId, query.get('query') || '', Number(query.get('limit')) || 100),
+          })
+          return
+        }
+        if (method === 'POST') {
+          const body = await readJson(req)
+          const created = await createCase({
+            projectRef: body.projectId || body.project,
+            cwd: body.cwd,
+            input: body,
+            sessionId: body.sessionId || '',
+          })
+          writeJson(res, 200, { ok: true, ...created })
+          return
+        }
+        methodNotAllowed(res, 'GET, POST')
+        return
+      }
+
+      match = /^\/cases\/([^/]+)$/.exec(suffix)
+      if (match !== null) {
+        const id = decodeId(match[1])
+        if (method === 'GET') {
+          writeJson(res, 200, { ok: true, case: getCase(id) })
+          return
+        }
+        if (method === 'PATCH') {
+          const body = await readJson(req)
+          const updated = await updateCase(id, body)
+          writeJson(res, 200, { ok: true, ...updated })
+          return
+        }
+        if (method === 'DELETE') {
+          const deleted = await deleteCase(id)
+          writeJson(res, 200, { ok: true, ...deleted })
+          return
+        }
+        methodNotAllowed(res, 'GET, PATCH, DELETE')
+        return
+      }
+
+      match = /^\/cases\/([^/]+)\/run$/.exec(suffix)
+      if (match !== null) {
+        if (method !== 'POST') {
+          methodNotAllowed(res, 'POST')
+          return
+        }
+        const id = decodeId(match[1])
+        const body = await readJson(req)
+        const started = await startCaseRun({
+          caseId: id,
+          variables: body.variables,
+          environment: body.environment || body.environmentId,
+          source: body.source === 'agent' ? 'agent' : 'panel',
+          sessionId: body.sessionId || '',
+        })
+        writeJson(res, 202, {
+          ok: true,
+          runId: started.runId,
+          run: started.run,
+          revision: started.revision,
+          eventsUrl: ROUTE_PREFIX + '/runs/' + encodeURIComponent(started.runId) + '/events',
+        })
+        return
+      }
+
+      if (suffix === '/suites') {
+        if (method === 'GET') {
+          const projectId = query.get('projectId') || ''
+          const store = loadStore()
+          writeJson(res, 200, {
+            ok: true,
+            revision: store.revision,
+            suites: listSuites(projectId, query.get('query') || '', Number(query.get('limit')) || 100),
+          })
+          return
+        }
+        if (method === 'POST') {
+          const body = await readJson(req)
+          const created = await createSuite({
+            projectRef: body.projectId || body.project,
+            cwd: body.cwd,
+            input: body,
+            sessionId: body.sessionId || '',
+          })
+          writeJson(res, 200, { ok: true, ...created })
+          return
+        }
+        methodNotAllowed(res, 'GET, POST')
+        return
+      }
+
+      match = /^\/suites\/([^/]+)$/.exec(suffix)
+      if (match !== null) {
+        const id = decodeId(match[1])
+        if (method === 'GET') {
+          writeJson(res, 200, { ok: true, suite: getSuite(id) })
+          return
+        }
+        if (method === 'PATCH') {
+          const body = await readJson(req)
+          const updated = await updateSuite(id, body)
+          writeJson(res, 200, { ok: true, ...updated })
+          return
+        }
+        if (method === 'DELETE') {
+          const deleted = await deleteSuite(id)
+          writeJson(res, 200, { ok: true, ...deleted })
+          return
+        }
+        methodNotAllowed(res, 'GET, PATCH, DELETE')
+        return
+      }
+
+      match = /^\/suites\/([^/]+)\/run$/.exec(suffix)
+      if (match !== null) {
+        if (method !== 'POST') {
+          methodNotAllowed(res, 'POST')
+          return
+        }
+        const id = decodeId(match[1])
+        const body = await readJson(req)
+        const started = await startSuiteRun({
+          suiteId: id,
+          select: body.select,
+          case: body.case,
+          tag: body.tag,
+          variables: body.variables,
+          environment: body.environment || body.environmentId,
+          stopOnFailure: body.stopOnFailure,
+          source: body.source === 'agent' ? 'agent' : 'panel',
+          sessionId: body.sessionId || '',
+        })
+        writeJson(res, 202, {
+          ok: true,
+          runId: started.runId,
+          run: started.run,
+          revision: started.revision,
+          eventsUrl: ROUTE_PREFIX + '/runs/' + encodeURIComponent(started.runId) + '/events',
+        })
+        return
+      }
+
+      if (suffix === '/context') {
+        if (method !== 'GET') {
+          methodNotAllowed(res, 'GET')
+          return
+        }
+        const projectId = query.get('projectId') || ''
+        if (projectId === '') {
+          writeJson(res, 400, { ok: false, error: '需要 projectId', code: 'project_required' })
+          return
+        }
+        writeJson(res, 200, { ok: true, ...contextSummary(projectId) })
+        return
+      }
+
+      if (suffix === '/runs') {
+        if (method !== 'GET') {
+          methodNotAllowed(res, 'GET')
+          return
+        }
+        const store = loadStore()
+        writeJson(res, 200, {
+          ok: true,
+          revision: store.revision,
+          runs: listRuns({
+            projectId: query.get('projectId') || '',
+            targetKind: query.get('targetKind') || '',
+            status: query.get('status') || '',
+            suiteId: query.get('suiteId') || '',
+            limit: Number(query.get('limit')) || 20,
+          }),
+        })
+        return
+      }
+
+      match = /^\/runs\/([^/]+)\/report$/.exec(suffix)
+      if (match !== null) {
+        if (method !== 'GET') {
+          methodNotAllowed(res, 'GET')
+          return
+        }
+        const id = decodeId(match[1])
+        const report = getRunReport(id, query.get('format') || 'json')
+        writeJson(res, 200, { ok: true, report })
         return
       }
 
