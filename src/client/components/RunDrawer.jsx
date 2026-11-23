@@ -37,6 +37,7 @@ export function RunDrawer({ app }) {
         const ms = Number(step.ms) || 0
         const width = Math.max(3, Math.round((ms / total) * 100))
         const active = app.graphStepId ? app.graphStepId === step.stepId : app.graphRequestId === step.requestId
+        const requestLike = step.request || (step.method ? { method: step.method, url: step.url } : null)
         return h('button', {
           key: step.stepId || step.index,
           type: 'button',
@@ -44,7 +45,7 @@ export function RunDrawer({ app }) {
           onClick: () => { if (step.requestId) app.actions.focusGraphRequest(step.requestId, step.stepId || '') },
         },
           h('span', { className: 'hv-run-gantt-index' }, step.index + 1),
-          step.request ? h(MethodBadge, { method: step.request.method }) : h('span', { className: 'hv-badge hv-badge-soft' }, t('ghostNode')),
+          requestLike ? h(MethodBadge, { method: requestLike.method }) : h('span', { className: 'hv-badge hv-badge-soft' }, t('ghostNode')),
           h('span', { className: 'hv-run-gantt-name' }, step.name || (step.request && step.request.name) || ''),
           h('span', { className: 'hv-run-gantt-bar-wrap' }, h('i', { className: 'hv-run-gantt-bar', style: { width: width + '%' } })),
           step.response && step.response.status ? h(StatusBadge, { status: step.response.status }) : null,
