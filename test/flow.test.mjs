@@ -239,6 +239,8 @@ test('runFlow extracts a value and injects it into the next step', async () => {
   assert.equal(out.run.steps[1].extract.seen.value, 'abc123')
   assert.deepEqual(seen.secure.at(-1), 'abc123')
   assert.ok(out.run.steps[1].request.headers.length > 0)
+  const authHeader = out.run.steps[1].request.headers.find((row) => row.key.toLowerCase() === 'x-auth')
+  assert.equal(authHeader.value, '***')
   assert.equal(out.run.steps[1].response.bodyText.includes('abc123'), true)
 
   const summaries = flows.listFlowRuns(created.flow.id)

@@ -74,7 +74,10 @@ test('public projections mask secrets but raw storage keeps them', async () => {
     input: {
       name: '带密钥',
       url: 'https://example.com/secure',
-      headers: [{ key: 'Authorization', value: 'Bearer abc123' }],
+      headers: [
+        { key: 'Authorization', value: 'Bearer abc123' },
+        { key: 'X-Auth', value: '{{token}}' },
+      ],
       auth: { type: 'bearer', token: 'tok-123456' },
       variables: [{ key: 'apiKey', value: 'secret-value', secret: true }],
     },
@@ -85,6 +88,8 @@ test('public projections mask secrets but raw storage keeps them', async () => {
   assert.equal(secretVariable.masked, true)
   const authHeader = created.request.headers.find((item) => item.key.toLowerCase() === 'authorization')
   assert.equal(authHeader.value, '***')
+  const templateHeader = created.request.headers.find((item) => item.key.toLowerCase() === 'x-auth')
+  assert.equal(templateHeader.value, '{{token}}')
 
   const raw = store.loadStore({ reload: true })
   const stored = raw.requests.find((item) => item.id === created.request.id)

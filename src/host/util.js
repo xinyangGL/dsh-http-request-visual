@@ -108,10 +108,28 @@ export const SENSITIVE_HEADERS = new Set([
   'api-key',
   'x-auth-token',
   'x-access-token',
+  'x-auth',
+  'x-token',
 ])
 
 export function isSensitiveHeader(name) {
   return SENSITIVE_HEADERS.has(String(name || '').trim().toLowerCase())
+}
+
+const VARIABLE_PLACEHOLDER = /\{\{[^{}]+\}\}/g
+
+function redactHeaderValue(value) {
+  const text = str(value, '')
+  if (!text.includes('{{')) return '***'
+  let out = ''
+  let last = 0
+  for (const match of text.matchAll(VARIABLE_PLACEHOLDER)) {
+    if (match.index > last) out += '***'
+    out += match[0]
+    last = match.index + match[0].length
+  }
+  if (last < text.length) out += '***'
+  return out
 }
 
 export function redactHeaders(rows) {
@@ -119,7 +137,7 @@ export function redactHeaders(rows) {
   return rows.map((row) => {
     if (!isObject(row)) return row
     if (isSensitiveHeader(row.key) && str(row.value) !== '') {
-      return { ...row, value: '***' }
+      return { ...row, value: redactHeaderValue(row.value) }
     }
     return { ...row }
   })
