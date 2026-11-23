@@ -186,7 +186,7 @@
 
 - secret 变量：`value` 变空串并带 `masked: true`；
 - `auth.token/password/value`：非空变 `***`；
-- 敏感请求头（authorization、cookie、x-api-key、proxy-authorization 等）：值变 `***`；
+- 敏感请求头（authorization、cookie、x-api-key、x-auth、x-token、proxy-authorization 等）：值变 `***`；若值中含 `{{var}}` 模板，模板保留、其余片段打码，保证变量依赖仍可派生；
 - 面板提交 `***` 时，服务端按同键还原原值（`preserveMasked`），避免保存把密钥写成星号。
 
 ## v3 → v4 迁移

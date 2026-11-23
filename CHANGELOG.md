@@ -14,8 +14,10 @@
 - Assertions expose all 14 operators plus an enabled toggle in the request editor.
 - Running a flow saves the current draft first and sends `baseRev`; a stale
   revision returns `flow_rev_conflict`.
-- `publicRun` masks sensitive values in `run.variables`, request URLs and extracted
-  values; request and response headers stay masked.
+- `publicRun` masks sensitive values in `run.variables`, request URLs, extracted
+  values and sensitive request/response headers (`authorization`, `cookie`,
+  `x-auth`, `x-token`, ...); `{{var}}` templates inside masked headers stay
+  visible so graph dependency detection still works.
 - Tests: 51 cases across 6 files, including step-node graph derivation, duplicate
   steps, notRun accounting and extract normalization.
 
