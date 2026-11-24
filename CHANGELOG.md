@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.5.0 - 2026-11-24
+
+- Canvas run history: the graph toolbar now lists the latest 20 runs of the
+  current flow (`GET /runs?flowId=`) next to `Latest / live`. Selecting a run
+  loads its full snapshot (`GET /runs/:id`) and feeds it through the same
+  timeline cursor as live runs, so playback, scrubbing, node state, extracted
+  values and the run drawer all work on historical runs without rerunning them.
+  Pressing **Run** clears the historical selection and follows the new live run.
+- Headless HTML reports: `dsh-http-visual-run-suite --format html --out
+  report.html` writes one self-contained file with inline CSS and no scripts or
+  external assets. It renders the summary, baseline/comparison, flake history,
+  per-step row names and outcomes, failed assertions and errors, and variable
+  names; every dynamic field is HTML-escaped. The layout supports dark mode,
+  print and narrow screens, so CI can archive or publish it directly.
+- `--format` now accepts `json | junit | html`; the exit codes are unchanged
+  (0 passed, 1 failed/cancelled/interrupted, 2 usage or runtime error).
+- Compatibility verified against the installed DeepSeek Harness desktop
+  `0.2.2-rc.5` (the plugin still requires `>=0.2.2-rc.5`).
+- Tests: 78 cases across 9 files, adding three HTML-report cases (self-contained
+  output and escaping, summary/comparison/flake rendering, empty report) and an
+  end-to-end CLI HTML file case.
+
 ## 0.4.0 - 2026-11-23
 
 - Canvas v2: the graph toolbar switches between one-node-per-step and an

@@ -2,6 +2,7 @@
 import { writeFileSync } from 'node:fs'
 import { loadStore } from '../src/host/store.js'
 import { getRunReport, runSuite } from '../src/host/flows.js'
+import { renderHtmlReport } from '../src/host/report-html.js'
 
 function fail(code, message) {
   process.stderr.write(JSON.stringify({ ok: false, code, message }) + '\n')
@@ -32,7 +33,7 @@ if (flag('help') || argv.length === 0) {
     '  --tag <tag>          Case tag for --select tag',
     '  --case <ref>         Case id, key or name for --select case',
     '  --environment <ref>  Environment id or name (default: active environment)',
-    '  --format <kind>      json | junit (default: json)',
+    '  --format <kind>      json | junit | html (default: json)',
     '  --out <path>         Write the report to a file instead of stdout',
     '  --verbose            Print the target URL and run id to stderr',
     '',
@@ -42,7 +43,7 @@ if (flag('help') || argv.length === 0) {
 }
 
 const format = option('format', 'json').toLowerCase()
-if (format !== 'json' && format !== 'junit') fail('bad_format', 'format must be json or junit')
+if (format !== 'json' && format !== 'junit' && format !== 'html') fail('bad_format', 'format must be json, junit or html')
 
 let store
 try {
@@ -146,7 +147,9 @@ try {
 }
 
 const report = getRunReport(finalRun.id, 'json')
-const text = format === 'junit' ? junitReport(report) : JSON.stringify(report, null, 2) + '\n'
+const text = format === 'junit'
+  ? junitReport(report)
+  : (format === 'html' ? renderHtmlReport(report) : JSON.stringify(report, null, 2) + '\n')
 const output = option('out')
 if (output !== '') {
   try {

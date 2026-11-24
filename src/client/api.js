@@ -187,7 +187,7 @@ export const api = {
     return request('/suggestions/apply', { method: 'POST', body: payload })
   },
   runs(projectId, options) {
-    return request('/runs' + query({ projectId, targetKind: options && options.targetKind, status: options && options.status, suiteId: options && options.suiteId, limit: options && options.limit }))
+    return request('/runs' + query({ projectId, targetKind: options && options.targetKind, status: options && options.status, suiteId: options && options.suiteId, flowId: options && options.flowId, limit: options && options.limit }))
   },
   runReport(id) {
     return request('/runs/' + encodeURIComponent(id) + '/report').then((data) => (data && data.report ? data.report : data))

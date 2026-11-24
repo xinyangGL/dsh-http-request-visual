@@ -118,7 +118,7 @@ function RequestNode({ data, selected }) {
 
 const nodeTypes = { request: RequestNode }
 
-function GraphCanvas({ app, run, view, onView, cursor, total, live }) {
+function GraphCanvas({ app, run, view, onView, cursor, total, live, runs, historyId, onHistory, historyLoading, historyError }) {
   const flow = app.flowDraft || app.selectedFlow
   const computed = useMemo(() => {
     const built = buildGraph({
@@ -278,8 +278,17 @@ function GraphCanvas({ app, run, view, onView, cursor, total, live }) {
             type: 'button',
             className: 'hv-primary-btn hv-graph-run',
             disabled: !app.flowId || app.running,
-            onClick: () => app.actions.runFlow(),
+            onClick: () => { onHistory(''); app.actions.runFlow() },
           }, h(Icon, { name: app.running ? 'clock' : 'play', size: 13 }), app.running ? t('runningFlow') : t('runFlow')),
+          app.flowId ? h(Select, {
+            className: 'hv-graph-run-select',
+            value: historyId || '',
+            options: runs || [],
+            disabled: historyLoading === true,
+            title: t('runHistory'),
+            'aria-label': t('runHistory'),
+            onChange: (event) => onHistory(event.target.value),
+          }) : null,
           app.flowId ? h('button', {
             type: 'button',
             className: 'hv-ghost-btn',
@@ -297,6 +306,9 @@ function GraphCanvas({ app, run, view, onView, cursor, total, live }) {
           h('span', { className: 'hv-graph-stat' }, t('graphRequests', { n: app.requests.length })),
           h('span', { className: 'hv-graph-stat' }, t('graphSteps', { n: computed.stepCount })),
           h('span', { className: 'hv-graph-stat' }, t('graphUnplannedCount', { n: computed.orphanCount })),
+          historyError
+            ? h('span', { className: 'hv-graph-stat hv-graph-history-error', title: historyError }, t('runHistoryError'))
+            : (historyLoading ? h('span', { className: 'hv-graph-stat' }, t('runHistoryLoading')) : null),
           cursor !== null && total > 0
             ? h('span', { className: 'hv-graph-stat hv-graph-replay' }, t('replayProgress', { done: cursor, total }))
             : (live && total > 0 ? h('span', { className: 'hv-graph-stat hv-graph-live' }, t('runLiveMeta', { n: total })) : null),
@@ -313,7 +325,7 @@ function GraphCanvas({ app, run, view, onView, cursor, total, live }) {
   )
 }
 
-export function GraphView({ app, run, view, onView, cursor, total, live }) {
+export function GraphView({ app, run, view, onView, cursor, total, live, runs, historyId, onHistory, historyLoading, historyError }) {
   return h(ReactFlowProvider, null, h(GraphCanvas, {
     app,
     run,
@@ -322,5 +334,10 @@ export function GraphView({ app, run, view, onView, cursor, total, live }) {
     cursor,
     total: total || 0,
     live: live === true,
+    runs: runs || [],
+    historyId: historyId || '',
+    onHistory: onHistory || (() => {}),
+    historyLoading: historyLoading === true,
+    historyError: historyError || '',
   }))
 }

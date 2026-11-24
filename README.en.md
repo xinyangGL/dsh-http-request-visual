@@ -11,7 +11,7 @@ dsh plugin link C:/workspace/dsh-http-request-visual
 dsh plugin add dsh-http-request-visual
 ```
 
-Restart the web UI, then open **API Console** in the sidebar.
+Restart the web UI, then open **API Console** in the sidebar. Requires DSH >= 0.2.2-rc.5; verified against the installed desktop 0.2.2-rc.5.
 
 ## First request
 
@@ -41,15 +41,16 @@ Cases and suites reuse the same run engine and run records as flows; agents can 
 
 1. A case can carry **data rows** (for example alice / bob), each with its own variables. A run expands one stable step per row, and the run/report keeps the row name; suites referencing the case expand the same way.
 2. **Reports** lists recent runs with a baseline, a comparison (new failures / fixed / still failing / duration change) and per-step flake badges.
-3. Run the same suite headlessly: `dsh-http-visual-run-suite --suite <id|key|name> --format junit --out report.xml`; exit code 0 passed, 1 failed/cancelled/interrupted, 2 usage or runtime error.
+3. Run the same suite headlessly: `dsh-http-visual-run-suite --suite <id|key|name> --format junit --out report.xml`, or `--format html --out report.html` for a self-contained report (inline CSS, no scripts or external assets) that CI can archive directly; exit code 0 passed, 1 failed/cancelled/interrupted, 2 usage or runtime error.
 
 ## Canvas v2, replay and suggestions
 
 1. The graph toolbar switches between one node per step and an aggregated **Requests** view: repeated requests collapse into one node (`#1–3 ×2`, or `#1, #3 ×2` when the steps are not contiguous), while unplanned requests stay in the right lane. Switching view or flow refits the canvas.
 2. Live runs and replay share one timeline: pause a live run and return live, or scrub/play a completed run; node state, timing and extracted values follow the cursor.
-3. The run drawer lists each extraction's actual value, source and the later steps that consume it.
-4. **Suggestions** in the top bar proposes missing stable keys and tags for requests/cases/suites; each proposal is applied only after confirmation.
-5. At ≤980px the inspector hides and the drawer becomes a bottom sheet.
+3. The **Run history** dropdown lists the latest 20 runs of the current flow. Selecting one loads that snapshot into the same replay cursor without rerunning it; **Run** or **Latest / live** returns to the current run.
+4. The run drawer lists each extraction's actual value, source and the later steps that consume it.
+5. **Suggestions** in the top bar proposes missing stable keys and tags for requests/cases/suites; each proposal is applied only after confirmation.
+6. At ≤980px the inspector hides and the drawer becomes a bottom sheet.
 
 ## Spaces and the business graph
 
@@ -74,10 +75,10 @@ The graph is not a low-code workflow platform: no conditions, branches, parallel
 - Cases and suites: a case is one request plus assertions, extraction and variables; a suite is ordered case or request steps with run-all, failed-only, tag selection and stop-on-failure. All three targets share one run engine.
 - Case data rows: up to 50 rows of up to 30 variables each expand into stable steps (`rowId` / `rowName` in runs and reports).
 - Reports and baselines: baseline comparison (new failures / fixed / still failing / duration change) and flake badges over the last 10 runs.
-- Headless CLI: `dsh-http-visual-run-suite` reads the same store, supports `all|failed|tag|case`, JSON/JUnit and exit codes for CI.
+- Headless CLI: `dsh-http-visual-run-suite` reads the same store, supports `all|failed|tag|case`, JSON/JUnit/HTML and exit codes for CI; the HTML report is one self-contained file.
 - Memory on requests, cases and suites: `key`, `tags`, `status`, `notes` and `lastVerifiedAt` (written only by passing runs); the project memory summary lists recent changes, failures and stale assets.
 - Memory suggestions: missing stable keys and tags are proposed from method, path and name, then applied one at a time after confirmation; nothing is written automatically.
-- Business graph: React Flow + dagre layout, step/request views (repeated requests aggregate), sequence/variable edges, unplanned lane, and one shared timeline for live runs and replay (pause, resume, scrubber) with status, timing and extracted values on nodes; layout, annotations and mutes persist with `layoutRev` optimistic locking.
+- Business graph: React Flow + dagre layout, step/request views (repeated requests aggregate), sequence/variable edges, unplanned lane, and one shared timeline for live runs and replay (pause, resume, scrubber, load any of the latest 20 runs of the flow) with status, timing and extracted values on nodes; layout, annotations and mutes persist with `layoutRev` optimistic locking.
 - Secrets are masked in every read path; store file is 0600.
 
 ## Agent tools
@@ -92,7 +93,7 @@ The graph is not a low-code workflow platform: no conditions, branches, parallel
 | `http_visual_context` | Project memory summary: counts, tags, recent changes/failures, stale assets and suggestions (≤2KB) |
 | `http_visual_test` | Run, list or report cases and suites; summary returns counts plus the first failure, report is JSON |
 
-See [docs/TOOLS.md](docs/TOOLS.md) for the full contract and error codes.
+See [docs/TOOLS.md](docs/TOOLS.md) for the full contract and error codes, and [docs/INSPIRATION.md](docs/INSPIRATION.md) for the open-source research behind run history and HTML reports.
 
 ## Data
 

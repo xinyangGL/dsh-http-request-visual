@@ -202,12 +202,13 @@ headless 运行套件，读取同一个 store（可用 `DSH_HTTP_VISUAL_DIR` / `
 
 ```bash
 dsh-http-visual-run-suite --suite regression --project demo --format junit --out report.xml
+dsh-http-visual-run-suite --suite regression --format html --out report.html
 dsh-http-visual-run-suite --suite su_... --select failed --verbose
 ```
 
 - `--suite` 接受 id、key 或名称；项目内只有一个套件时可省略。
 - `--select all|failed|tag|case`，`--tag` 配 tag，`--case` 配 case id/key/name。
-- `--format json|junit`（默认 json）；`--out` 写文件，否则 stdout。
+- `--format json|junit|html`（默认 json）；`--out` 写文件，否则 stdout。`html` 是内联 CSS、无脚本/外链的单文件报告，含摘要、基线/对比、flake、逐步结果、失败断言与错误；JSON 供脚本，JUnit 供 CI，HTML 供归档。
 - 退出码：0 通过，1 失败/取消/中断，2 用法或运行错误。
 
 ## 示例

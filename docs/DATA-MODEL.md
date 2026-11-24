@@ -232,6 +232,8 @@
 
 基线取同目标的最近一次已完成运行；`select=failed` 的基线取最近一次 `all` / `failed` 运行，`case` / `tag` 只与同选择比较。失败步骤按稳定 `stepId`（含行后缀）匹配。步骤 `baseline.change` 为 `new | fixed | still-failing | regressed | changed | unchanged`；步骤 `flake.state` 为 `new | stable | failing | flaky`，统计最近 10 次运行。
 
+CLI 的 `--format html` 用同一份报告渲染自包含 HTML（内联 CSS、无脚本/外链）；HTML 只是呈现层，不增加字段。
+
 ## Graph
 
 业务图是「空间内请求与流程步骤」的可视化视图，按项目存在 `graphs[projectId]`。它只持久化**声明层**：节点坐标、人工标注、静音边；执行顺序始终来自 `flow.steps`，图不参与执行。

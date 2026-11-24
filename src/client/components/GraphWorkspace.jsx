@@ -1,4 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { api } from '../api.js'
+import { t } from '../i18n.js'
+import { formatMs, relativeTime } from '../model.js'
 import { GraphView } from './GraphView.jsx'
 import { Inspector } from './Inspector.jsx'
 import { RunDrawer } from './RunDrawer.jsx'
@@ -12,17 +15,100 @@ function replayInterval(total) {
   return 260
 }
 
+function runHistoryLabel(run) {
+  if (!run) return ''
+  const status = run.status === 'passed' ? t('flowRunPassed')
+    : run.status === 'failed' ? t('flowRunFailed')
+      : run.status === 'cancelled' ? t('flowRunCancelled')
+        : run.status === 'interrupted' ? t('flowRunInterrupted')
+          : run.status === 'running' ? t('runningFlow')
+            : run.status === 'cancelling' ? t('runCancelling')
+              : run.status
+  return [relativeTime(run.startedAt), status, formatMs(run.ms)].filter(Boolean).join(' · ')
+}
+
 export function GraphWorkspace({ app }) {
-  const run = app.activeRun
+  const activeRun = app.activeRun
+  const flowId = app.flowId || ''
+  const [historyId, setHistoryId] = useState('')
+  const [historyRun, setHistoryRun] = useState(null)
+  const [historyRuns, setHistoryRuns] = useState([])
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [historyRunLoading, setHistoryRunLoading] = useState(false)
+  const [historyError, setHistoryError] = useState('')
+  const run = historyId !== '' ? historyRun : activeRun
   const runId = run && run.id ? run.id : ''
   const total = runStepTotal(run)
-  const live = isRunLive(run)
+  const live = historyId === '' && isRunLive(activeRun)
   const [view, setView] = useState('steps')
   const [cursor, setCursor] = useState(null)
   const [playing, setPlaying] = useState(false)
   const [paused, setPaused] = useState(false)
   const initialized = useRef('')
   const wasLive = useRef(false)
+
+  useEffect(() => {
+    setHistoryId('')
+    setHistoryRun(null)
+    setHistoryError('')
+    setCursor(null)
+    setPlaying(false)
+    setPaused(false)
+  }, [flowId])
+
+  useEffect(() => {
+    let alive = true
+    if (!app.projectId || flowId === '') {
+      setHistoryRuns([])
+      return undefined
+    }
+    setHistoryLoading(true)
+    setHistoryError('')
+    api.runs(app.projectId, { flowId, limit: 20 })
+      .then((data) => {
+        if (!alive) return
+        setHistoryRuns(Array.isArray(data && data.runs) ? data.runs : [])
+      })
+      .catch((error) => {
+        if (!alive) return
+        setHistoryRuns([])
+        setHistoryError(error && error.message ? error.message : String(error))
+      })
+      .finally(() => {
+        if (alive) setHistoryLoading(false)
+      })
+    return () => { alive = false }
+  }, [app.projectId, flowId, app.running])
+
+  useEffect(() => {
+    let alive = true
+    if (historyId === '') {
+      setHistoryRun(null)
+      return undefined
+    }
+    setHistoryRunLoading(true)
+    api.getRun(historyId)
+      .then((data) => {
+        if (!alive) return
+        const next = data && data.run ? data.run : data
+        if (!next || !next.id) throw new Error(t('runHistoryMissing'))
+        setHistoryRun(next)
+        setHistoryError('')
+        setCursor(0)
+        setPlaying(true)
+        setPaused(false)
+      })
+      .catch((error) => {
+        if (!alive) return
+        setHistoryError(error && error.message ? error.message : String(error))
+        setHistoryId('')
+        setHistoryRun(null)
+      })
+      .finally(() => {
+        if (alive) setHistoryRunLoading(false)
+      })
+    return () => { alive = false }
+  }, [historyId])
 
   useEffect(() => {
     if (runId === '') {
@@ -76,6 +162,32 @@ export function GraphWorkspace({ app }) {
 
   const runView = useMemo(() => runViewAt(run, effectiveCursor), [run, effectiveCursor])
 
+  const historyOptions = useMemo(() => {
+    const options = [{ value: '', label: t('runLatest') }]
+    historyRuns.forEach((item) => {
+      if (item && item.id) options.push({ value: item.id, label: runHistoryLabel(item) })
+    })
+    return options
+  }, [historyRuns])
+
+  const selectHistory = (value) => {
+    const nextId = String(value || '')
+    if (nextId === historyId) return
+    setHistoryError('')
+    setHistoryId(nextId)
+    setHistoryRun(null)
+    if (nextId === '') {
+      const nextLive = isRunLive(activeRun)
+      setCursor(nextLive ? null : 0)
+      setPlaying(!nextLive)
+      setPaused(false)
+    } else {
+      setCursor(0)
+      setPlaying(false)
+      setPaused(false)
+    }
+  }
+
   const pause = () => {
     const steps = run && Array.isArray(run.steps) ? run.steps : []
     const started = steps.filter((step) => step && step.queued !== true && step.phase !== 'queued').length
@@ -121,6 +233,11 @@ export function GraphWorkspace({ app }) {
         cursor: effectiveCursor,
         total,
         live,
+        runs: historyOptions,
+        historyId,
+        onHistory: selectHistory,
+        historyLoading: historyLoading || historyRunLoading,
+        historyError,
       })),
     h('div', { className: 'hv-graph-cell hv-graph-inspector-cell' },
       h(Inspector, { app, run: runView })),

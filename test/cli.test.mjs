@@ -100,6 +100,19 @@ test('run-suite emits JUnit XML for CI', async () => {
   assert.match(result.stdout, /<testcase classname="CLI suite" name="CLI passing"/)
 })
 
+test('run-suite emits a self-contained HTML report', async () => {
+  const out = path.join(root, 'report.html')
+  const result = await runCli(['--suite', 'cli-suite', '--format', 'html', '--out', out])
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.stdout, '')
+  const html = fs.readFileSync(out, 'utf8')
+  assert.match(html, /^<!doctype html>/)
+  assert.match(html, /CLI suite/)
+  assert.match(html, /CLI passing/)
+  assert.match(html, /<style>/)
+  assert.doesNotMatch(html, /<script/i)
+})
+
 test('run-suite exits one for a failing suite and supports a case filter', async () => {
   const result = await runCli(['--suite', 'cli-failing-suite', '--select', 'case', '--case', 'cli-failing'])
   assert.equal(result.status, 1, result.stderr)

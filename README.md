@@ -12,10 +12,10 @@ dsh plugin --profile desktop add link:C:/workspace/dsh-http-request-visual
 
 # 或发布包
 npm pack
-dsh plugin --profile desktop add dsh-http-request-visual-0.4.0.tgz
+dsh plugin --profile desktop add dsh-http-request-visual-0.5.0.tgz
 ```
 
-安装后重启 DeepSeek Harness，侧边栏出现「接口台」。要求 DSH >= 0.2.2-rc.5。
+安装后重启 DeepSeek Harness，侧边栏出现「接口台」。要求 DSH >= 0.2.2-rc.5；当前按已安装桌面版 DSH 0.2.2-rc.5 验证。
 
 如果安装后侧边栏没有出现，检查 `~/.dsh/profiles/desktop/package.json` 的依赖与 `dsh.profile.bundles` 是否包含 `dsh-http-request-visual`，然后重启应用。
 
@@ -49,15 +49,16 @@ dsh plugin --profile desktop add dsh-http-request-visual-0.4.0.tgz
 
 1. 用例的「数据行」为同一请求准备多组变量（如 alice / bob）；运行时每行展开为一个独立步骤，报告按行名区分。套件引用该用例时同样按行展开。
 2. 侧边栏「报告」列出最近运行，选中后显示基线、对比（新增失败 / 已修复 / 仍失败 / 耗时变化）与步骤级 flake 标记。
-3. headless 运行同一套件：`dsh-http-visual-run-suite --suite <id|key|name> --format junit --out report.xml`；退出码 0 通过、1 失败/取消/中断、2 用法或运行错误。
+3. headless 运行同一套件：`dsh-http-visual-run-suite --suite <id|key|name> --format junit --out report.xml`，或用 `--format html --out report.html` 生成可直接归档的自包含报告（内联 CSS、无脚本/外链）；退出码 0 通过、1 失败/取消/中断、2 用法或运行错误。
 
 ## 画布 v2、回放与记忆建议
 
 1. 业务图工具栏在「步骤 / 接口」间切换：步骤视图一 step 一节点，接口视图把同一请求的多次出现聚合成一个节点（连续时 `#1–3 ×2`，不连续时 `#1, #3 ×2`），未编排请求仍在右侧泳道；切换视图或流程会自动适配画布。
 2. 运行抽屉与画布共用同一条时间线：运行中可暂停并回到实时；结束后拖动 scrubber 或播放回放，节点状态、耗时与变量值随游标同步。
-3. 选中步骤会列出提取变量的实际值、来源和消费它的后续步骤。
-4. 顶栏「记忆建议」逐条列出缺少稳定 key 或 tags 的资产，确认后才写入；不会自动改数据。
-5. 窄窗口（≤980px）下检查器收起，运行抽屉变成底部 Sheet。
+3. 工具栏的「运行历史」下拉列出当前流程最近 20 次运行；选中后直接载入该次快照并沿用同一回放游标，不重跑请求。点「运行」或切回「最近一次 / 实时」回到当前运行。
+4. 选中步骤会列出提取变量的实际值、来源和消费它的后续步骤。
+5. 顶栏「记忆建议」逐条列出缺少稳定 key 或 tags 的资产，确认后才写入；不会自动改数据。
+6. 窄窗口（≤980px）下检查器收起，运行抽屉变成底部 Sheet。
 
 ## 空间与业务图
 
@@ -80,10 +81,10 @@ dsh plugin --profile desktop add dsh-http-request-visual-0.4.0.tgz
 - **用例与套件**：用例 = 一个请求 + 断言/提取/变量；套件 = 有序用例或请求步骤，支持运行全部、只跑失败、按标签运行与失败后停止；三种目标共用同一运行引擎。
 - **数据行**：一个用例可带多行变量，运行与套件引用都按行展开为稳定步骤，报告带 `rowId` / `rowName`；最多 50 行、每行 30 个变量。
 - **报告与基线**：报告页与 JSON 报告提供基线对比（新增失败/已修复/仍失败/耗时变化）和最近 10 次运行的 flake 标记。
-- **headless CLI**：`dsh-http-visual-run-suite` 读同一 store，支持 `all|failed|tag|case`、JSON/JUnit 与退出码，便于 CI。
+- **headless CLI**：`dsh-http-visual-run-suite` 读同一 store，支持 `all|failed|tag|case`、JSON/JUnit/HTML 与退出码；HTML 为自包含单文件，便于 CI 归档。
 - **接口记忆**：请求/用例/套件可带 key、tags、status、notes 与 lastVerifiedAt；成功的运行才写验证时间，项目记忆摘要汇总最近变更、失败与待验证资产。
 - **记忆建议**：扫描缺少稳定 key/tags 的请求、用例与套件，给出基于方法/路径/名称的候选，逐条人工确认后应用；不自动改数据。
-- **业务图**：React Flow + dagre 自动布局，步骤/接口两种视图（同一请求重复出现可聚合），顺序边/变量边/未编排泳道；实时与回放共用同一时间线（暂停/恢复/scrubber），节点显示状态、耗时与提取变量实际值；布局、人工标注与静音边持久化，带 `layoutRev` 乐观锁。
+- **业务图**：React Flow + dagre 自动布局，步骤/接口两种视图（同一请求重复出现可聚合），顺序边/变量边/未编排泳道；实时与回放共用同一时间线（暂停/恢复/scrubber），可直接载入当前流程最近 20 次历史运行并回放，节点显示状态、耗时与提取变量实际值；布局、人工标注与静音边持久化，带 `layoutRev` 乐观锁。
 - **互操作**：cURL 导入/导出（保留 `{{var}}`）、Postman v2.1 collection 导入。
 - **零遥测**：除你显式发送的请求外，不向外发任何数据。
 
@@ -149,6 +150,7 @@ Host 半在 `src/host/`，纯 node: 内置模块，无运行时依赖。客户�
 - [路由](docs/ROUTES.md)
 - [测试](docs/TESTING.md)
 - [效率评估](docs/BENCHMARK.md)
+- [开源方案调研](docs/INSPIRATION.md)
 - [路线图](docs/ROADMAP.md)
 
 ## 许可

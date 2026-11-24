@@ -461,6 +461,8 @@
 }
 .hv-graph-toolbar-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .hv-graph-flow-select { height: 28px; max-width: 240px; min-width: 130px; }
+.hv-graph-run-select { height: 28px; max-width: 235px; min-width: 155px; }
+.hv-graph-history-error { color: var(--hv-danger); }
 .hv-graph-run { height: 28px; }
 .hv-graph-meta { gap: 10px; }
 .hv-graph-stat { color: var(--hv-muted); font-size: 11px; white-space: nowrap; }

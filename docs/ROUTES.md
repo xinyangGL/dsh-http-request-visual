@@ -45,7 +45,7 @@
 | GET | /runs/:id/events?after= | 活动或最近运行的增量事件 `{ runId, lastSeq, events }`；无记录 404 `run_not_found` |
 | POST | /runs/:id/cancel | 取消运行；202 `{ status: "cancelling" }`；未运行 409 `run_not_running` |
 | GET | /runs/:id | 单次运行：先返回活动快照，否则返回持久化记录（`live` 标记） |
-| GET | /runs?projectId=&flowId=&suiteId=&targetKind=&status=&limit= | 运行摘要列表（默认 20） |
+| GET | /runs?projectId=&flowId=&suiteId=&targetKind=&status=&limit= | 运行摘要列表（默认 20）；画布用 `flowId` 拉取当前流程最近 20 次运行并回放 |
 | GET | /runs/:id/report?format=json | JSON 报告（schemaVersion 1）：运行、项目、步骤（含 `rowId`/`rowName`）、断言、提取、变量，以及 `baseline` / `comparison` / `flake` |
 | GET | /graph?projectId= | 空间业务图：`{ project, graph, revision }`（layout/annotations/mutes/layoutRev） |
 | PATCH | /graph/layout | 保存节点坐标；body `{ projectId, moves, baseLayoutRev }`，冲突 409 `layout_conflict` |
