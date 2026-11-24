@@ -1,0 +1,91 @@
+# 接口台 · DSH 插件市场文案
+
+> 给 agent 用的 HTTP 接口台：保存、发送、断言、流程串联，并把 agent 的每次调用实时投到 DSH 右侧栏，作为可核对的执行证据。
+
+![接口台图标](marketplace-icon.png)
+
+## 一句话
+
+Agent 调过的接口，留下来了、看得见、能复跑。
+
+## 它解决什么问题
+
+Agent 用 curl 调接口，结果只留在对话里：看不到请求长什么样、断言有没有过、失败是哪一步，也没法把这次调用变成下一次还能用的资产。接口台把接口测试变成 agent 和开发者共用的一层工作区：
+
+- **保存**：请求、环境变量、断言和提取规则都落到项目里，不是一次性命令。
+- **验证**：每次发送都带状态码、耗时、响应体和断言结果；失败会明确停在哪一步。
+- **串联**：把多个请求编成流程，上一步提取的变量自动回填下一步，支持失败停止和运行历史。
+- **看见**：agent 每次调用时，DSH 右侧栏自动打开「实时接口」，按时间线显示请求、流程和运行状态。这是 agent 实际工作的证据，不是事后截图。
+
+## 截图
+
+### 右侧栏：agent 调用的实时证据
+
+![实时接口面板](marketplace-live.png)
+
+成功请求为绿色，失败请求为红色并直接显示原因（例如连接被拒绝、断言未通过）。面板默认只看当前会话，也可以切到「全部会话」核对子智能体的调用；「清空」会同时清理宿主内存里的实时事件。
+
+### 请求工作区
+
+![请求工作区](marketplace-requests.png)
+
+请求、参数、请求头、正文、认证、变量和断言都在一个页面；发送后即时看到状态码、耗时、大小与断言通过数。
+
+### 流程编排
+
+![流程编排](marketplace-flow.png)
+
+每一步引用一个已保存请求，可设置间隔、变量提取、断言和失败停止。流程运行历史保留每一步的状态和耗时，便于回放问题。
+
+### 运行报告
+
+![运行报告](marketplace-report.png)
+
+按流程/用例/套件查看最近运行，和基线对比通过数、新增失败、已修复、耗时变化；取消和未运行的步骤不会被误算成失败。
+
+## Agent 工具
+
+插件向 agent 提供六个共用同一条发送链路的工具：
+
+| 工具 | 用途 |
+| --- | --- |
+| `http_visual_context` | 读取项目摘要、资产计数、命名约定、最近变更与失败 |
+| `http_visual_list` | 按项目/关键词/标签列出已保存接口 |
+| `http_visual_save` | 保存或更新接口（请求、断言、用途、预期） |
+| `http_visual_send` | 发送请求，支持环境变量、断言、保存 |
+| `http_visual_flow` | 保存/运行多步骤流程，支持提取变量与失败停止 |
+| `http_visual_test` | 运行用例/套件并读取报告 |
+
+流程步骤支持 `requestId` 或内联 `request` 对象：内联对象会按 key、名称或 method+url 复用已有请求，没有则自动保存，不会静默丢步骤。
+
+## 安装
+
+在 DSH 插件市场安装「接口台」，或：
+
+```bash
+dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.8.0.tgz
+```
+
+安装后重启 DSH。插件页面在左侧「接口台」，实时面板在会话右侧栏，也会在 agent 调用时自动打开。
+
+## 安全与隐私
+
+- **网络默认只允许回环**：127.0.0.0/8、localhost、::1 可直接访问，方便本地联调。
+- **默认拒绝内网与元数据地址**：RFC1918、169.254.169.254、CGNAT、IPv6 ULA/link-local 默认返回 `private_network_blocked`。确需访问时显式设置 `allowPrivateNetwork: true`；设为 `false` 连回环也会拒绝。
+- **实时面板只发元数据**：方法、脱敏后的 URL、状态码、耗时、断言通过数/总数和失败原因；不发送请求/响应正文。URL query 中疑似密钥的值会脱敏。
+- **数据留在本机**：项目、历史、报告和流程运行都写入本机 DSH profile 的数据目录，不上传云端。
+- **不替代鉴权**：环境变量和 secret 变量由本机保存；插件不会替你刷新 OAuth token。
+
+## 适用与不适用
+
+适合：REST/JSON 接口的保存与回归、agent 端到端调用留证、多步骤业务链路、失败定位。
+
+暂不覆盖：GraphQL 专用编辑器、WebSocket/SSE 长连接、gRPC、完整的 OAuth2 授权码流程、浏览器级 UI 测试。
+
+## English blurb
+
+**Interface Bench for DSH** — an HTTP request workbench built for agents. Save requests, environments, assertions and reusable flows; let agents call them; watch every call appear in the DSH right sidebar as live execution evidence. Metadata only in the live feed, loopback-only network by default, and no request bodies in the activity panel.
+
+---
+
+版本 0.8.0 · 测试 81 项 · 客户端 bundle 213736 bytes

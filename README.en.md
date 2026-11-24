@@ -2,16 +2,26 @@
 
 Visual HTTP request testing for DeepSeek Harness. Requests get names, spaces follow your DSH workspace, environments hold layered variables, and responses, headers and assertions render side by side. Chain saved requests into ordered flows, extract variables between steps, and replay the whole run as a timeline. Each run keeps a step-by-step timeline, and recent runs can be reopened without resending. Agents use the same engine through six structured tools.
 
+## Screenshots
+
+![Live requests: agent execution evidence](docs/marketplace-live.png)
+
+![Request workbench](docs/marketplace-requests.png)
+
+See [docs/MARKETPLACE.md](docs/MARKETPLACE.md) for the full listing copy and security boundaries.
+
 ## Install
 
 ```bash
 # from this checkout
-dsh plugin link C:/workspace/dsh-http-request-visual
-# or, once published
-dsh plugin add dsh-http-request-visual
+dsh plugin --profile desktop add link:C:/workspace/dsh-http-request-visual
+
+# or from a packed tarball (use an absolute path; the command runs in the profile directory)
+npm pack
+dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.8.0.tgz
 ```
 
-Restart the web UI, then open **API Console** in the sidebar. Requires DSH >= 0.2.2-rc.5; verified against the installed desktop 0.2.2-rc.5. Since 0.6.0, agent tool calls also expand the native DSH right sidebar and open its **Live requests** tab; since 0.6.1 the panel follows the DSH light/dark theme, and Clear lives in the panel header. Since 0.7.0 the React Flow business-graph canvas is gone; flow editing, run timelines and run history remain.
+Restart the web UI, then open **API Console** in the sidebar. Requires DSH >= 0.2.2-rc.5; verified against the installed desktop 0.2.2-rc.5. Since 0.6.0, agent tool calls also expand the native DSH right sidebar and open its **Live requests** tab; since 0.6.1 the panel follows the DSH light/dark theme, and Clear lives in the panel header. Since 0.7.0 the React Flow business-graph canvas is gone; flow editing, run timelines and run history remain. Since 0.8.0 a resident **Live requests** action sits in the session header, the panel switches between this session and all sessions, and agent flow steps can pass an inline request; flow runs also stream into the panel.
 
 ## First request
 
@@ -56,7 +66,7 @@ Cases and suites reuse the same run engine and run records as flows; agents can 
 1. The API Console page does not need to be open: when an agent calls `http_visual_send`, `http_visual_flow` or `http_visual_test`, the native DSH right sidebar expands and activates the **Live requests** tab.
 2. Direct calls show method, name, path, status, duration and relative time; flow/suite runs show their name, step count and each step's method, name, status and duration.
 3. Metadata only: request/response bodies, headers and secrets are never stored or shown. Query values named like a token/key/password are redacted before they reach the feed.
-4. The panel is isolated per DSH session; **Clear** only clears the current session and asks the host to delete those in-memory events via `DELETE /live`. Events live in memory (latest 120) and disappear when the host restarts.
+4. The panel defaults to the current DSH session and can switch to **All sessions** to include other sessions and subagents; **Clear** follows that scope and asks the host to delete only those in-memory events via `DELETE /live`. Events live in memory (latest 120) and disappear when the host restarts.
 
 ## Spaces and flows
 
@@ -85,7 +95,7 @@ Flows are not a low-code workflow platform: no conditions, branches, parallel/lo
 - Memory on requests, cases and suites: `key`, `tags`, `status`, `notes` and `lastVerifiedAt` (written only by passing runs); the project memory summary lists recent changes, failures and stale assets.
 - Memory suggestions: missing stable keys and tags are proposed from method, path and name, then applied one at a time after confirmation; nothing is written automatically.
 - Flow run timeline: every run persists each step's request, response, assertions, extracted values and error; live runs append steps, and **Run history** reopens any of the latest 20 snapshots without resending.
-- **Live requests in the native right sidebar**: agent tool calls expand a companion panel with request and run-step metadata, redacted before publishing, scoped per DSH session and never persisted.
+- **Live requests in the native right sidebar**: agent tool calls expand a companion panel with request and run-step metadata, redacted before publishing, scoped per session or all sessions and never persisted.
 - Secrets are masked in every read path; store file is 0600.
 
 ## Agent tools
@@ -114,7 +124,7 @@ npm test
 npm run smoke
 ```
 
-Host code lives in `src/host/`, the panel in `src/client/` (bundled to `client.js` by esbuild). The only build dependency is esbuild; after removing the canvas the bundle is about 210KB, and installs never build it.
+Host code lives in `src/host/`, the panel in `src/client/` (bundled to `client.js` by esbuild). The only build dependency is esbuild; the bundle is about 214KB, and installs never build it.
 
 ## License
 

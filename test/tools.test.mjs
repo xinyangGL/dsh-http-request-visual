@@ -206,3 +206,55 @@ test('context and test tools use the same assets and run engine', async () => {
   assert.equal(selected.run.steps.length, 1)
   assert.equal(selected.run.steps[0].caseId, caseId)
 })
+
+test('flow save accepts inline request objects and reuses them', async () => {
+  const flowTool = tools.get('http_visual_flow')
+  const listTool = tools.get('http_visual_list')
+  const inline = {
+    key: 'inline-flow-key',
+    name: 'Inline flow request',
+    method: 'GET',
+    url: targetBase + '/json?inline=1',
+    assertions: [{ type: 'status', op: 'eq', expected: '200' }],
+  }
+  const first = await flowTool.execute({
+    project: workspace,
+    action: 'save',
+    name: 'Inline flow',
+    steps: [{ request: inline, name: '第一步' }],
+  }, exec)
+  assert.equal(first.ok, true)
+  assert.match(first.flow.steps[0].requestId, /^r_/)
+
+  const before = await listTool.execute({ project: workspace }, exec)
+  const requestId = first.flow.steps[0].requestId
+  const foundInline = before.requests.find((item) => item.id === requestId)
+  assert.ok(foundInline)
+  assert.equal(foundInline.key, 'inline-flow-key')
+
+  const second = await flowTool.execute({
+    project: workspace,
+    action: 'save',
+    flow: first.flow.id,
+    steps: [{ request: inline }],
+  }, exec)
+  assert.equal(second.ok, true)
+  assert.equal(second.flow.steps[0].requestId, requestId)
+  const after = await listTool.execute({ project: workspace }, exec)
+  assert.equal(after.total, before.total)
+
+  const run = await flowTool.execute({ project: workspace, flow: first.flow.id }, exec)
+  assert.equal(run.ok, true)
+  assert.equal(run.run.status, 'passed')
+  assert.equal(run.run.steps[0].requestId, requestId)
+  assert.equal(run.run.steps[0].response.status, 200)
+
+  const missing = await flowTool.execute({
+    project: workspace,
+    action: 'save',
+    name: 'Inline flow missing url',
+    steps: [{ request: { method: 'GET' } }],
+  }, exec)
+  assert.equal(missing.ok, false)
+  assert.equal(missing.code, 'request_url_required')
+})

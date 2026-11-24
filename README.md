@@ -4,18 +4,26 @@ DeepSeek Harness 的可视化 HTTP 接口测试台。把「每轮对话里重写
 
 > 不是 Postman 的替代品，而是 agent 开发期的接口工作台：人看得到 agent 调了什么，agent 用得上人存好的接口。
 
+## 界面
+
+![实时接口：agent 调用的实时证据](docs/marketplace-live.png)
+
+![请求工作区](docs/marketplace-requests.png)
+
+完整市场文案、截图与安全边界见 [docs/MARKETPLACE.md](docs/MARKETPLACE.md)。
+
 ## 安装
 
 ```bash
 # 本地开发（link 安装）
 dsh plugin --profile desktop add link:C:/workspace/dsh-http-request-visual
 
-# 或发布包
+# 或发布包（tarball 使用绝对路径，命令在 profile 目录执行）
 npm pack
-dsh plugin --profile desktop add dsh-http-request-visual-0.7.0.tgz
+dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.8.0.tgz
 ```
 
-安装后重启 DeepSeek Harness，侧边栏出现「接口台」。要求 DSH >= 0.2.2-rc.5；当前按已安装桌面版 DSH 0.2.2-rc.5 验证。0.6.0 起，agent 调用接口台工具时还会自动展开 DSH 原生右侧栏的「实时接口」页签；0.6.1 起面板跟随 DSH 深浅主题，清空入口在标题栏。0.7.0 起移除 React Flow 业务图画布，流程编辑、运行时间线与运行历史保留。
+安装后重启 DeepSeek Harness，侧边栏出现「接口台」。要求 DSH >= 0.2.2-rc.5；当前按已安装桌面版 DSH 0.2.2-rc.5 验证。0.6.0 起，agent 调用接口台工具时还会自动展开 DSH 原生右侧栏的「实时接口」页签；0.6.1 起面板跟随 DSH 深浅主题，清空入口在标题栏。0.7.0 起移除 React Flow 业务图画布，流程编辑、运行时间线与运行历史保留。0.8.0 起会话标题栏有常驻「实时接口」入口，面板可在「本会话 / 全部会话」间切换；agent 保存流程时步骤可直接传内联 request，运行过程也会实时出现在面板。
 
 如果安装后侧边栏没有出现，检查 `~/.dsh/profiles/desktop/package.json` 的依赖与 `dsh.profile.bundles` 是否包含 `dsh-http-request-visual`，然后重启应用。
 
@@ -64,7 +72,7 @@ dsh plugin --profile desktop add dsh-http-request-visual-0.7.0.tgz
 1. 不需要打开「接口台」页面：agent 调用 `http_visual_send`、`http_visual_flow` 或 `http_visual_test` 时，DSH 原生右侧栏自动展开「实时接口」页签。
 2. 直连请求显示方法、名称、路径、状态码、耗时与相对时间；流程/套件运行显示名称、步数与每一步的方法、名称、状态和耗时。
 3. 只有展示元数据：不保存请求/响应正文、请求头或密钥；URL query 中的 `token`、`key`、`password` 等在进入 feed 前已脱敏。
-4. 面板按当前 DSH 会话隔离，「清空」只清当前会话，并调用宿主 `DELETE /live` 删除对应内存事件；事件只保存在内存（最近 120 条），宿主重启即清空。
+4. 面板默认只看当前 DSH 会话，标题栏可切到「全部会话」查看其他会话（含子智能体）的调用；「清空」按当前范围调用宿主 `DELETE /live`，不会误删别的会话。事件只保存在内存（最近 120 条），宿主重启即清空。
 
 ## 空间与流程
 
@@ -134,7 +142,7 @@ dsh plugin --profile desktop add dsh-http-request-visual-0.7.0.tgz
 这是一个能访问任意 URL 的工具，请像对待 curl 一样对待它：
 
 - 路由仅监听本机 DSH Web 服务，并校验同源；无跨站写入口。
-- 默认允许访问内网/环回地址（本地开发常用），但会在响应 `warnings` 中提示；可在设置中关闭（`allowPrivateNetwork: false`）。
+- 默认网络策略只放行回环地址（`127.0.0.0/8`、`localhost`、`::1`），本地开发可直接用；RFC1918、`169.254.169.254` 等链路本地/元数据地址、CGNAT 与 IPv6 ULA 默认拒绝。确需访问内网时显式传 `allowPrivateNetwork: true`；传 `false` 则连回环也拒绝。
 - secret 变量不会出现在 GET 状态、工具结构化输出、历史或导出中。
 - 不执行导入的 Postman/curl 脚本；遇到脚本只告警。
 
@@ -146,7 +154,7 @@ npm run build        # src/client/*.jsx -> client.js
 npm test             # node:test 单测与 smoke
 ```
 
-Host 半在 `src/host/`，纯 node: 内置模块，无运行时依赖。客户端产物 `client.js` 入库，安装时无需构建；唯一构建依赖是 esbuild；移除业务图后 `client.js` 约 210KB，安装时无需构建。
+Host 半在 `src/host/`，纯 node: 内置模块，无运行时依赖。客户端产物 `client.js` 入库，安装时无需构建；唯一构建依赖是 esbuild；当前 `client.js` 约 214KB。
 
 ## 文档
 

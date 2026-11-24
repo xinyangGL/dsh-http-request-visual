@@ -61,6 +61,7 @@ const targetBase = 'http://127.0.0.1:' + target.address().port
 const store = await import('../src/host/store.js')
 const service = await import('../src/host/service.js')
 const flows = await import('../src/host/flows.js')
+const live = await import('../src/host/live.js')
 
 const ensured = await service.ensureProjectByCwd(workspace)
 const project = ensured.project
@@ -566,6 +567,45 @@ test('run events redact secret query values on start, step and end frames', asyn
     assert.equal(stepStart.step.url.includes('token=***'), true)
     assert.equal(stepEnd.step.request.url.includes('token=***'), true)
     assert.equal(runEnd.run.steps[0].request.url.includes('token=***'), true)
+  } finally {
+    unsubscribe()
+    if (started) {
+      try {
+        await started.done
+      } catch {
+        /* the run result was already asserted */
+      }
+    }
+  }
+})
+
+test('agent flow runs publish live events without bodies', async () => {
+  const created = await flows.createFlow({
+    projectRef: liveProject.id,
+    input: { name: '实时事件流程', steps: [{ requestId: liveToken.id }] },
+  })
+  const events = []
+  const unsubscribe = live.subscribeLive((event) => {
+    if (event.flowId === created.flow.id) events.push(event)
+  })
+  let started = null
+  try {
+    started = await flows.startRun({ flowId: created.flow.id, source: 'agent', sessionId: 'session-flow-live' })
+    await started.done
+    const types = events.map((event) => event.type)
+    assert.equal(types[0], 'run.start')
+    assert.ok(types.includes('run.step.start'))
+    assert.ok(types.includes('run.step'))
+    assert.equal(types[types.length - 1], 'run.end')
+    for (const event of events) {
+      assert.equal(event.runId, started.runId)
+      assert.equal(event.projectId, liveProject.id)
+      assert.equal(event.sessionId, 'session-flow-live')
+      const text = JSON.stringify(event)
+      assert.equal(text.includes('abc123'), false)
+    }
+    assert.equal(events[0].run.source, 'agent')
+    assert.equal(events[events.length - 1].run.status, 'passed')
   } finally {
     unsubscribe()
     if (started) {

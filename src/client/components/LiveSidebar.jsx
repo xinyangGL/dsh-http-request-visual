@@ -82,13 +82,16 @@ function RequestRow(props) {
 export function LiveSidebar(props) {
   const [snapshot, setSnapshot] = useState(getLiveSnapshot)
   const [clearError, setClearError] = useState('')
+  const [scope, setScope] = useState('session')
   const bodyRef = useRef(null)
   const stickRef = useRef(true)
   const sessionId = typeof props.sessionId === 'string' ? props.sessionId : ''
   const allItems = snapshot.items || []
+  const allSessions = scope === 'all'
   // A DSH session owns its right-sidebar pane, and the bridge keeps the active
-  // project in the shared store. Legacy ids stay visible on purpose.
-  const items = visibleLiveItems(allItems, sessionId, getLiveProjectId())
+  // project in the shared store. Legacy ids stay visible on purpose. The scope
+  // toggle is the escape hatch for subagent sessions and cross-session evidence.
+  const items = visibleLiveItems(allItems, sessionId, getLiveProjectId(), { allSessions })
 
   useEffect(() => {
     const unsubscribe = subscribeLive(() => setSnapshot(getLiveSnapshot()))
@@ -108,9 +111,10 @@ export function LiveSidebar(props) {
   const running = items.some((item) => item.kind === 'request' ? item.phase === 'start' : item.phase === 'running')
   const onClear = () => {
     setClearError('')
-    clearLive(sessionId)
+    const projectId = getLiveProjectId()
+    clearLive(sessionId, { allSessions, projectId })
     try {
-      api.clearLive({ projectId: getLiveProjectId(), sessionId }).catch(() => setClearError(t('liveClearFailed')))
+      api.clearLive({ projectId, sessionId: allSessions ? '' : sessionId }).catch(() => setClearError(t('liveClearFailed')))
     } catch {
       setClearError(t('liveClearFailed'))
     }
@@ -120,6 +124,13 @@ export function LiveSidebar(props) {
       h('span', { className: 'hv-live-brand-icon' }, h(Icon, { name: 'layers', size: 12 })),
       h('span', null, t('liveActivity')),
     ),
+    h('button', {
+      type: 'button',
+      className: 'hv-live-scope' + (allSessions ? ' is-all' : ''),
+      title: t(allSessions ? 'liveScopeAllHint' : 'liveScopeSessionHint'),
+      'aria-pressed': allSessions,
+      onClick: () => setScope(allSessions ? 'session' : 'all'),
+    }, allSessions ? t('liveAllSessions') : t('liveThisSession')),
     h('span', { className: 'hv-live-live ' + (running ? 'is-running' : '') },
       h('span', { className: 'hv-live-dot' }),
       running ? t('liveRunning') : t('liveWatching'),

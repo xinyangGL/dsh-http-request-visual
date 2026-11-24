@@ -168,6 +168,15 @@ test('timeout is reported as a timeout result', async () => {
   assert.ok(Date.now() - started >= 900)
 })
 
+test('default network policy allows loopback and blocks private literals', async () => {
+  const local = await send()
+  assert.equal(local.response.status, 200)
+  for (const url of ['http://10.0.0.1/', 'http://192.168.1.1/', 'http://169.254.169.254/latest/meta-data/']) {
+    const blocked = await send({ url })
+    assert.equal(blocked.code, 'private_network_blocked')
+  }
+})
+
 test('private network can be blocked explicitly', async () => {
   const before = stats.json
   const result = await send({}, { allowPrivateNetwork: false })

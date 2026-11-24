@@ -89,6 +89,15 @@ test('the panel filter combines session and project without hiding legacy nodes'
   ]
   assert.deepEqual(visibleLiveItems(items, 's1', 'p1').map((item) => item.id), ['a', 'legacy'])
   assert.deepEqual(visibleLiveItems(items, 's1', '').map((item) => item.id), ['a', 'b', 'legacy'])
+  assert.deepEqual(visibleLiveItems(items, 's1', 'p1', { allSessions: true }).map((item) => item.id), ['a', 'c', 'legacy'])
+})
+
+test('all-session clear stays inside the active project', () => {
+  ingestLive({ kind: 'request', id: 'r_s1', projectId: 'p1', sessionId: 's1', phase: 'start' })
+  ingestLive({ kind: 'request', id: 'r_s2', projectId: 'p1', sessionId: 's2', phase: 'start' })
+  ingestLive({ kind: 'request', id: 'r_s3', projectId: 'p2', sessionId: 's3', phase: 'start' })
+  clearLive('', { allSessions: true, projectId: 'p1' })
+  assert.deepEqual(getLiveSnapshot().items.map((item) => item.id), ['r_s3'])
 })
 
 test('a failed run renders with the failed label and failure tone', () => {

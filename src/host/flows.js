@@ -9,6 +9,7 @@
 
 import { getPath } from './assertions.js'
 import { executeRequest, historyResponseSample } from './engine.js'
+import { publishLive } from './live.js'
 import { findProject } from './projects.js'
 import { ensureProjectByCwd } from './service.js'
 import {
@@ -376,6 +377,13 @@ function publishRunEvent(entry, type, payload) {
     } catch {
       /* listeners must not break a run */
     }
+  }
+  if (entry.run && entry.run.source === 'agent') {
+    const { v, seq, at, ...rest } = event
+    publishLive({
+      ...rest,
+      sessionId: event.run && event.run.sessionId ? event.run.sessionId : (entry.run.sessionId || ''),
+    })
   }
   return event
 }

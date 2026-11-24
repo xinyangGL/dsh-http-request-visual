@@ -172,6 +172,10 @@ test('send runs assertions and records history', async () => {
   assert.equal(entry.source, 'panel')
   assert.equal(entry.status, 200)
   assert.equal(entry.response.bodyText.includes('"id":"u1"'), true)
+
+  const byWorkspace = await call('/history?project=' + encodeURIComponent(workspace))
+  assert.equal(byWorkspace.status, 200)
+  assert.ok(byWorkspace.json.history.some((item) => item.id === sent.json.historyId))
 })
 
 test('live feed receives agent requests without response bodies', async () => {
@@ -193,6 +197,27 @@ test('live feed receives agent requests without response bodies', async () => {
   assert.equal(typeof end.ms, 'number')
   assert.equal(end.body, undefined)
   assert.equal(end.response, undefined)
+
+  const failed = await performSend({
+    projectRef: projectId,
+    source: 'agent',
+    sessionId: 'session-live',
+    request: {
+      method: 'GET',
+      url: targetBase + '/json',
+      assertions: [{ type: 'status', op: 'eq', expected: '500' }],
+    },
+  })
+  assert.equal(failed.result.ok, true)
+  assert.equal(failed.result.assertions.passed, 0)
+  const failedEnd = (await call('/live?projectId=' + projectId)).json.events
+    .filter((event) => event.kind === 'request' && event.phase === 'end')
+    .at(-1)
+  assert.equal(failedEnd.ok, false)
+  assert.equal(failedEnd.code, 'assertion_failed')
+  assert.equal(failedEnd.assertions.passed, 0)
+  assert.equal(failedEnd.assertions.total, 1)
+  assert.equal(failedEnd.error, '断言未通过 (0/1)')
 
   await performSend({
     projectRef: projectId,
@@ -343,7 +368,7 @@ test('deleting a space cascades flows, runs and history', async () => {
 })
 
 test('clear history and unknown routes', async () => {
-  const cleared = await call('/history?projectId=' + projectId, { method: 'DELETE' })
+  const cleared = await call('/history?project=' + encodeURIComponent(workspace), { method: 'DELETE' })
   assert.equal(cleared.status, 200)
   assert.ok(cleared.json.removed >= 1)
   const unscoped = await call('/history', { method: 'DELETE' })

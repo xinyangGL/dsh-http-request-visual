@@ -2,7 +2,7 @@
 
 六个工具都在插件 `apply()` 时注册；每个工具声明 `parameters`（JSON Schema）与 `output.schema`，`render` 返回一段文本摘要供模型直接阅读。
 
-agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_test`（run）时，宿主还会发布只含元数据的 live 事件；DSH 客户端据此自动展开原生右侧栏的「实时接口」页签，并按当前会话过滤。事件不保存正文、请求头或密钥，URL 在进入 feed 前脱敏；这是展示层，不改变工具返回或运行引擎。
+agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_test`（run）时，宿主还会发布只含元数据的 live 事件；DSH 客户端据此自动展开原生右侧栏的「实时接口」页签，默认按当前会话过滤，也可在面板切到全部会话。flow 的 `run.start`/`run.step`/`run.end` 与单请求事件走同一条 feed。事件不保存正文、请求头或密钥，URL 在进入 feed 前脱敏；这是展示层，不改变工具返回或运行引擎。
 
 ## http_visual_send
 
@@ -27,7 +27,7 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 | timeoutMs | number | 默认 30000，上限 120000 |
 | followRedirects | boolean | 默认 true，最多 5 跳 |
 | verifyTls | boolean | 默认 true |
-| allowPrivateNetwork | boolean | 默认 true；false 时内网地址直接拒绝 |
+| allowPrivateNetwork | boolean | 默认仅回环（127/8、localhost、::1）；true 放行全部内网，false 连回环也拒绝 |
 | save / saveName | boolean/string | 为 true 时把本次请求保存为项目请求 |
 
 返回：
@@ -57,7 +57,7 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 | timeout | 超过 timeoutMs |
 | aborted | 调用方取消 |
 | too_large | 响应超过 8MB |
-| private_network_blocked | 内网地址且 allowPrivateNetwork=false |
+| private_network_blocked | 非公网地址超出当前策略（默认只允许回环；显式 true 才全放行） |
 | http_error | 收到 4xx/5xx（响应仍完整返回） |
 
 ## http_visual_save
@@ -81,12 +81,14 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 | project | string | 项目 id 或工作区路径；`save`/列表作用域 |
 | name | string | `save` 时的流程名，项目内唯一 |
 | description | string | 流程说明 |
-| steps | array | `[{ requestId, name?, enabled?, delayMs?, variables?, assertions?, extract? }]` |
+| steps | array | `[{ requestId | request, name?, enabled?, delayMs?, variables?, assertions?, extract? }]`；`request` 可为请求 id/名称字符串，或 `{name,method,url,...}` 内联对象 |
 | variables | object | 本次运行变量覆盖，优先级最高 |
 | environment | string | 环境 id；缺省用项目当前激活环境 |
 | stopOnFailure | boolean | 失败后停止，缺省沿用流程设置 |
 
 `steps[].extract`：`[{ variable, from: "json"|"header"|"status"|"body", path?, header?, regex?, required?, defaultValue? }]`。
+
+内联 `steps[].request` 先按 key、再按名称、最后按 method+URL 在项目内复用；没有匹配时以 `source=agent` 自动保存一个请求再绑定。缺少 url 返回 400 `request_url_required`；既无 requestId 也无 request 返回 400 `request_required`。
 
 返回（`run`）：
 
@@ -103,7 +105,8 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 
 - `run.status`：`passed | failed`；任一步失败即 failed。
 - `run.steps[].error.code`：`assertion_failed | extract_failed | request_not_found | aborted` 或发送引擎错误码。
-- `save` 时 `steps` 为空返回 400 `steps_required`；`run` 找不到流程返回 404 `flow_not_found`。
+- `save` 时 `steps` 为空返回 400 `steps_required`；`run` 找不到流程返回 404 `flow_not_found`；请求 id/名称不存在返回 404 `request_not_found`。
+- agent 运行会额外发布 `run.start` / `run.step` / `run.end` live 事件（仅 runId、步骤元数据、状态与耗时；无正文）。
 
 ## http_visual_context
 

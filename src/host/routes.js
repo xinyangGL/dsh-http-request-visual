@@ -41,6 +41,7 @@ import {
   updateSuite,
 } from './service.js'
 import { parseCurl, toCurl } from './curl.js'
+import { findProject } from './projects.js'
 import {
   cancelRun,
   clearFlowRuns,
@@ -517,7 +518,9 @@ export function createHandler(options = {}) {
 
       if (suffix === '/history' && method === 'GET') {
         const store = loadStore()
-        const projectId = query.get('projectId') || ''
+        const ref = query.get('projectId') || query.get('project') || ''
+        const resolved = ref === '' ? null : findProject(store, ref)
+        const projectId = resolved === null ? ref : resolved.id
         const limit = Math.min(Math.max(Number(query.get('limit')) || 200, 1), 1000)
         const list = store.history
           .filter((entry) => projectId === '' || entry.projectId === projectId)
@@ -530,7 +533,10 @@ export function createHandler(options = {}) {
       }
 
       if (suffix === '/history' && method === 'DELETE') {
-        const projectId = query.get('projectId') || ''
+        const store = loadStore()
+        const ref = query.get('projectId') || query.get('project') || ''
+        const resolved = ref === '' ? null : findProject(store, ref)
+        const projectId = resolved === null ? ref : resolved.id
         if (projectId === '' && query.get('all') !== '1') {
           writeJson(res, 400, { ok: false, error: 'projectId or all=1 is required', code: 'scope_required' })
           return

@@ -226,15 +226,21 @@ export async function performSend(options) {
   }
   if (live) {
     const response = result && result.response ? result.response : null
+    const assertions = result && result.assertions ? result.assertions : null
+    const total = assertions && Number.isFinite(assertions.total) ? assertions.total : 0
+    const passed = assertions && Number.isFinite(assertions.passed) ? assertions.passed : 0
+    const assertionsFailed = total > 0 && passed < total
+    const ok = result.ok === true && !assertionsFailed
     publishLive({
       ...liveBase,
       url: redactUrl(result && result.request ? result.request.url : request.url),
       phase: 'end',
       status: response ? response.status : null,
       ms: response && typeof response.ms === 'number' ? response.ms : Date.now() - liveStartedAt,
-      ok: result.ok === true,
-      code: result.ok === true ? null : (result.code || 'http_error'),
-      error: result.ok === true ? null : (result.message || null),
+      ok,
+      code: ok ? null : (assertionsFailed ? 'assertion_failed' : (result.code || 'http_error')),
+      error: ok ? null : (assertionsFailed ? '断言未通过 (' + passed + '/' + total + ')' : (result.message || null)),
+      ...(assertions ? { assertions: { passed, total } } : {}),
     })
   }
   const recorded = await mutate((draft) => {

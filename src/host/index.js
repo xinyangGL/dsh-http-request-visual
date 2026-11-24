@@ -508,17 +508,58 @@ function formatFlowRun(value) {
   return lines.join('\n')
 }
 
-function flowStepsFromArgs(args, store, projectId) {
+async function flowStepsFromArgs(args, store, projectId, context = {}) {
   const steps = []
+  const requests = Array.isArray(store.requests) ? store.requests : []
   for (const raw of Array.isArray(args.steps) ? args.steps : []) {
     if (raw === null || typeof raw !== 'object') continue
+    const position = steps.length + 1
     let requestId = typeof raw.requestId === 'string' && raw.requestId !== '' ? raw.requestId : null
     if (requestId === null && typeof raw.request === 'string' && raw.request !== '') {
       const needle = raw.request.trim().toLowerCase()
-      const found = (store.requests || []).find((request) => request.projectId === projectId && request.id === raw.request)
-        || (store.requests || []).find((request) => request.projectId === projectId && request.name.toLowerCase() === needle)
-      if (found) requestId = found.id
+      const found = requests.find((request) => request.projectId === projectId && request.id === raw.request)
+        || requests.find((request) => request.projectId === projectId && request.name.toLowerCase() === needle)
+      if (found === undefined) throw new StoreError('request_not_found', '步骤 ' + position + ' 引用的请求不存在: ' + raw.request, 404)
+      requestId = found.id
     }
+    if (requestId === null && raw.request !== null && typeof raw.request === 'object') {
+      const inline = raw.request
+      if (typeof inline.id === 'string' && inline.id !== '') {
+        const found = requests.find((request) => request.projectId === projectId && request.id === inline.id)
+        if (found === undefined) throw new StoreError('request_not_found', '步骤 ' + position + ' 引用的请求不存在: ' + inline.id, 404)
+        requestId = found.id
+      } else {
+        if (typeof inline.url !== 'string' || inline.url.trim() === '') {
+          throw new StoreError('request_url_required', '步骤 ' + position + ' 的内联 request 需要 url', 400)
+        }
+        const method = String(inline.method || 'GET').toUpperCase()
+        const url = inline.url.trim()
+        const key = typeof inline.key === 'string' ? inline.key.trim() : ''
+        const name = typeof inline.name === 'string' ? inline.name.trim() : ''
+        const existing = (key === '' ? undefined : requests.find((request) => request.projectId === projectId && request.key === key))
+          || (name === '' ? undefined : requests.find((request) => request.projectId === projectId && request.name.toLowerCase() === name.toLowerCase()))
+          || requests.find((request) => request.projectId === projectId && request.url === url && request.method === method)
+        if (existing !== undefined) {
+          requestId = existing.id
+        } else {
+          const created = await createRequest({
+            projectRef: projectId,
+            input: {
+              ...inline,
+              name: name === '' ? '步骤 ' + position + ' 请求' : name,
+              method,
+              url,
+            },
+            sessionId: typeof context.sessionId === 'string' ? context.sessionId : '',
+            source: 'agent',
+            onDuplicate: 'rename',
+          })
+          requestId = created.request.id
+          requests.push(created.request)
+        }
+      }
+    }
+    if (requestId === null) throw new StoreError('request_required', '步骤 ' + position + ' 需要 requestId 或 request 对象', 400)
     steps.push({
       requestId,
       name: typeof raw.name === 'string' ? raw.name : '',
@@ -549,7 +590,7 @@ function makeFlowTool(ctx) {
         steps: {
           type: 'array',
           items: { type: 'object', additionalProperties: true },
-          description: 'save 时的步骤 [{requestId|request, name, variables, assertions, extract:[{variable,from:"json"|"header"|"status"|"body",path,header,regex,required,defaultValue}], delayMs, enabled}]',
+          description: 'save 时的步骤 [{requestId | request:"请求 id 或名称" | request:{name,method,url,...与 http_visual_save 相同的请求字段}, name, variables, assertions, extract:[{variable,from:"json"|"header"|"status"|"body",path,header,regex,required,defaultValue}], delayMs, enabled}]；内联 request 会按 key/名称/method+url 复用已有请求，否则自动保存。'
         },
         variables: { type: 'object', description: 'run 时的初始变量 {name:value}' },
         environment: { type: 'string', description: '环境 id 或名称；省略时用项目当前激活环境' },
@@ -591,7 +632,7 @@ function makeFlowTool(ctx) {
           return { ok: true, projectId: projectId || null, flows, summary: lines.join('\n') }
         }
         if (action === 'save') {
-          const steps = flowStepsFromArgs(args, store, projectId)
+          const steps = await flowStepsFromArgs(args, store, projectId, { sessionId: sessionIdOf(exec) })
           if (steps.length === 0) return failure(new StoreError('steps_required', 'save 需要至少一个步骤', 400))
           const existing = resolveFlow(store, typeof args.flow === 'string' ? args.flow : '', projectId)
           const payload = {

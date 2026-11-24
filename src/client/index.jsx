@@ -5,7 +5,7 @@ import { Icon } from './components/ui.jsx'
 import { registerLocale, t } from './i18n.js'
 import { CLIENT_ID, PANEL_ID, PANEL_ORDER } from './constants.js'
 import { LiveSidebar } from './components/LiveSidebar.jsx'
-import { startLiveBridge } from './liveBridge.js'
+import { isLivePanelAvailable, openLivePanel, startLiveBridge, subscribeLivePanel } from './liveBridge.js'
 
 const h = React.createElement
 const LIVE_KIND = 'http-request-visual-live'
@@ -23,6 +23,26 @@ function injectStyles() {
 
 function PanelIcon() {
   return h(Icon, { name: 'send', size: 18 })
+}
+
+// The plugin page has no right sidebar; this action lives in the Session header,
+// where the native pane exists, and opens the live tab on demand.
+function LiveHeaderAction() {
+  const [available, setAvailable] = React.useState(() => isLivePanelAvailable())
+  React.useEffect(() => subscribeLivePanel(() => setAvailable(isLivePanelAvailable())), [])
+  if (!available) return null
+  return h(
+    'button',
+    {
+      type: 'button',
+      className: 'hv-session-live',
+      title: t('liveOpenHint'),
+      'aria-label': t('liveTitle'),
+      onClick: () => openLivePanel(),
+    },
+    h(Icon, { name: 'layers', size: 14 }),
+    h('span', { className: 'hv-session-live-label' }, t('liveTitle')),
+  )
 }
 
 export function apply(ctx) {
@@ -83,9 +103,21 @@ export function apply(ctx) {
           }
         })
         const stopBridge = startLiveBridge(injected, LIVE_KIND)
+        let disposeHeaderAction = null
+        try {
+          disposeHeaderAction = slots.inject('conversation.session.header.actions', () => slots.register({
+            name: 'conversation.session.header.actions',
+            id: 'http-request-visual-live-open',
+            order: 40,
+            label: () => t('liveTitle'),
+          }, LiveHeaderAction))
+        } catch {
+          disposeHeaderAction = null
+        }
         return () => {
           if (disposed) return
           disposed = true
+          if (typeof disposeHeaderAction === 'function') disposeHeaderAction()
           if (typeof stopBridge === 'function') stopBridge()
         }
       })

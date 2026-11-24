@@ -66,11 +66,14 @@ export function getLiveProjectId() {
 
 // Filter the shared store down to one DSH session and one project. Legacy
 // events without either id stay visible so an upgrade never blanks the panel.
-export function visibleLiveItems(source, sessionId, projectId) {
+// `allSessions` lets a developer watch subagent sessions too; the default stays
+// scoped so one conversation never inherits another one's activity.
+export function visibleLiveItems(source, sessionId, projectId, options = {}) {
   const session = typeof sessionId === 'string' ? sessionId : ''
   const project = typeof projectId === 'string' ? projectId : ''
+  const allSessions = options !== null && typeof options === 'object' && options.allSessions === true
   return (Array.isArray(source) ? source : []).filter((item) => {
-    if (session !== '' && item.sessionId && item.sessionId !== session) return false
+    if (!allSessions && session !== '' && item.sessionId && item.sessionId !== session) return false
     if (project !== '' && item.projectId && item.projectId !== project) return false
     return true
   })
@@ -81,9 +84,15 @@ export function subscribeLive(listener) {
   return () => listeners.delete(listener)
 }
 
-export function clearLive(sessionId) {
+export function clearLive(sessionId, options = {}) {
   const filter = typeof sessionId === 'string' ? sessionId : ''
-  items = filter === '' ? [] : items.filter((item) => item.sessionId !== filter)
+  const allSessions = options !== null && typeof options === 'object' && options.allSessions === true
+  const project = options !== null && typeof options === 'object' && typeof options.projectId === 'string' ? options.projectId : ''
+  if (allSessions) {
+    items = project === '' ? [] : items.filter((item) => item.projectId !== project)
+  } else {
+    items = filter === '' ? [] : items.filter((item) => item.sessionId !== filter)
+  }
   emit()
 }
 

@@ -5,6 +5,56 @@
 import { api } from './api.js'
 import { ingestLive, setLiveProject } from './liveStore.js'
 
+// The full page owns a topbar entry, while the bridge owns the actual DSH
+// sidebar handle. This module-level registry lets the page open the pane even
+// when the sidebar tab itself has never been mounted.
+const panelListeners = new Set()
+let panelOpener = null
+
+function notifyPanel() {
+  for (const listener of panelListeners) {
+    try {
+      listener()
+    } catch {
+      /* a stale page listener must not break the bridge */
+    }
+  }
+}
+
+export function isLivePanelAvailable() {
+  return panelOpener !== null
+}
+
+export function subscribeLivePanel(listener) {
+  panelListeners.add(listener)
+  try {
+    listener()
+  } catch {
+    /* ignore the first synchronous call of a broken listener */
+  }
+  return () => panelListeners.delete(listener)
+}
+
+export function openLivePanel(projectId = '') {
+  if (panelOpener === null) return false
+  try {
+    panelOpener(typeof projectId === 'string' ? projectId : '')
+    return true
+  } catch {
+    return false
+  }
+}
+
+function registerLivePanel(opener) {
+  panelOpener = opener
+  notifyPanel()
+  return () => {
+    if (panelOpener !== opener) return
+    panelOpener = null
+    notifyPanel()
+  }
+}
+
 function parseEvent(event) {
   try {
     return JSON.parse(event.data)
@@ -127,6 +177,18 @@ export function startLiveBridge(injected, kind) {
     open()
   }
 
+  // Called by the page topbar and by a future shortcut. The bridge still owns
+  // retries and mounted-session checks, so this is safe before React mounts.
+  const unregisterPanel = registerLivePanel((nextProject) => {
+    if (typeof nextProject === 'string' && nextProject !== '') {
+      projectId = nextProject
+      setLiveProject(nextProject)
+    }
+    pendingOpen = true
+    retryCount = 0
+    open()
+  })
+
   function sessionMatches(event) {
     const active = mountedId()
     if (active === '') return true
@@ -209,6 +271,7 @@ export function startLiveBridge(injected, kind) {
     pendingOpen = false
     clearRetry()
     clearMounted()
+    unregisterPanel()
     if (source !== null) {
       try {
         source.close()

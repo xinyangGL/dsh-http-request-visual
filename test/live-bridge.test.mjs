@@ -1,6 +1,6 @@
 import test, { afterEach, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { startLiveBridge } from '../src/client/liveBridge.js'
+import { isLivePanelAvailable, openLivePanel, startLiveBridge } from '../src/client/liveBridge.js'
 import { clearLive, getLiveSnapshot, setLiveProject } from '../src/client/liveStore.js'
 
 const originalFetch = globalThis.fetch
@@ -136,4 +136,23 @@ test('openTab exceptions are retried instead of dropping the first event', async
   assert.equal(opens.length, 1)
   assert.ok(attempts >= 2)
   stop()
+})
+
+test('the permanent page entry opens the pane with the active project', async () => {
+  const opens = []
+  const right = {
+    mounted: { getSnapshot: () => 's1', subscribe: () => () => {} },
+    openTab(kind, options) {
+      opens.push({ kind, options })
+    },
+  }
+  assert.equal(isLivePanelAvailable(), false)
+  const stop = startLiveBridge({ get: () => right }, 'live-kind')
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(isLivePanelAvailable(), true)
+  assert.equal(openLivePanel('p_entry'), true)
+  assert.equal(opens.length, 1)
+  assert.equal(opens[0].options.params.projectId, 'p_entry')
+  stop()
+  assert.equal(isLivePanelAvailable(), false)
 })

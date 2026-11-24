@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.8.0 - 2026-11-24
+
+- Add a resident **Live requests** action to the DSH session header, so the
+  right sidebar can be reopened after it is collapsed. The panel gains a
+  **This session / All sessions** scope switch; Clear follows that scope and
+  deletes only the matching in-memory events on the host.
+- Flow steps accept inline request objects and request names, not just ids.
+  An inline request is reused by key, name or method+URL, or saved once with
+  `source=agent`; a missing URL returns `request_url_required` instead of
+  silently creating a null step.
+- Flow runs started by an agent now publish `run.start`/`run.step`/`run.end`
+  live events, so the sidebar shows the run group and each step as it happens.
+  The events keep metadata only and never include bodies.
+- `GET/DELETE /history` accept `project` as an alias for `projectId`, so a
+  workspace path resolves to the same project as the tools.
+- Default network policy is loopback-only: `127.0.0.0/8`, `localhost` and
+  `::1` work, while RFC1918, link-local/metadata (`169.254.169.254`), CGNAT and
+  IPv6 ULA are rejected unless `allowPrivateNetwork: true` is passed. Explicit
+  `false` still rejects loopback and private addresses.
+- A single-request assertion failure is now visible in the live feed: the
+  end event carries `assertions: {passed,total}`, sets `ok:false` and
+  `code=assertion_failed`, and the panel shows `200 · 失败` with the reason
+  instead of a green 200.
+- Tests: 81 cases across 10 files. Bundle: 213736 bytes, sha256
+  `8ed5a5f8b2b70077110d933c61b31f06076f05220d84bf9e6b53c9476666b9b9`.
+
 ## 0.7.0 - 2026-11-24
 
 - Remove the React Flow business-graph canvas. The flow page, the run timeline

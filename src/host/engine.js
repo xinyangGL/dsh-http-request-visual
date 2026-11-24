@@ -59,13 +59,38 @@ function isPrivateIpv4(host) {
   return false
 }
 
+function isLoopbackIpv4(host) {
+  const parts = host.split('.').map((part) => Number(part))
+  return parts.length === 4 && parts[0] === 127
+}
+
 function isPrivateHostname(hostname) {
   const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '')
   if (host === '' || host === 'localhost' || host.endsWith('.localhost')) return true
   if (host === '::1' || host === '::') return true
+  if (host.startsWith('::ffff:')) return isPrivateIpv4(host.slice(7))
   if (host.startsWith('fc') || host.startsWith('fd')) return true
   if (host.startsWith('fe80:')) return true
   if (/^[0-9.]+$/.test(host)) return isPrivateIpv4(host)
+  return false
+}
+
+function isLoopbackHostname(hostname) {
+  const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '')
+  if (host === '' ) return false
+  if (host === 'localhost' || host.endsWith('.localhost')) return true
+  if (host === '::1') return true
+  if (host.startsWith('::ffff:')) return isLoopbackIpv4(host.slice(7))
+  if (/^[0-9.]+$/.test(host)) return isLoopbackIpv4(host)
+  return false
+}
+
+function isPrivateAddress(address) {
+  const value = String(address || '').toLowerCase().replace(/^\[|\]$/g, '')
+  if (value === '::1' || value === '::') return true
+  if (value.startsWith('::ffff:')) return isPrivateIpv4(value.slice(7))
+  if (value.startsWith('fc') || value.startsWith('fd') || value.startsWith('fe80:')) return true
+  if (/^[0-9.]+$/.test(value)) return isPrivateIpv4(value)
   return false
 }
 
@@ -372,19 +397,25 @@ export async function executeRequest(options) {
     finalUrl.searchParams.set(auth.key, auth.value || '')
   }
   const privateLiteral = isPrivateHostname(finalUrl.hostname)
-  if (privateLiteral) {
-    if (allowPrivateNetwork === false) {
-      return buildResultError('private_network_blocked', '目标 ' + finalUrl.hostname + ' 属于内网地址，已按配置拒绝。', {
-        warnings,
-        historyRequest: historyTemplate,
-      })
-    }
-    warnings.push('目标是内网地址（' + finalUrl.hostname + '），仅在你确认这是测试目标时继续。')
-  } else if (allowPrivateNetwork === false) {
+  const loopbackLiteral = isLoopbackHostname(finalUrl.hostname)
+  // Default policy: allow loopback (local test targets), block RFC1918,
+  // link-local/metadata and unique-local addresses. allowPrivateNetwork=true is
+  // the explicit opt-in for a private test network; false blocks everything.
+  const networkPolicy = allowPrivateNetwork === true ? 'any' : (allowPrivateNetwork === false ? 'public' : 'loopback')
+  if (privateLiteral && networkPolicy !== 'any' && (networkPolicy === 'public' || !loopbackLiteral)) {
+    return buildResultError('private_network_blocked', '目标 ' + finalUrl.hostname + ' 属于内网地址，默认策略只允许回环地址；确需访问时设置 allowPrivateNetwork=true。', {
+      warnings,
+      historyRequest: historyTemplate,
+    })
+  }
+  if (!privateLiteral && networkPolicy !== 'any') {
     try {
       const found = await lookup(finalUrl.hostname, { all: true })
-      if (found.some((entry) => isPrivateIpv4(entry.address) || String(entry.address).startsWith('::1') || String(entry.address).startsWith('fc') || String(entry.address).startsWith('fd') || String(entry.address).startsWith('fe80'))) {
-        return buildResultError('private_network_blocked', '目标 ' + finalUrl.hostname + ' 解析到内网地址，已按配置拒绝。', {
+      const addresses = found.map((entry) => String(entry.address || ''))
+      const hasPrivate = addresses.some((address) => isPrivateAddress(address))
+      const onlyLoopback = addresses.length > 0 && addresses.every((address) => isLoopbackHostname(address))
+      if (hasPrivate && !(networkPolicy === 'loopback' && onlyLoopback)) {
+        return buildResultError('private_network_blocked', '目标 ' + finalUrl.hostname + ' 解析到内网地址，默认策略只允许回环地址；确需访问时设置 allowPrivateNetwork=true。', {
           warnings,
           historyRequest: historyTemplate,
         })
@@ -392,6 +423,9 @@ export async function executeRequest(options) {
     } catch {
       /* the request itself reports DNS failures */
     }
+  }
+  if (privateLiteral && networkPolicy === 'any' && !loopbackLiteral) {
+    warnings.push('目标是内网地址（' + finalUrl.hostname + '），仅在你确认这是测试目标时继续。')
   }
   if (finalUrl.protocol === 'http:' && !privateLiteral) {
     warnings.push('请求使用明文 HTTP。')
