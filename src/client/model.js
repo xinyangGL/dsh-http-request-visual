@@ -303,13 +303,6 @@ export function flowSignature(flow) {
   })
 }
 
-export function pickGraphFlowId(flows, currentFlowId, activeRun) {
-  if (activeRun && activeRun.flowId) return activeRun.flowId
-  if (currentFlowId) return currentFlowId
-  const first = Array.isArray(flows) ? flows[0] : null
-  return first && first.id ? first.id : ''
-}
-
 export function activeRunForFlow(activeRun, flowId) {
   return Boolean(activeRun && activeRun.flowId && activeRun.flowId === flowId)
 }

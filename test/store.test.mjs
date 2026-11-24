@@ -217,7 +217,7 @@ test('legacy v1 store migrates into an unpinned project with backup', () => {
   assert.equal(second.store.projects.length, 1)
 })
 
-test('schema v2 store upgrades to v5 with empty flow and graph state', async () => {
+test('schema v2 store upgrades to v5 with empty flow state', async () => {
   const v2Root = mkdtempSync(join(tmpdir(), 'hrv-v2-'))
   process.env.DSH_HOME = join(v2Root, 'dsh')
   process.env.DSH_HTTP_VISUAL_DIR = join(v2Root, 'data')
@@ -227,7 +227,6 @@ test('schema v2 store upgrades to v5 with empty flow and graph state', async () 
   legacy.schemaVersion = 2
   delete legacy.flows
   delete legacy.flowRuns
-  delete legacy.graphs
   legacy.revision = 9
   legacy.projects = [{
     id: 'p-old',
@@ -270,7 +269,6 @@ test('schema v2 store upgrades to v5 with empty flow and graph state', async () 
   assert.equal(migrated.revision, 9)
   assert.deepEqual(migrated.flows, [])
   assert.deepEqual(migrated.flowRuns, [])
-  assert.deepEqual(migrated.graphs, {})
   assert.equal(migrated.requests.length, 1)
   assert.equal(migrated.requests[0].name, '旧接口')
   assert.equal(store.takeNotices().some((notice) => notice.code === 'migrated_v2'), true)
@@ -283,7 +281,6 @@ test('schema v2 store upgrades to v5 with empty flow and graph state', async () 
   assert.equal(persisted.schemaVersion, 5)
   assert.deepEqual(persisted.flows, [])
   assert.deepEqual(persisted.flowRuns, [])
-  assert.deepEqual(persisted.graphs, {})
 })
 
 test('schema v3 store upgrades to v5 with a backup and space metadata', async () => {
@@ -294,7 +291,6 @@ test('schema v3 store upgrades to v5 with a backup and space metadata', async ()
 
   const legacy = store.emptyStore()
   legacy.schemaVersion = 3
-  delete legacy.graphs
   legacy.revision = 12
   legacy.projects = [
     {
@@ -324,7 +320,6 @@ test('schema v3 store upgrades to v5 with a backup and space metadata', async ()
   const migrated = store.loadStore()
   assert.equal(migrated.schemaVersion, 5)
   assert.equal(migrated.revision, 12)
-  assert.deepEqual(migrated.graphs, {})
   assert.equal(migrated.projects.length, 2)
   assert.equal(migrated.projects[0].kind, 'imported')
   assert.equal(migrated.projects[0].status, 'unbound')

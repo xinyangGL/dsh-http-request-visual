@@ -1,5 +1,4 @@
 import React from 'react'
-import flowStyles from '@xyflow/react/dist/style.css'
 import styles from './styles.css'
 import { App } from './App.jsx'
 import { Icon } from './components/ui.jsx'
@@ -18,7 +17,7 @@ function injectStyles() {
   if (document.querySelector('style[data-http-request-visual]')) return
   const element = document.createElement('style')
   element.setAttribute('data-http-request-visual', '1')
-  element.textContent = flowStyles + '\n' + styles
+  element.textContent = styles
   document.head.appendChild(element)
 }
 

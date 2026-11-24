@@ -453,7 +453,6 @@ export async function deleteProject(id) {
     draft.flows = draft.flows.filter((item) => item.projectId !== id)
     draft.flowRuns = draft.flowRuns.filter((item) => item.projectId !== id)
     draft.history = draft.history.filter((item) => item.projectId !== id)
-    delete draft.graphs[id]
     delete draft.settings.activeEnvironmentByProject[id]
     return { deleted: id, revision: draft.revision }
   }, { domains: ['projects', 'projects-deleted'] })

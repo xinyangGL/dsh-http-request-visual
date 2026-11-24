@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { t } from '../i18n.js'
-import { Icon, Select, TextInput, Tabs, RowsEditor, Field } from './ui.jsx'
+import { Icon, Select, TextInput, Tabs, RowsEditor, Field, Empty } from './ui.jsx'
 import { METHODS, BODY_TYPES, AUTH_TYPES, ASSERTION_TYPES, ASSERTION_OPS, methodTone, formatTags, parseTags, relativeTime } from '../model.js'
 import { MemoryNotes, statusOptions, OP_LABELS } from './TestAsset.jsx'
 
@@ -45,6 +45,16 @@ export function RequestEditor({ app }) {
     { key: 'assertions', label: t('assertions'), count: enabled(draft.assertions) },
   ]
 
+  const blank = app.requestId === '' && app.dirty !== true && !app.response
+    && String(draft.url || '').trim() === '' && String(draft.name || '').trim() === ''
+
+  if (blank) {
+    return h('section', { className: 'hv-editor hv-editor-empty' },
+      h(Empty, { icon: 'layers', title: t('noRequestSelected'), text: t('noRequestSelectedHint') },
+        h('button', { type: 'button', className: 'hv-primary-btn', onClick: actions.newRequest },
+          h(Icon, { name: 'plus', size: 14 }), t('newRequest'))))
+  }
+
   return h(
     'section',
     { className: 'hv-editor' },
@@ -68,10 +78,13 @@ export function RequestEditor({ app }) {
             if (event.key === 'Enter' && (event.metaKey || event.ctrlKey || event.altKey)) actions.send()
           },
         })),
-      h('button', { type: 'button', className: 'hv-primary-btn hv-send-btn', disabled: app.sending || String(draft.url).trim() === '', onClick: actions.send },
+      h('button', { type: 'button', className: 'hv-primary-btn hv-send-btn', title: String(draft.url).trim() === '' ? t('urlRequiredHint') : '', disabled: app.sending || String(draft.url).trim() === '', onClick: actions.send },
         h(Icon, { name: 'send', size: 14 }), app.sending ? t('sending') : t('send')),
       h('button', { type: 'button', className: 'hv-secondary-btn', disabled: app.sending || String(draft.url).trim() === '', onClick: actions.save }, h(Icon, { name: 'save', size: 14 }), t('save')),
     ),
+    String(draft.url).trim() === ''
+      ? h('div', { className: 'hv-send-hint' }, t('urlRequiredHint'))
+      : null,
     h(
       'div',
       { className: 'hv-metabar' },

@@ -33,7 +33,9 @@ export function FlowEditor({ app }) {
   const [busy, setBusy] = useState(false)
 
   if (!flow) {
-    return h(Empty, { icon: 'layers', title: t('noFlows'), text: t('noFlowsHint') })
+    return app.flows.length === 0
+      ? h(Empty, { icon: 'layers', title: t('noFlows'), text: t('noFlowsHint') })
+      : h(Empty, { icon: 'layers', title: t('noFlowSelected'), text: t('noFlowSelectedHint') })
   }
 
   const steps = Array.isArray(flow.steps) ? flow.steps : []

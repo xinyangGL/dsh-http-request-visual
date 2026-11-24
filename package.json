@@ -1,7 +1,7 @@
 {
   "name": "dsh-http-request-visual",
-  "version": "0.6.1",
-  "description": "Visual HTTP API testing workbench for DeepSeek Harness: spaces, environments, named requests, assertions, replayable flows, a canvas v2 business graph with run-history replay and variable provenance, case data rows, memory suggestions, a headless suite runner with JSON/JUnit/HTML reports, a native right-sidebar live activity panel for agent calls, and seven agent-callable tools.",
+  "version": "0.7.0",
+  "description": "Visual HTTP API testing workbench for DeepSeek Harness: spaces, environments, named requests, assertions, replayable flows, case data rows, memory suggestions, a headless suite runner with JSON/JUnit/HTML reports, a native right-sidebar live activity panel for agent calls, and six agent-callable tools.",
   "type": "module",
   "license": "MIT",
   "main": "src/host/index.js",
@@ -47,13 +47,11 @@
     }
   },
   "devDependencies": {
-    "@dagrejs/dagre": "^3.1.3",
-    "@xyflow/react": "^13.0.2",
     "esbuild": "^0.25.0"
   },
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test test/store.test.mjs test/engine.test.mjs test/routes.test.mjs test/client.test.mjs test/flow.test.mjs test/graph.test.mjs test/tools.test.mjs test/cli.test.mjs test/report.test.mjs test/live.test.mjs test/live-bridge.test.mjs",
+    "test": "node --test test/store.test.mjs test/engine.test.mjs test/routes.test.mjs test/client.test.mjs test/flow.test.mjs test/tools.test.mjs test/cli.test.mjs test/report.test.mjs test/live.test.mjs test/live-bridge.test.mjs",
     "smoke": "node test/smoke.mjs"
   },
   "keywords": [

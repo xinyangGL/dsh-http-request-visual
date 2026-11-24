@@ -1,6 +1,6 @@
 # 接口台 · dsh-http-request-visual
 
-DeepSeek Harness 的可视化 HTTP 接口测试台。把「每轮对话里重写的 curl」变成磁盘上带名字的接口：按工作区分空间、按环境取变量、结果可视化、多接口按顺序串成流程跑；空间内还有一张业务图，把请求、流程顺序和变量依赖画在一起。agent 与人共用同一条发送链路。
+DeepSeek Harness 的可视化 HTTP 接口测试台。把「每轮对话里重写的 curl」变成磁盘上带名字的接口：按工作区分空间、按环境取变量、结果可视化、多接口按顺序串成流程跑；每次运行都有逐步时间线，可回看最近运行。agent 与人共用同一条发送链路。
 
 > 不是 Postman 的替代品，而是 agent 开发期的接口工作台：人看得到 agent 调了什么，agent 用得上人存好的接口。
 
@@ -12,10 +12,10 @@ dsh plugin --profile desktop add link:C:/workspace/dsh-http-request-visual
 
 # 或发布包
 npm pack
-dsh plugin --profile desktop add dsh-http-request-visual-0.6.1.tgz
+dsh plugin --profile desktop add dsh-http-request-visual-0.7.0.tgz
 ```
 
-安装后重启 DeepSeek Harness，侧边栏出现「接口台」。要求 DSH >= 0.2.2-rc.5；当前按已安装桌面版 DSH 0.2.2-rc.5 验证。0.6.0 起，agent 调用接口台工具时还会自动展开 DSH 原生右侧栏的「实时接口」页签；0.6.1 起面板跟随 DSH 深浅主题，清空入口在标题栏。
+安装后重启 DeepSeek Harness，侧边栏出现「接口台」。要求 DSH >= 0.2.2-rc.5；当前按已安装桌面版 DSH 0.2.2-rc.5 验证。0.6.0 起，agent 调用接口台工具时还会自动展开 DSH 原生右侧栏的「实时接口」页签；0.6.1 起面板跟随 DSH 深浅主题，清空入口在标题栏。0.7.0 起移除 React Flow 业务图画布，流程编辑、运行时间线与运行历史保留。
 
 如果安装后侧边栏没有出现，检查 `~/.dsh/profiles/desktop/package.json` 的依赖与 `dsh.profile.bundles` 是否包含 `dsh-http-request-visual`，然后重启应用。
 
@@ -51,14 +51,13 @@ dsh plugin --profile desktop add dsh-http-request-visual-0.6.1.tgz
 2. 侧边栏「报告」列出最近运行，选中后显示基线、对比（新增失败 / 已修复 / 仍失败 / 耗时变化）与步骤级 flake 标记。
 3. headless 运行同一套件：`dsh-http-visual-run-suite --suite <id|key|name> --format junit --out report.xml`，或用 `--format html --out report.html` 生成可直接归档的自包含报告（内联 CSS、无脚本/外链）；退出码 0 通过、1 失败/取消/中断、2 用法或运行错误。
 
-## 画布 v2、回放与记忆建议
+## 流程运行时间线、运行历史与记忆建议
 
-1. 业务图工具栏在「步骤 / 接口」间切换：步骤视图一 step 一节点，接口视图把同一请求的多次出现聚合成一个节点（连续时 `#1–3 ×2`，不连续时 `#1, #3 ×2`），未编排请求仍在右侧泳道；切换视图或流程会自动适配画布。
-2. 运行抽屉与画布共用同一条时间线：运行中可暂停并回到实时；结束后拖动 scrubber 或播放回放，节点状态、耗时与变量值随游标同步。
-3. 工具栏的「运行历史」下拉列出当前流程最近 20 次运行；选中后直接载入该次快照并沿用同一回放游标，不重跑请求。点「运行」或切回「最近一次 / 实时」回到当前运行。
-4. 选中步骤会列出提取变量的实际值、来源和消费它的后续步骤。
-5. 顶栏「记忆建议」逐条列出缺少稳定 key 或 tags 的资产，确认后才写入；不会自动改数据。
-6. 窄窗口（≤980px）下检查器收起，运行抽屉变成底部 Sheet。
+1. 运行流程后，右侧时间线按执行顺序展示每步入参、出参、断言和提取变量；失败步骤标红，开启「失败后停止」时后续步骤标记为「未执行」。
+2. 运行结束后点「运行历史」列出当前流程最近 20 次运行；选中任一条即可载入该次完整快照，不会重跑请求。
+3. 点时间线步骤可展开请求头/正文、响应头/正文、断言 actual 与提取值。
+4. 顶栏「记忆建议」逐条列出缺少稳定 key 或 tags 的资产，确认后才写入；不会自动改数据。
+5. 窄窗口（≤980px）下侧栏收窄；运行面板仍是同一套时间线。
 
 ## 右侧栏实时接口
 
@@ -67,14 +66,14 @@ dsh plugin --profile desktop add dsh-http-request-visual-0.6.1.tgz
 3. 只有展示元数据：不保存请求/响应正文、请求头或密钥；URL query 中的 `token`、`key`、`password` 等在进入 feed 前已脱敏。
 4. 面板按当前 DSH 会话隔离，「清空」只清当前会话，并调用宿主 `DELETE /live` 删除对应内存事件；事件只保存在内存（最近 120 条），宿主重启即清空。
 
-## 空间与业务图
+## 空间与流程
 
-1. 侧边栏切到「业务图」，选一个流程。画布上实线是流程顺序边（带步骤号），紫色虚线是提取变量到下游 `{{var}}` 的依赖边，右侧泳道是尚未编排进流程的请求。
-2. 拖动节点只改布局；从左侧把请求拖进画布会**追加**为流程步骤（执行语义仍由流程决定）。
-3. 拖节点手柄画人工依赖边，仅作标注；双击顺序/变量边可静音，双击人工边可删除；工具栏可一键恢复已隐藏连线。
-4. 点「运行」后节点实时显示排队中/发送中、步骤号、状态与耗时；底部抽屉同步追加步骤并可直接取消。刷新面板会自动接回正在运行的流程。点节点在右侧检查器看该步入参/出参，点抽屉步骤可反向聚焦节点。
+1. 侧边栏切到「流程」，选一个流程；没有流程时点 **新建流程**。步骤按顺序复用已保存请求。
+2. 每步可覆盖变量、追加断言、设置间隔与启用状态；提取变量写入本次运行变量，后续步骤用 `{{var}}` 引用。
+3. 点「运行」后运行面板实时追加步骤；已完成的运行可从「运行历史」载入快照回看。
+4. 删除空间会二次确认，并级联清理其请求、流程、运行记录与请求历史。
 
-图不是低代码工作流平台：不支持条件/分支/并行/循环/重试，也不能靠画布改执行顺序。导入的旧空间标记为「未绑定」，不会自动挂到某个目录；顶栏空间选择器旁的删除按钮会二次确认，删除空间会级联清理其请求、流程、运行记录、历史与图。
+流程不是低代码工作流平台：不支持条件/分支/并行/循环/重试，也不能从界面改执行顺序。导入的旧空间标记为「未绑定」，不会自动挂到某个目录。
 
 ## 功能
 
@@ -91,7 +90,7 @@ dsh plugin --profile desktop add dsh-http-request-visual-0.6.1.tgz
 - **headless CLI**：`dsh-http-visual-run-suite` 读同一 store，支持 `all|failed|tag|case`、JSON/JUnit/HTML 与退出码；HTML 为自包含单文件，便于 CI 归档。
 - **接口记忆**：请求/用例/套件可带 key、tags、status、notes 与 lastVerifiedAt；成功的运行才写验证时间，项目记忆摘要汇总最近变更、失败与待验证资产。
 - **记忆建议**：扫描缺少稳定 key/tags 的请求、用例与套件，给出基于方法/路径/名称的候选，逐条人工确认后应用；不自动改数据。
-- **业务图**：React Flow + dagre 自动布局，步骤/接口两种视图（同一请求重复出现可聚合），顺序边/变量边/未编排泳道；实时与回放共用同一时间线（暂停/恢复/scrubber），可直接载入当前流程最近 20 次历史运行并回放，节点显示状态、耗时与提取变量实际值；布局、人工标注与静音边持久化，带 `layoutRev` 乐观锁。
+- **流程运行时间线**：每次运行持久化每步入参/出参/断言/提取与错误，运行中实时追加；结束后可在「运行历史」载入最近 20 次快照回看，不重跑请求。
 - **互操作**：cURL 导入/导出（保留 `{{var}}`）、Postman v2.1 collection 导入。
 - **右侧栏实时接口**：DSH 原生 sidebar 伴随面板，agent 调用接口台工具时自动展开；请求与运行步骤实时出现，只含元数据并在进入 feed 前脱敏，按会话隔离、不持久化。
 - **零遥测**：除你显式发送的请求外，不向外发任何数据。
@@ -104,11 +103,10 @@ dsh plugin --profile desktop add dsh-http-request-visual-0.6.1.tgz
 | `http_visual_save` | 保存请求，支持 key / tags / status / notes 与 create / update / upsert；同名或同 key 冲突返回 409。 |
 | `http_visual_list` | 列出已保存请求，可按 tag / status / stale 过滤，默认只返回决策所需字段。 |
 | `http_visual_flow` | 列出 / 保存 / 运行流程；运行返回逐步结果、提取变量与失败原因（0.3 起新资产优先用例/套件）。 |
-| `http_visual_graph` | 只读查看业务图：步骤顺序、变量依赖、未编排接口、人工标注与静音边。 |
 | `http_visual_context` | 读取项目记忆摘要：资产计数、tag、最近变更/失败、待验证与建议（≤2KB）。 |
 | `http_visual_test` | 运行 / 列出 / 报告用例与套件；默认 summary 只回计数和首个失败，报告为 JSON。 |
 
-典型用法：agent 先 `http_visual_context` 读项目记忆与命名约定，`http_visual_list` 找已有接口；没有就 `http_visual_send` 调通；值得复跑时 `http_visual_save`。单接口回归写成用例，多个用例组成套件，用 `http_visual_test` 运行或取 JSON 报告；需要看流程顺序或变量从哪来，用 `http_visual_graph` 只读查看。项目由调用会话的工作区自动决定，无需传 `project`。
+典型用法：agent 先 `http_visual_context` 读项目记忆与命名约定，`http_visual_list` 找已有接口；没有就 `http_visual_send` 调通；值得复跑时 `http_visual_save`。单接口回归写成用例，多个用例组成套件，用 `http_visual_test` 运行或取 JSON 报告。项目由调用会话的工作区自动决定，无需传 `project`。
 
 断言示例：
 
@@ -127,7 +125,7 @@ dsh plugin --profile desktop add dsh-http-request-visual-0.6.1.tgz
 
 - 数据文件：`~/.dsh/http-request-visual/store.json`（可用 `DSH_HOME` 或 `DSH_HTTP_VISUAL_DIR` 覆盖），权限 0600。
 - 历史保存请求模板（`{{var}}` 不展开）与响应样本（每项目最多 200 条，正文样本 4KB）。
-- 流程、用例、套件、运行记录与业务图布局同样落库；schema v4→v5 升级会先备份 `store.json.v4.bak`。每次运行最多保留 500 条步骤样本，响应样本 4KB，secret 步骤变量、行变量与敏感提取值在读取时打码。
+- 流程、用例、套件与运行记录同样落库；schema v4→v5 升级会先备份 `store.json.v4.bak`。每次运行最多保留 500 条步骤样本，响应样本 4KB，secret 步骤变量、行变量与敏感提取值在读取时打码。
 - `authorization`、`cookie`、`x-api-key` 等敏感头在落库前替换为 `***`。
 - 卸载：删除依赖并移除 `bundle` 条目，重启；数据目录可手动删除，插件不会自动清除。
 
@@ -148,7 +146,7 @@ npm run build        # src/client/*.jsx -> client.js
 npm test             # node:test 单测与 smoke
 ```
 
-Host 半在 `src/host/`，纯 node: 内置模块，无运行时依赖。客户端产物 `client.js` 入库，安装时无需构建；React Flow 与 dagre 作为 devDependencies 打包进 `client.js`（gzip 约 163KB）。
+Host 半在 `src/host/`，纯 node: 内置模块，无运行时依赖。客户端产物 `client.js` 入库，安装时无需构建；唯一构建依赖是 esbuild；移除业务图后 `client.js` 约 210KB，安装时无需构建。
 
 ## 文档
 

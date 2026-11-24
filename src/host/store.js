@@ -81,7 +81,6 @@ export function emptyStore() {
     cases: [],
     suites: [],
     flowRuns: [],
-    graphs: {},
     settings: {
       historyLimit: HISTORY_LIMIT,
       responseSampleBytes: RESPONSE_SAMPLE_BYTES,
@@ -729,7 +728,6 @@ export function publicStore(store) {
     cases: (store.cases || []).map(publicCase),
     suites: (store.suites || []).map(publicSuite),
     flowRuns: (store.flowRuns || []).map(publicRunSummary),
-    graphs: clone(store.graphs || {}),
     settings: {
       historyLimit: store.settings.historyLimit,
       responseSampleBytes: store.settings.responseSampleBytes,
@@ -756,56 +754,6 @@ function normalizeProject(input) {
     lastSeenAt: str(source.lastSeenAt, str(source.createdAt, nowIso())),
     rev: 1,
   }
-}
-
-export function emptyGraph() {
-  return {
-    layout: {},
-    annotations: { edges: [], notes: [] },
-    mutes: [],
-    layoutRev: 0,
-    updatedAt: nowIso(),
-  }
-}
-
-export function normalizeGraph(input) {
-  const source = isObject(input) ? input : {}
-  const graph = emptyGraph()
-  const layout = isObject(source.layout) ? source.layout : {}
-  for (const [requestId, position] of Object.entries(layout)) {
-    if (requestId === '' || !isObject(position)) continue
-    const x = Number(position.x)
-    const y = Number(position.y)
-    if (!Number.isFinite(x) || !Number.isFinite(y)) continue
-    graph.layout[requestId] = { x: Math.round(x), y: Math.round(y) }
-  }
-  const annotations = isObject(source.annotations) ? source.annotations : {}
-  graph.annotations.edges = (Array.isArray(annotations.edges) ? annotations.edges : [])
-    .filter((edge) => isObject(edge) && str(edge.from, '') !== '' && str(edge.to, '') !== '')
-    .slice(0, 500)
-    .map((edge) => ({
-      id: str(edge.id, '') || newId('ge'),
-      from: str(edge.from, ''),
-      to: str(edge.to, ''),
-      label: str(edge.label, '').slice(0, 120),
-      note: str(edge.note, '').slice(0, 500),
-      createdAt: str(edge.createdAt, nowIso()),
-    }))
-  graph.annotations.notes = (Array.isArray(annotations.notes) ? annotations.notes : [])
-    .filter((note) => isObject(note))
-    .slice(0, 200)
-    .map((note) => ({
-      id: str(note.id, '') || newId('gn'),
-      x: Number.isFinite(Number(note.x)) ? Math.round(Number(note.x)) : 0,
-      y: Number.isFinite(Number(note.y)) ? Math.round(Number(note.y)) : 0,
-      text: str(note.text, '').slice(0, 1000),
-    }))
-  graph.mutes = Array.from(new Set((Array.isArray(source.mutes) ? source.mutes : [])
-    .filter((key) => typeof key === 'string' && key !== '')
-    .slice(0, 1000)))
-  graph.layoutRev = Number.isInteger(source.layoutRev) && source.layoutRev >= 0 ? source.layoutRev : 0
-  graph.updatedAt = str(source.updatedAt, nowIso())
-  return graph
 }
 
 function projectAssetCount(store, projectId) {
@@ -898,14 +846,6 @@ function normalizeStore(input) {
   store.flowRuns = (Array.isArray(source.flowRuns) ? source.flowRuns : [])
     .filter((item) => isObject(item) && typeof item.projectId === 'string' && item.projectId !== '')
     .map((item) => normalizeRun(item))
-  store.graphs = {}
-  if (isObject(source.graphs)) {
-    for (const [projectId, graph] of Object.entries(source.graphs)) {
-      if (typeof projectId === 'string' && projectId !== '' && isObject(graph)) {
-        store.graphs[projectId] = normalizeGraph(graph)
-      }
-    }
-  }
   markProjectConflicts(store)
   const settings = isObject(source.settings) ? source.settings : {}
   store.settings = {

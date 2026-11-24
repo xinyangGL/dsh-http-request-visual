@@ -1,5 +1,5 @@
-// Minimal JSX runtime backed by the host-provided React instance. React Flow
-// ships automatic-runtime calls; keeping this shim avoids requiring
+// Minimal JSX runtime backed by the host-provided React instance.
+// The host ships automatic-runtime calls; keeping this shim avoids requiring
 // "react/jsx-runtime" from the plugin module loader.
 
 import React from 'react'

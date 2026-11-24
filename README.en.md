@@ -1,6 +1,6 @@
 # API Console (dsh-http-request-visual)
 
-Visual HTTP request testing for DeepSeek Harness. Requests get names, spaces follow your DSH workspace, environments hold layered variables, and responses, headers and assertions render side by side. Chain saved requests into ordered flows, extract variables between steps, and replay the whole run as a timeline. Each space also has a business graph that draws requests, flow order and variable dependencies together. Agents use the same engine through seven structured tools.
+Visual HTTP request testing for DeepSeek Harness. Requests get names, spaces follow your DSH workspace, environments hold layered variables, and responses, headers and assertions render side by side. Chain saved requests into ordered flows, extract variables between steps, and replay the whole run as a timeline. Each run keeps a step-by-step timeline, and recent runs can be reopened without resending. Agents use the same engine through six structured tools.
 
 ## Install
 
@@ -11,7 +11,7 @@ dsh plugin link C:/workspace/dsh-http-request-visual
 dsh plugin add dsh-http-request-visual
 ```
 
-Restart the web UI, then open **API Console** in the sidebar. Requires DSH >= 0.2.2-rc.5; verified against the installed desktop 0.2.2-rc.5. Since 0.6.0, agent tool calls also expand the native DSH right sidebar and open its **Live requests** tab; since 0.6.1 the panel follows the DSH light/dark theme, and Clear lives in the panel header.
+Restart the web UI, then open **API Console** in the sidebar. Requires DSH >= 0.2.2-rc.5; verified against the installed desktop 0.2.2-rc.5. Since 0.6.0, agent tool calls also expand the native DSH right sidebar and open its **Live requests** tab; since 0.6.1 the panel follows the DSH light/dark theme, and Clear lives in the panel header. Since 0.7.0 the React Flow business-graph canvas is gone; flow editing, run timelines and run history remain.
 
 ## First request
 
@@ -43,14 +43,13 @@ Cases and suites reuse the same run engine and run records as flows; agents can 
 2. **Reports** lists recent runs with a baseline, a comparison (new failures / fixed / still failing / duration change) and per-step flake badges.
 3. Run the same suite headlessly: `dsh-http-visual-run-suite --suite <id|key|name> --format junit --out report.xml`, or `--format html --out report.html` for a self-contained report (inline CSS, no scripts or external assets) that CI can archive directly; exit code 0 passed, 1 failed/cancelled/interrupted, 2 usage or runtime error.
 
-## Canvas v2, replay and suggestions
+## Flow timeline, run history and suggestions
 
-1. The graph toolbar switches between one node per step and an aggregated **Requests** view: repeated requests collapse into one node (`#1–3 ×2`, or `#1, #3 ×2` when the steps are not contiguous), while unplanned requests stay in the right lane. Switching view or flow refits the canvas.
-2. Live runs and replay share one timeline: pause a live run and return live, or scrub/play a completed run; node state, timing and extracted values follow the cursor.
-3. The **Run history** dropdown lists the latest 20 runs of the current flow. Selecting one loads that snapshot into the same replay cursor without rerunning it; **Run** or **Latest / live** returns to the current run.
-4. The run drawer lists each extraction's actual value, source and the later steps that consume it.
-5. **Suggestions** in the top bar proposes missing stable keys and tags for requests/cases/suites; each proposal is applied only after confirmation.
-6. At ≤980px the inspector hides and the drawer becomes a bottom sheet.
+1. After a flow run, the right-hand timeline lists each step in order with request, response, assertions and extracted variables. Failures turn red; **stop on failure** marks the remaining steps as not run.
+2. **Run history** lists the latest 20 runs of the current flow. Selecting one loads that complete snapshot without resending anything.
+3. Expand a timeline step to see request/response headers and bodies, assertion actuals and extracted values.
+4. **Suggestions** in the top bar proposes missing stable keys and tags for requests/cases/suites; each proposal is applied only after confirmation.
+5. At ≤980px the sidebar narrows; the run panel keeps the same timeline.
 
 ## Live requests in the DSH right sidebar
 
@@ -59,14 +58,14 @@ Cases and suites reuse the same run engine and run records as flows; agents can 
 3. Metadata only: request/response bodies, headers and secrets are never stored or shown. Query values named like a token/key/password are redacted before they reach the feed.
 4. The panel is isolated per DSH session; **Clear** only clears the current session and asks the host to delete those in-memory events via `DELETE /live`. Events live in memory (latest 120) and disappear when the host restarts.
 
-## Spaces and the business graph
+## Spaces and flows
 
-1. Switch the sidebar to **Graph** and pick a flow. Solid edges are flow order (with step numbers), violet dashed edges are extracted variables consumed by later `{{var}}` references, and the right lane holds requests not yet in the flow.
-2. Dragging nodes only changes layout; dropping a request from the sidebar **appends** it as a flow step. Execution order still comes from the flow.
-3. Drag from a node handle to add a manual annotation edge; double-click sequence/variable edges to mute them, or a manual edge to delete it.
-4. **Run** updates nodes live (queued, sending) with step number, status and timing while the run drawer appends steps and offers **Cancel**. Reloading the panel reattaches to the active run. **Replay** in the toolbar runs the sequence again. Select a node to inspect its request/response; click a step in the run drawer to focus it.
+1. Switch the sidebar to **Flows**, pick one, or press **New flow**. Steps reuse saved requests in order.
+2. Per step you can override variables, append assertions, set delay and enabled state; extraction writes into the run's variables for later `{{var}}` references.
+3. **Run** appends steps live; completed runs can be reopened from **Run history** without resending.
+4. Deleting a space asks for confirmation, then cascades its requests, flows, runs and request history.
 
-The graph is not a low-code workflow platform: no conditions, branches, parallel/loop/retry, and no way to change execution order from the canvas. Imported spaces stay **unbound** instead of being silently attached to a directory; the trash button next to the space switcher asks for confirmation, then cascades its requests, flows, runs, history and graph.
+Flows are not a low-code workflow platform: no conditions, branches, parallel/loop/retry, and no way to change execution order from the UI. Imported spaces stay **unbound** instead of being silently attached to a directory.
 
 ## Features
 
@@ -85,7 +84,7 @@ The graph is not a low-code workflow platform: no conditions, branches, parallel
 - Headless CLI: `dsh-http-visual-run-suite` reads the same store, supports `all|failed|tag|case`, JSON/JUnit/HTML and exit codes for CI; the HTML report is one self-contained file.
 - Memory on requests, cases and suites: `key`, `tags`, `status`, `notes` and `lastVerifiedAt` (written only by passing runs); the project memory summary lists recent changes, failures and stale assets.
 - Memory suggestions: missing stable keys and tags are proposed from method, path and name, then applied one at a time after confirmation; nothing is written automatically.
-- Business graph: React Flow + dagre layout, step/request views (repeated requests aggregate), sequence/variable edges, unplanned lane, and one shared timeline for live runs and replay (pause, resume, scrubber, load any of the latest 20 runs of the flow) with status, timing and extracted values on nodes; layout, annotations and mutes persist with `layoutRev` optimistic locking.
+- Flow run timeline: every run persists each step's request, response, assertions, extracted values and error; live runs append steps, and **Run history** reopens any of the latest 20 snapshots without resending.
 - **Live requests in the native right sidebar**: agent tool calls expand a companion panel with request and run-step metadata, redacted before publishing, scoped per DSH session and never persisted.
 - Secrets are masked in every read path; store file is 0600.
 
@@ -97,7 +96,6 @@ The graph is not a low-code workflow platform: no conditions, branches, parallel
 | `http_visual_save` | Save a request with key / tags / status / notes and create / update / upsert; duplicate name or key returns 409 |
 | `http_visual_list` | List requests, filter by tag / status / stale; brief fields by default |
 | `http_visual_flow` | List, save or run a flow; returns per-step results, extracted variables and failure reasons (prefer cases/suites for new assets) |
-| `http_visual_graph` | Read-only business graph: step order, variable dependencies, unplanned requests, annotations and muted edges |
 | `http_visual_context` | Project memory summary: counts, tags, recent changes/failures, stale assets and suggestions (≤2KB) |
 | `http_visual_test` | Run, list or report cases and suites; summary returns counts plus the first failure, report is JSON |
 
@@ -116,7 +114,7 @@ npm test
 npm run smoke
 ```
 
-Host code lives in `src/host/`, the panel in `src/client/` (bundled to `client.js` by esbuild). React Flow and dagre are devDependencies bundled into `client.js` (about 163KB gzip).
+Host code lives in `src/host/`, the panel in `src/client/` (bundled to `client.js` by esbuild). The only build dependency is esbuild; after removing the canvas the bundle is about 210KB, and installs never build it.
 
 ## License
 

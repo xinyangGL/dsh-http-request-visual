@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.7.0 - 2026-11-24
+
+- Remove the React Flow business-graph canvas. The flow page, the run timeline
+  and "Run history" now cover the workflow: edit ordered steps, watch a live
+  run, and reopen any of the latest 20 snapshots without resending requests.
+  Deleted `GraphWorkspace`, `GraphView`, `Inspector`, `RunDrawer`,
+  `src/client/graph/`, `timeline.js`, `runHistory.js`, `src/host/graph.js`
+  and `test/graph.test.mjs`.
+- Remove the `http_visual_graph` agent tool and all five `/graph` web routes.
+  The plugin now registers six tools. A legacy `graphs` object in an existing
+  `store.json` is ignored and left untouched; no migration or data loss.
+- Fix empty states and selection: the panel auto-selects the first request and
+  flow on project change, an unselected request shows a clear empty state
+  instead of a blank editor, and "no flows" is distinct from "no flow selected".
+- Reports: remove the duplicated hint in the report sidebar, align the tab badge
+  with the 50-row list, and split skipped / not-run / cancelled / queued counts
+  instead of reporting them all as skipped. Cancelled and not-run steps are
+  labelled by state instead of showing `failed`.
+- Keyboard: request rows with `role="button"` now activate on Enter and Space.
+  Send is disabled while the URL is empty and explains why instead of doing
+  nothing.
+- Cleanup: drop `@xyflow/react` and `@dagrejs/dagre` (lockfile now 31
+  packages), remove dead graph CSS/i18n keys, and stop deleting a nonexistent
+  `graphs` field when a space is removed.
+- Tests: 76 cases across 10 files (graph tests removed); smoke verifies six
+  tools. Bundle: 210057 bytes, sha256
+  `db25fa5e80a24a10c98926e8ff52e30a4f0598b9e4143b51fd9c82913d615a86`
+  (down from 581780 bytes).
+
 ## 0.6.1 - 2026-11-24
 
 - Visual refactor of the native right-sidebar panel. It now inherits the DSH

@@ -6,7 +6,7 @@
 
 0.5.0 落地了两项低风险、不改变执行引擎的改进：
 
-1. **画布运行历史回放**：借鉴 n8n 的 execution history。工具列出当前流程最近 20 次运行，选中后直接载入快照，沿用实时运行的同一套时间线与游标，不重新发请求。
+1. **运行历史回放**：借鉴 n8n 的 execution history。工具列出当前流程最近 20 次运行，选中后直接载入快照，在同一运行面板中查看，不重新发请求。
 2. **CLI 自包含 HTML 报告**：借鉴 Bruno、Allure 和 Playwright 的 reporter 思路。`--format html` 输出单个文件，内联 CSS、无脚本和外链，含摘要、基线/对比、flake 历史、逐步结果、失败断言与错误，可直接归档到 CI。
 
 暂不引入 OpenAPI 规则检查（Spectral）和自动重试判定；它们需要新的规则引擎或执行语义，留作后续评估。
@@ -25,7 +25,7 @@
 - 来源：https://docs.n8n.io/workflows/executions/
 - 提供全部执行、单工作流执行历史、按状态过滤，以及从历史执行复制数据重跑。
 - 借鉴：历史执行首先是可浏览、可回放的数据，不应为了“再看一次”重新产生副作用；实时与回放应共用同一套展示模型。
-- 落地：`GET /runs?flowId=` 拉取最近 20 次运行，`GET /runs/:id` 取快照；`GraphWorkspace` 把历史快照交给与实时运行相同的 `timeline.js` 和 `buildGraph()`。重跑仍由用户显式点击“运行”触发。
+- 落地：`GET /runs?flowId=` 拉取最近 20 次运行，`GET /runs/:id` 取快照；`FlowRunPanel` 的「运行历史」把快照载入同一运行面板，不重发请求。重跑仍由用户显式点击“运行”触发。0.7.0 移除画布后，历史入口保留在运行面板。
 
 ### Allure
 
@@ -39,7 +39,7 @@
 - 来源：https://playwright.dev/docs/test-reporters
 - 支持多 reporter、retries 和 trace viewer；报告可以在 CI 中作为产物保存。
 - 借鉴：面向 CI 的报告应是单文件、无需额外服务；trace/回放是独立于报告的能力。
-- 落地：HTML 单文件、无脚本依赖；画布回放承担“看执行过程”的角色，暂不引入 trace 文件格式。
+- 落地：HTML 单文件、无脚本依赖；运行时间线承担“看执行过程”的角色。0.7.0 移除画布回放游标后，仍保留逐步时间线与历史快照；暂不引入 trace 文件格式。
 
 ### Spectral
 
@@ -64,6 +64,6 @@
 
 ## 实现位置
 
-- 运行历史：`src/client/components/GraphWorkspace.jsx`、`src/client/api.js`、`src/client/timeline.js`、`src/client/graph/model.js`。
+- 运行历史：`src/client/components/FlowRunPanel.jsx`、`src/client/state.js`（`flowRuns` / `loadRun`）、`src/client/api.js`。
 - HTML 报告：`src/host/report-html.js`、`bin/run-suite.mjs`、`test/report.test.mjs`、`test/cli.test.mjs`。
 - 基线/对比/flake：`src/host/flows.js` 的 `getRunReport()`，字段说明见 `docs/DATA-MODEL.md`。

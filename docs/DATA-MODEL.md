@@ -26,7 +26,6 @@
   "cases": [],
   "suites": [],
   "flowRuns": [],
-  "graphs": {},
   "settings": {
     "historyLimit": 200,
     "responseSampleBytes": 4096,
@@ -65,7 +64,7 @@
 | status | `active` / `unbound`（导入但未绑定路径）/ `missing`（路径不存在）/ `conflict`（同 key 多份） |
 | order/createdAt/updatedAt | 排序与时间 |
 
-项目在界面上称为「空间」：工作区空间按 DSH 工作区 1:1 派生（agent 工具用 `workingDirectory.ensure()` 解析会话目录，面板用 bootstrap 的 cwd）；导入空间保留原资产但默认 `unbound`，不自动绑定到任意目录。删除空间会级联删除其集合、请求、环境、流程、运行记录、历史与业务图，不留孤儿。
+项目在界面上称为「空间」：工作区空间按 DSH 工作区 1:1 派生（agent 工具用 `workingDirectory.ensure()` 解析会话目录，面板用 bootstrap 的 cwd）；导入空间保留原资产但默认 `unbound`，不自动绑定到任意目录。删除空间会级联删除其集合、请求、环境、流程、运行记录与历史，不留孤儿。0.7.0 起移除业务图，`graphs` 字段不再读写；旧 store 中的该字段原样保留、无需迁移。
 
 ## Request
 
@@ -248,29 +247,6 @@
 
 CLI 的 `--format html` 用同一份报告渲染自包含 HTML（内联 CSS、无脚本/外链）；HTML 只是呈现层，不增加字段。
 
-## Graph
-
-业务图是「空间内请求与流程步骤」的可视化视图，按项目存在 `graphs[projectId]`。它只持久化**声明层**：节点坐标、人工标注、静音边；执行顺序始终来自 `flow.steps`，图不参与执行。
-
-```json
-{
-  "layout": { "r_login": { "x": 24, "y": 96 } },
-  "annotations": {
-    "edges": [{ "id": "ge_...", "from": "r_login", "to": "r_order", "label": "人工依赖", "note": "", "createdAt": "..." }],
-    "notes": [{ "id": "gn_...", "x": 40, "y": 20, "text": "登录后才有订单" }]
-  },
-  "mutes": ["seq:r_login->r_order"],
-  "layoutRev": 3,
-  "updatedAt": "..."
-}
-```
-
-- 派生层（节点、顺序边、变量边、ghost 节点）每次由 `requests + flow.steps + extract` 纯函数计算，不入库。
-- 顺序边连接流程中相邻的启用步骤；变量边从 `step.extract[].variable` 指向后续使用 `{{var}}` 的步骤；同一对节点合并为一条边。
-- 人工边仅用于标注，读取时带「不参与执行」提示；不能靠画边新增执行步骤。
-- `layout` 保存拖动后的坐标，其余节点由 dagre 自动布局；`layoutRev` 用于乐观锁，`PATCH /graph/layout` 冲突返回 409 `layout_conflict`。
-- 写入只 bump store revision，SSE 的 `domains` 为 `['graph']`。
-
 ## Suggestions
 
 记忆建议是纯派生结果，不落库。`GET /suggestions?projectId=` 读取项目内缺少稳定 `key` 或 `tags` 的请求/用例/套件，返回：
@@ -296,11 +272,11 @@ CLI 的 `--format html` 用同一份报告渲染自包含 HTML（内联 CSS、�
 
 ## v3 → v5 迁移
 
-读取到 `schemaVersion: 3` 时先把原文件复制为 `store.json.v3.bak`，再原地升级：先补空 `graphs` 对象与项目 `kind` / `status`（`alias: "legacy-v1"` 的旧导入标为 `imported` / `unbound`，其余为 `workspace` / `active`），再补空 `cases` / `suites` 与请求记忆字段，落盘为 v5，并提示 `migrated_v3`。同 `key` 多份项目时，资产最多者保持 `active`，其余标 `conflict`。
+读取到 `schemaVersion: 3` 时先把原文件复制为 `store.json.v3.bak`，再原地升级：先补项目 `kind` / `status`（`alias: "legacy-v1"` 的旧导入标为 `imported` / `unbound`，其余为 `workspace` / `active`），再补空 `cases` / `suites` 与请求记忆字段，落盘为 v5，并提示 `migrated_v3`。同 `key` 多份项目时，资产最多者保持 `active`，其余标 `conflict`。
 
 ## v2 → v5 迁移
 
-读取到 `schemaVersion: 2` 时原地升级：补空 `flows` / `flowRuns` / `graphs` / `cases` / `suites`，settings 缺省键回填，请求补记忆字段，落盘为 v5，并提示 `migrated_v2`。旧字段不删除，可回退读取。
+读取到 `schemaVersion: 2` 时原地升级：补空 `flows` / `flowRuns` / `cases` / `suites`，settings 缺省键回填，请求补记忆字段，落盘为 v5，并提示 `migrated_v2`。旧字段不删除，可回退读取。
 
 ## v1 迁移
 

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api.js'
-import { emptyFlow, emptyFlowStep, fromServerFlow, emptyRequest, fromServer, toServer, flowSignature, pickGraphFlowId, activeRunForFlow, emptyCase, fromServerCase, emptySuite, fromServerSuite } from './model.js'
+import { emptyFlow, emptyFlowStep, fromServerFlow, emptyRequest, fromServer, toServer, flowSignature, activeRunForFlow, emptyCase, fromServerCase, emptySuite, fromServerSuite } from './model.js'
 import { t } from './i18n.js'
 import { STORAGE } from './constants.js'
 
@@ -29,18 +29,12 @@ export function useApp() {
   const [flowRuns, setFlowRuns] = useState([])
   const [activeRun, setActiveRun] = useState(null)
   const [running, setRunning] = useState(false)
-  const [graphRequestId, setGraphRequestId] = useState('')
-  const [graphStepId, setGraphStepId] = useState('')
-  const [graphFocusToken, setGraphFocusToken] = useState(0)
-  const [layoutPatch, setLayoutPatch] = useState({})
   const [contextSummary, setContextSummary] = useState(null)
   const [caseId, setCaseId] = useState('')
   const [caseDraft, setCaseDraft] = useState(null)
   const [suiteId, setSuiteId] = useState('')
   const [suiteDraft, setSuiteDraft] = useState(null)
   const [testRuns, setTestRuns] = useState([])
-  const layoutRevRef = useRef(0)
-  const layoutQueueRef = useRef(Promise.resolve())
   const [toast, setToast] = useState(null)
   const toastTimer = useRef(null)
   const dirtyRef = useRef(false)
@@ -113,7 +107,7 @@ export function useApp() {
       return
     }
     try {
-      const data = await api.runs(pid, { limit: 20 })
+      const data = await api.runs(pid, { limit: 50 })
       setTestRuns(Array.isArray(data.runs) ? data.runs : [])
     } catch {
       /* run history is best effort */
@@ -147,7 +141,7 @@ export function useApp() {
   const handleRunEvent = useCallback((event) => {
     if (!event || !event.runId) return
     if (event.projectId && projectRef.current && event.projectId !== projectRef.current) return
-    if (event.flowId && flowIdRef.current && (modeRef.current === 'flows' || modeRef.current === 'graph') && event.flowId !== flowIdRef.current) return
+    if (event.flowId && flowIdRef.current && modeRef.current === 'flows' && event.flowId !== flowIdRef.current) return
     if (event.type === 'run.start') {
       if (event.run) setActiveRun(event.run)
       setRunning(true)
@@ -252,29 +246,36 @@ export function useApp() {
       /* storage may be unavailable */
     }
     loadHistory(projectId)
-    setRequestId('')
-    setDraft(emptyRequest(projectId))
+    const snapshot = storeRef.current
+    const requests = snapshot && Array.isArray(snapshot.requests)
+      ? snapshot.requests.filter((item) => item.projectId === projectId)
+      : []
+    const firstRequest = requests[0] || null
+    if (firstRequest) {
+      setRequestId(firstRequest.id)
+      setDraft(fromServer(firstRequest))
+    } else {
+      setRequestId('')
+      setDraft(emptyRequest(projectId))
+    }
     setDirty(false)
     setResponse(null)
-    setFlowId('')
-    setFlowDraft(null)
-    setFlowRuns([])
+    const flows = snapshot && Array.isArray(snapshot.flows)
+      ? snapshot.flows.filter((item) => item.projectId === projectId)
+      : []
+    const firstFlow = flows[0] || null
+    if (firstFlow) {
+      setFlowId(firstFlow.id)
+      setFlowDraft(fromServerFlow(firstFlow))
+      loadFlowRuns(firstFlow.id)
+    } else {
+      setFlowId('')
+      setFlowDraft(null)
+      setFlowRuns([])
+    }
     setActiveRun(null)
     setRunning(false)
-    setGraphRequestId('')
-    setGraphStepId('')
-    setLayoutPatch({})
-    if (mode === 'graph') {
-      const flows = store && Array.isArray(store.flows) ? store.flows : []
-      const first = flows.find((item) => item.projectId === projectId)
-      if (first) {
-        setFlowId(first.id)
-        setFlowDraft(fromServerFlow(first))
-        setActiveRun(null)
-        loadFlowRuns(first.id)
-      }
-    }
-  }, [projectId, loadHistory])
+  }, [projectId, loadHistory, loadFlowRuns])
 
   useEffect(() => {
     const tick = () => {
@@ -397,23 +398,6 @@ export function useApp() {
     return (store.settings.activeEnvironmentByProject || {})[projectId] || ''
   }, [store, projectId])
   const activeEnvironment = useMemo(() => environments.find((item) => item.id === activeEnvironmentId) || null, [environments, activeEnvironmentId])
-  const graphMeta = useMemo(() => {
-    if (!store || !store.graphs) return null
-    return store.graphs[projectId] || null
-  }, [store, projectId])
-  const graphLayout = useMemo(() => {
-    const saved = graphMeta && graphMeta.layout && typeof graphMeta.layout === 'object' ? graphMeta.layout : {}
-    return { ...saved, ...layoutPatch }
-  }, [graphMeta, layoutPatch])
-  useEffect(() => {
-    if (graphMeta) layoutRevRef.current = Number(graphMeta.layoutRev) || 0
-  }, [graphMeta])
-  const selectedGraphRequest = useMemo(() => requests.find((item) => item.id === graphRequestId) || null, [requests, graphRequestId])
-  const selectedGraphStep = useMemo(() => {
-    const flow = flowDraft || selectedFlow
-    if (!flow || !graphStepId) return null
-    return (flow.steps || []).find((step) => step.id === graphStepId) || null
-  }, [flowDraft, selectedFlow, graphStepId])
   const flowDirty = useMemo(() => {
     if (!flowDraft) return false
     if (!selectedFlow) return true
@@ -674,15 +658,15 @@ export function useApp() {
   }, [refresh, notify])
 
   const selectMode = useCallback((next) => {
-    const normalized = ['flows', 'history', 'graph', 'cases', 'suites', 'reports'].includes(next) ? next : 'requests'
+    const normalized = ['flows', 'history', 'cases', 'suites', 'reports'].includes(next) ? next : 'requests'
     setMode(normalized)
     if (normalized === 'cases' || normalized === 'suites' || normalized === 'reports') loadTestRuns(projectRef.current)
-    if (normalized === 'graph' && mode !== 'graph') {
-      const flows = store && Array.isArray(store.flows) ? store.flows : []
-      const projectFlows = flows.filter((item) => item.projectId === projectRef.current)
-      const candidates = projectFlows.length > 0 ? projectFlows : flows
-      const preferred = pickGraphFlowId(candidates, flowId, activeRun)
-      const target = candidates.find((item) => item.id === preferred) || candidates[0]
+    if (normalized === 'flows' && mode !== 'flows') {
+      const snapshot = storeRef.current
+      const flows = snapshot && Array.isArray(snapshot.flows)
+        ? snapshot.flows.filter((item) => item.projectId === projectRef.current)
+        : []
+      const target = flows.find((item) => item.id === flowId) || flows[0]
       if (target) {
         if (target.id !== flowId) {
           setFlowId(target.id)
@@ -692,7 +676,7 @@ export function useApp() {
         loadFlowRuns(target.id)
       }
     }
-  }, [mode, flowId, store, loadFlowRuns, loadTestRuns, activeRun])
+  }, [mode, flowId, loadFlowRuns, loadTestRuns, activeRun])
 
   const selectFlow = useCallback((id) => {
     if (!store) return
@@ -702,27 +686,6 @@ export function useApp() {
     setFlowId(id)
     setFlowDraft(fromServerFlow(found))
     if (!activeRunForFlow(activeRun, id)) setActiveRun(null)
-    loadFlowRuns(id)
-  }, [store, loadFlowRuns, activeRun])
-
-  const selectGraphFlow = useCallback((id) => {
-    if (!store) return
-    if (id === '') {
-      setMode('graph')
-      setFlowId('')
-      setFlowDraft(null)
-      setActiveRun(null)
-      setFlowRuns([])
-      setGraphRequestId('')
-      return
-    }
-    const found = (store.flows || []).find((item) => item.id === id)
-    if (!found) return
-    setMode('graph')
-    setFlowId(id)
-    setFlowDraft(fromServerFlow(found))
-    if (!activeRunForFlow(activeRun, id)) setActiveRun(null)
-    setGraphRequestId('')
     loadFlowRuns(id)
   }, [store, loadFlowRuns, activeRun])
 
@@ -1130,116 +1093,6 @@ export function useApp() {
     }
   }, [saveSuite, suiteDraft, activeEnvironmentId, loadTestRuns, notify])
 
-  const selectGraphRequest = useCallback((id, stepId = '') => {
-    setGraphRequestId(id || '')
-    setGraphStepId(stepId || '')
-  }, [])
-
-  const focusGraphRequest = useCallback((id, stepId = '') => {
-    setGraphRequestId(id || '')
-    setGraphStepId(stepId || '')
-    setGraphFocusToken((value) => value + 1)
-  }, [])
-
-  const saveGraphLayout = useCallback((moves) => {
-    const pid = projectRef.current
-    if (!pid || !moves || Object.keys(moves).length === 0) return Promise.resolve()
-    setLayoutPatch((current) => ({ ...current, ...moves }))
-    const task = layoutQueueRef.current.then(async () => {
-      try {
-        const out = await api.updateGraphLayout(pid, moves, layoutRevRef.current)
-        if (out && out.graph) layoutRevRef.current = Number(out.graph.layoutRev) || layoutRevRef.current
-        await refresh()
-      } catch (err) {
-        if (pid !== projectRef.current) return
-        if (err && err.code === 'layout_conflict') {
-          const nextRev = err.details ? Number(err.details.layoutRev) : NaN
-          if (Number.isInteger(nextRev)) layoutRevRef.current = nextRev
-          notify(t('layoutConflict'), 'warn')
-        } else {
-          notify(err && err.message ? err.message : t('errorGeneric'), 'error')
-        }
-        setLayoutPatch({})
-        await refresh()
-      }
-    })
-    layoutQueueRef.current = task.catch(() => {})
-    return task
-  }, [refresh, notify])
-
-  const restoreGraphMutes = useCallback(async () => {
-    const pid = projectRef.current
-    if (!pid || !graphMeta || !Array.isArray(graphMeta.mutes) || graphMeta.mutes.length === 0) return
-    const keys = graphMeta.mutes.slice()
-    try {
-      for (const key of keys) await api.removeGraphMute(key, pid)
-      await refresh()
-      notify(t('mutesRestored'))
-    } catch (err) {
-      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
-    }
-  }, [graphMeta, refresh, notify])
-
-  const addGraphAnnotation = useCallback(async (annotation) => {
-    if (!projectRef.current) return null
-    try {
-      const out = await api.addGraphAnnotation(projectRef.current, annotation)
-      await refresh()
-      return out.annotation || null
-    } catch (err) {
-      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
-      return null
-    }
-  }, [refresh, notify])
-
-  const updateGraphAnnotation = useCallback(async (id, patch) => {
-    if (!projectRef.current) return null
-    try {
-      await api.updateGraphAnnotation(id, projectRef.current, patch)
-      await refresh()
-      return true
-    } catch (err) {
-      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
-      return false
-    }
-  }, [refresh, notify])
-
-  const deleteGraphAnnotation = useCallback(async (id) => {
-    if (!projectRef.current) return false
-    try {
-      await api.deleteGraphAnnotation(id, projectRef.current)
-      await refresh()
-      return true
-    } catch (err) {
-      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
-      return false
-    }
-  }, [refresh, notify])
-
-  const addGraphMute = useCallback(async (key) => {
-    if (!projectRef.current) return false
-    try {
-      await api.addGraphMute(projectRef.current, key)
-      await refresh()
-      return true
-    } catch (err) {
-      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
-      return false
-    }
-  }, [refresh, notify])
-
-  const removeGraphMute = useCallback(async (key) => {
-    if (!projectRef.current) return false
-    try {
-      await api.removeGraphMute(key, projectRef.current)
-      await refresh()
-      return true
-    } catch (err) {
-      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
-      return false
-    }
-  }, [refresh, notify])
-
   return {
     booting,
     error,
@@ -1278,14 +1131,7 @@ export function useApp() {
     contextSummary,
     activeRun,
     running,
-    graphMeta,
-    graphLayout,
-    graphRequestId,
-    graphStepId,
-    selectedGraphRequest,
-    selectedGraphStep,
     flowDirty,
-    graphFocusToken,
     actions: {
       notify,
       refresh,
@@ -1309,7 +1155,6 @@ export function useApp() {
       activateEnvironment,
       selectMode,
       selectFlow,
-      selectGraphFlow,
       newFlow,
       updateFlowDraft,
       setFlowSteps,
@@ -1337,15 +1182,6 @@ export function useApp() {
       patchFlowStep,
       moveFlowStep,
       removeFlowStep,
-      selectGraphRequest,
-      focusGraphRequest,
-      saveGraphLayout,
-      restoreGraphMutes,
-      addGraphAnnotation,
-      updateGraphAnnotation,
-      deleteGraphAnnotation,
-      addGraphMute,
-      removeGraphMute,
     },
   }
 }

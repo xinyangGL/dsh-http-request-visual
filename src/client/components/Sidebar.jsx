@@ -57,9 +57,8 @@ export function Sidebar({ app, onManageEnvironments, onCreateProject }) {
       { className: 'hv-sidebar-head' },
       h(
         'div',
-        { className: 'hv-segment hv-segment-seven' },
+        { className: 'hv-segment hv-segment-six' },
         h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'requests' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('requests') }, t('requests'), h('span', { className: 'hv-count' }, String(app.requests.length))),
-        h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'graph' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('graph') }, t('graph'), h('span', { className: 'hv-count' }, String(app.requests.length))),
         h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'flows' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('flows') }, t('flows'), h('span', { className: 'hv-count' }, String(app.flows.length))),
         h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'cases' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('cases') }, t('cases'), h('span', { className: 'hv-count' }, String((app.cases || []).length))),
         h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'suites' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('suites') }, t('suites'), h('span', { className: 'hv-count' }, String((app.suites || []).length))),
@@ -76,20 +75,20 @@ export function Sidebar({ app, onManageEnvironments, onCreateProject }) {
             : mode === 'suites'
               ? h('div', { className: 'hv-hint hv-flow-tools-hint' }, t('noSuitesHint'))
               : mode === 'reports'
-                ? h('div', { className: 'hv-hint hv-flow-tools-hint' }, t('reportHint'))
+                ? null
                 : h('div', { className: 'hv-search' }, h(Icon, { name: 'search', size: 14 }), h(TextInput, { value: search, placeholder: t('searchPlaceholder'), onChange: (event) => setSearch(event.target.value) })),
         mode === 'reports' ? null : h('button', {
           type: 'button',
           className: 'hv-iconbtn hv-iconbtn-primary',
-          title: mode === 'flows' || mode === 'graph' ? t('newFlow') : mode === 'cases' ? t('newCase') : mode === 'suites' ? t('newSuite') : t('newRequest'),
-          onClick: mode === 'flows' || mode === 'graph' ? app.actions.newFlow : mode === 'cases' ? app.actions.newCase : mode === 'suites' ? app.actions.newSuite : app.actions.newRequest,
+          title: mode === 'flows' ? t('newFlow') : mode === 'cases' ? t('newCase') : mode === 'suites' ? t('newSuite') : t('newRequest'),
+          onClick: mode === 'flows' ? app.actions.newFlow : mode === 'cases' ? app.actions.newCase : mode === 'suites' ? app.actions.newSuite : app.actions.newRequest,
         }, h(Icon, { name: 'plus' })),
       ),
     ),
     !app.project
       ? h(Empty, { icon: 'folder', title: t('noProject'), text: t('projectPathHint') },
         h('button', { type: 'button', className: 'hv-primary-btn', onClick: onCreateProject }, h(Icon, { name: 'plus', size: 14 }), t('createProject')))
-      : mode === 'requests' || mode === 'graph'
+      : mode === 'requests'
         ? h(
           'div',
           { className: 'hv-list' },
@@ -113,14 +112,13 @@ export function Sidebar({ app, onManageEnvironments, onCreateProject }) {
                   'div',
                   {
                     key: request.id,
-                    className: 'hv-request' + (request.id === (mode === 'graph' ? app.graphRequestId : app.requestId) ? ' hv-request-active' : ''),
-                    onClick: () => (mode === 'graph' ? app.actions.selectGraphRequest(request.id) : app.actions.selectRequest(request.id)),
-                    draggable: mode === 'graph',
-                    onDragStart: (event) => {
-                      if (mode !== 'graph') return
-                      event.dataTransfer.setData('application/x-hv-request', request.id)
-                      event.dataTransfer.setData('text/plain', request.id)
-                      event.dataTransfer.effectAllowed = 'copy'
+                    className: 'hv-request' + (request.id === app.requestId ? ' hv-request-active' : ''),
+                    onClick: () => app.actions.selectRequest(request.id),
+                    onKeyDown: (event) => {
+                      if (event.target !== event.currentTarget) return
+                      if (event.key !== 'Enter' && event.key !== ' ') return
+                      event.preventDefault()
+                      app.actions.selectRequest(request.id)
                     },
                     role: 'button',
                     tabIndex: 0,

@@ -46,14 +46,8 @@
 | GET | /runs/:id/events?after= | 活动或最近运行的增量事件 `{ runId, lastSeq, events }`；无记录 404 `run_not_found` |
 | POST | /runs/:id/cancel | 取消运行；202 `{ status: "cancelling" }`；未运行 409 `run_not_running` |
 | GET | /runs/:id | 单次运行：先返回活动快照，否则返回持久化记录（`live` 标记） |
-| GET | /runs?projectId=&flowId=&suiteId=&targetKind=&status=&limit= | 运行摘要列表（默认 20）；画布用 `flowId` 拉取当前流程最近 20 次运行并回放 |
+| GET | /runs?projectId=&flowId=&suiteId=&targetKind=&status=&limit= | 运行摘要列表（默认 20）；可用 `flowId` 拉取当前流程最近 20 次运行，在运行面板的历史中载入快照 |
 | GET | /runs/:id/report?format=json | JSON 报告（schemaVersion 1）：运行、项目、步骤（含 `rowId`/`rowName`）、断言、提取、变量，以及 `baseline` / `comparison` / `flake` |
-| GET | /graph?projectId= | 空间业务图：`{ project, graph, revision }`（layout/annotations/mutes/layoutRev） |
-| PATCH | /graph/layout | 保存节点坐标；body `{ projectId, moves, baseLayoutRev }`，冲突 409 `layout_conflict` |
-| POST | /graph/annotations | 新增人工边或便签；body `{ projectId, annotation }` |
-| PATCH/DELETE | /graph/annotations/:id | 修改 / 删除标注（DELETE 用 `?projectId=`） |
-| POST | /graph/mutes | 静音派生边；body `{ projectId, key }` |
-| DELETE | /graph/mutes/:key?projectId= | 取消静音 |
 | POST | /send | 发送；body 同 `http_visual_send` |
 | GET/DELETE | /history?projectId= | 历史列表 / 清空 |
 | POST | /history/:id/promote | 历史转请求，可传 `name` |
@@ -70,8 +64,8 @@
 | 304 | `/state` 的 revision 未变 |
 | 400 | 参数非法（invalid_request / invalid_url / invalid_curl） |
 | 403 | 跨源（cross_origin） |
-| 404 | 未知路由或实体不存在（含 `flow_not_found`、`case_not_found`、`suite_not_found`、`run_not_found`、`annotation_not_found`） |
+| 404 | 未知路由或实体不存在（含 `flow_not_found`、`case_not_found`、`suite_not_found`、`run_not_found`） |
 | 405 | 方法不允许 |
-| 409 | 重名（duplicate_name）、重复 key（duplicate_key）、版本冲突（revision_conflict）、流程版本冲突（flow_rev_conflict）、布局冲突（layout_conflict）、流程已在运行（run_in_progress）、运行未在跑（run_not_running） |
+| 409 | 重名（duplicate_name）、重复 key（duplicate_key）、版本冲突（revision_conflict）、流程版本冲突（flow_rev_conflict）、流程已在运行（run_in_progress）、运行未在跑（run_not_running） |
 | 413 | 请求体过大 |
 | 500 | 未预期错误（internal） |

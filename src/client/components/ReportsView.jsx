@@ -32,11 +32,35 @@ function signedMs(value) {
 }
 
 function stepSkipped(step) {
-  return step.skipped === true || step.notRun === true || step.cancelled === true || step.queued === true
+  return step.skipped === true
+}
+
+function stepNotRun(step) {
+  return step.notRun === true
+}
+
+function stepCancelled(step) {
+  return step.cancelled === true
+}
+
+function stepQueued(step) {
+  return step.queued === true
+}
+
+function stepIdle(step) {
+  return stepNotRun(step) || stepCancelled(step) || stepQueued(step)
 }
 
 function stepFailed(step) {
-  return step.ok === false && !stepSkipped(step)
+  return step.ok === false && !stepSkipped(step) && !stepIdle(step)
+}
+
+function stepLabel(step) {
+  if (step.cancelled) return t('flowRunCancelled')
+  if (step.notRun) return t('stepNotRun')
+  if (step.queued) return t('stepQueued')
+  if (step.skipped) return t('stepSkipped')
+  return step.phase || (step.ok ? 'passed' : 'failed')
 }
 
 function changeTone(change) {
@@ -127,9 +151,12 @@ export function ReportsView({ app }) {
   }
 
   const steps = report && Array.isArray(report.steps) ? report.steps : []
-  const passed = steps.filter((step) => step.ok === true && !stepSkipped(step)).length
+  const passed = steps.filter((step) => step.ok === true && !stepSkipped(step) && !stepIdle(step)).length
   const failed = steps.filter(stepFailed).length
   const skipped = steps.filter(stepSkipped).length
+  const notRun = steps.filter(stepNotRun).length
+  const cancelled = steps.filter(stepCancelled).length
+  const queued = steps.filter(stepQueued).length
   const comparison = report ? report.comparison || {} : {}
   const flake = report ? report.flake || {} : {}
   const baseline = report ? report.baseline : null
@@ -208,7 +235,10 @@ export function ReportsView({ app }) {
                 h('div', { className: 'hv-report-head-metrics' },
                   h('span', { className: 'hv-report-metric hv-report-metric-good' }, passed + ' ' + t('reportPassed')),
                   h('span', { className: 'hv-report-metric hv-report-metric-bad' }, failed + ' ' + t('reportFailed')),
-                  h('span', { className: 'hv-report-metric' }, skipped + ' ' + t('reportSkipped')),
+                  skipped > 0 ? h('span', { className: 'hv-report-metric' }, skipped + ' ' + t('reportSkipped')) : null,
+                  notRun > 0 ? h('span', { className: 'hv-report-metric' }, notRun + ' ' + t('reportNotRun')) : null,
+                  cancelled > 0 ? h('span', { className: 'hv-report-metric' }, cancelled + ' ' + t('reportCancelled')) : null,
+                  queued > 0 ? h('span', { className: 'hv-report-metric' }, queued + ' ' + t('reportQueued')) : null,
                   h('span', { className: 'hv-report-metric' }, formatMs(run.ms))),
               ),
               h(
@@ -255,16 +285,12 @@ export function ReportsView({ app }) {
                         step.rowName ? h('span', { className: 'hv-row-badge' }, step.rowName) : null,
                         step.caseId ? h('span', { className: 'hv-badge hv-badge-soft hv-mono' }, step.caseId) : null),
                       h('div', { className: 'hv-report-step-meta' },
-                        h('span', null, step.phase || (step.ok ? 'passed' : 'failed')),
+                        h('span', null, stepLabel(step)),
                         step.status ? h('span', null, String(step.status)) : null,
                         h('span', null, formatMs(step.ms)),
                         h('span', null, (step.assertions && step.assertions.total ? step.assertions.passed + '/' + step.assertions.total + ' ' + t('assertions') : '')),
                         h('span', { className: 'hv-change-badge ' + changeTone(step.baseline ? step.baseline.change : 'new') }, changeLabel(step.baseline ? step.baseline.change : 'new')),
-                        h('span', { className: 'hv-flake-badge ' + flakeTone(step.flake ? step.flake.state : 'new') }, flakeLabel(step.flake ? step.flake.state : 'new')),
-                        step.cancelled ? h('span', { className: 'hv-badge hv-badge-soft' }, t('flowRunCancelled')) : null,
-                        step.notRun ? h('span', { className: 'hv-badge hv-badge-soft' }, t('stepNotRun')) : null,
-                        step.skipped ? h('span', { className: 'hv-badge hv-badge-soft' }, t('stepSkipped')) : null,
-                        step.queued ? h('span', { className: 'hv-badge hv-badge-soft' }, t('stepQueued')) : null)),
+                        h('span', { className: 'hv-flake-badge ' + flakeTone(step.flake ? step.flake.state : 'new') }, flakeLabel(step.flake ? step.flake.state : 'new')))),
                     step.error && step.error.message ? h('div', { className: 'hv-report-step-error' }, step.error.message) : null,
                     step.error && step.error.code ? h('div', { className: 'hv-report-step-error hv-mono' }, step.error.code) : null,
                     step.assertions && Array.isArray(step.assertions.results) && step.assertions.results.some((item) => item.passed !== true)

@@ -7,7 +7,6 @@ import { RequestEditor } from './components/RequestEditor.jsx'
 import { ResponsePanel } from './components/ResponsePanel.jsx'
 import { FlowEditor } from './components/FlowEditor.jsx'
 import { FlowRunPanel } from './components/FlowRunPanel.jsx'
-import { GraphWorkspace } from './components/GraphWorkspace.jsx'
 import { SuggestionsModal } from './components/SuggestionsModal.jsx'
 import { CasesView } from './components/CasesView.jsx'
 import { SuitesView } from './components/SuitesView.jsx'
@@ -106,13 +105,11 @@ export function App() {
             ? h('div', { className: 'hv-test-main' }, h(SuitesView, { app }))
             : app.mode === 'reports'
               ? h('div', { className: 'hv-test-main' }, h(ReportsView, { app }))
-              : app.mode === 'graph'
-          ? h(GraphWorkspace, { app })
-          : app.mode === 'flows'
-            ? [
-              h('div', { key: 'upper', className: 'hv-main-upper hv-flow-upper' }, h(FlowEditor, { app })),
-              h('div', { key: 'lower', className: 'hv-main-lower hv-flow-lower' }, h(FlowRunPanel, { app, key: app.activeRun ? app.activeRun.id : 'no-run' })),
-            ]
+              : app.mode === 'flows'
+                ? [
+                  h('div', { key: 'upper', className: 'hv-main-upper hv-flow-upper' }, h(FlowEditor, { app })),
+                  h('div', { key: 'lower', className: 'hv-main-lower hv-flow-lower' }, h(FlowRunPanel, { app, key: app.activeRun ? app.activeRun.id : 'no-run' })),
+                ]
             : [
               h('div', { key: 'upper', className: 'hv-main-upper' }, h(RequestEditor, { app })),
               h('div', { key: 'lower', className: 'hv-main-lower' }, h(ResponsePanel, { app })),
