@@ -65,7 +65,7 @@ dsh plugin --profile desktop add dsh-http-request-visual-0.6.0.tgz
 1. 不需要打开「接口台」页面：agent 调用 `http_visual_send`、`http_visual_flow` 或 `http_visual_test` 时，DSH 原生右侧栏自动展开「实时接口」页签。
 2. 直连请求显示方法、名称、路径、状态码、耗时与相对时间；流程/套件运行显示名称、步数与每一步的方法、名称、状态和耗时。
 3. 只有展示元数据：不保存请求/响应正文、请求头或密钥；URL query 中的 `token`、`key`、`password` 等在进入 feed 前已脱敏。
-4. 面板按当前 DSH 会话隔离，「清空」只清当前会话；事件只保存在内存（最近 120 条），宿主重启即清空。
+4. 面板按当前 DSH 会话隔离，「清空」只清当前会话，并调用宿主 `DELETE /live` 删除对应内存事件；事件只保存在内存（最近 120 条），宿主重启即清空。
 
 ## 空间与业务图
 

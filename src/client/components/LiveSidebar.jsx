@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
+import { api } from '../api.js'
 import { clearLive, getLiveProjectId, getLiveSnapshot, subscribeLive, visibleLiveItems } from '../liveStore.js'
 import { phaseKey, phaseTone } from '../liveStatus.js'
 import { formatMs, relativeTime } from '../model.js'
@@ -70,6 +71,7 @@ function RequestRow(props) {
 
 export function LiveSidebar(props) {
   const [snapshot, setSnapshot] = useState(getLiveSnapshot)
+  const [clearError, setClearError] = useState('')
   const bodyRef = useRef(null)
   const sessionId = typeof props.sessionId === 'string' ? props.sessionId : ''
   const allItems = snapshot.items || []
@@ -89,6 +91,15 @@ export function LiveSidebar(props) {
   }, [snapshot.version, items.length])
 
   const running = items.some((item) => item.kind === 'request' ? item.phase === 'start' : item.phase === 'running')
+  const onClear = () => {
+    setClearError('')
+    clearLive(sessionId)
+    try {
+      api.clearLive({ projectId: getLiveProjectId(), sessionId }).catch(() => setClearError(t('liveClearFailed')))
+    } catch {
+      setClearError(t('liveClearFailed'))
+    }
+  }
   const header = h('div', { className: 'hv-live-head' },
     h('div', { className: 'hv-live-title-row' },
       h('span', { className: 'hv-live-title' },
@@ -133,8 +144,9 @@ export function LiveSidebar(props) {
         type: 'button',
         className: 'hv-live-clear',
         disabled: items.length === 0,
-        onClick: () => clearLive(sessionId),
+        onClick: onClear,
       }, h(Icon, { name: 'trash', size: 12 }), t('liveClear')),
     ),
+    clearError ? h('div', { className: 'hv-live-clear-error' }, clearError) : null,
   )
 }

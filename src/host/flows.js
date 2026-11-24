@@ -294,6 +294,15 @@ const MAX_RUN_EVENTS = 2000
 const RECENT_RUN_LIMIT = 20
 const RECENT_RUN_TTL_MS = 5 * 60 * 1000
 
+function liveAssertions(value) {
+  if (!value || typeof value !== 'object') return value
+  return {
+    passed: Number.isFinite(value.passed) ? value.passed : 0,
+    total: Number.isFinite(value.total) ? value.total : 0,
+    results: [],
+  }
+}
+
 function eventStep(step) {
   const safe = publicRun({ variables: {}, steps: [step] }).steps[0]
   safe.url = redactUrl(safe.url)
@@ -306,6 +315,7 @@ function eventStep(step) {
     }
   }
   if (safe.response) safe.response = { ...safe.response, bodyText: '', bodyPreview: '', bodyBase64: undefined }
+  safe.assertions = liveAssertions(safe.assertions)
   return safe
 }
 
@@ -324,6 +334,7 @@ function eventRun(run) {
         }
       }
       if (copy.response) copy.response = { ...copy.response, bodyText: '', bodyPreview: '', bodyBase64: undefined }
+      copy.assertions = liveAssertions(copy.assertions)
       return copy
     }),
   }

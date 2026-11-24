@@ -57,7 +57,7 @@ Cases and suites reuse the same run engine and run records as flows; agents can 
 1. The API Console page does not need to be open: when an agent calls `http_visual_send`, `http_visual_flow` or `http_visual_test`, the native DSH right sidebar expands and activates the **Live requests** tab.
 2. Direct calls show method, name, path, status, duration and relative time; flow/suite runs show their name, step count and each step's method, name, status and duration.
 3. Metadata only: request/response bodies, headers and secrets are never stored or shown. Query values named like a token/key/password are redacted before they reach the feed.
-4. The panel is isolated per DSH session; **Clear** only clears the current session. Events live in memory (latest 120) and disappear when the host restarts.
+4. The panel is isolated per DSH session; **Clear** only clears the current session and asks the host to delete those in-memory events via `DELETE /live`. Events live in memory (latest 120) and disappear when the host restarts.
 
 ## Spaces and the business graph
 

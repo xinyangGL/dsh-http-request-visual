@@ -464,6 +464,7 @@ export const ZH = {
   liveNoSteps: '等待步骤',
   liveNodeCount: '{n} 个节点',
   liveFooterNote: '仅实时元数据，不含请求正文',
+  liveClearFailed: '本地已清空，但插件服务未确认；刷新后可能重新出现。',
 }
 
 
@@ -740,6 +741,7 @@ export const EN = {
   liveNoSteps: 'Waiting for steps',
   liveNodeCount: '{n} nodes',
   liveFooterNote: 'Live metadata only; no request bodies',
+  liveClearFailed: 'Cleared here, but the plugin service did not confirm; it may reappear after a reload.',
 }
 
 

@@ -42,8 +42,8 @@ function query(params) {
 
 export const api = {
   prefix: ROUTE_PREFIX,
-  eventsUrl() {
-    return ROUTE_PREFIX + '/events'
+  eventsUrl(projectId) {
+    return ROUTE_PREFIX + '/events' + query({ projectId })
   },
   bootstrap(cwd) {
     return request('/bootstrap' + query({ cwd }))
@@ -53,6 +53,9 @@ export const api = {
   },
   live(projectId) {
     return request('/live' + query({ projectId }))
+  },
+  clearLive(options = {}) {
+    return request('/live' + query({ projectId: options.projectId, sessionId: options.sessionId }), { method: 'DELETE' })
   },
   health() {
     return request('/health')

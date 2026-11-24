@@ -207,6 +207,14 @@ test('live feed receives agent requests without response bodies', async () => {
   const other = await call('/live?projectId=missing-project')
   assert.equal(other.status, 200)
   assert.equal(other.json.events.length, 0)
+
+  const cleared = await call('/live?projectId=' + projectId + '&sessionId=session-live', { method: 'DELETE' })
+  assert.equal(cleared.status, 200)
+  assert.equal(cleared.json.ok, true)
+  assert.ok(cleared.json.cleared >= 2)
+  assert.equal(cleared.json.events.length, 0)
+  const afterClear = await call('/live?projectId=' + projectId)
+  assert.equal(afterClear.json.events.length, 0)
 })
 
 test('state returns 304 when the revision is current', async () => {

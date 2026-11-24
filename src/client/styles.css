@@ -816,6 +816,7 @@
 }
 .hv-live-clear:hover:not(:disabled) { color: var(--hv-text); background: var(--hv-panel-soft); }
 .hv-live-clear:disabled { opacity: .45; cursor: default; }
+.hv-live-clear-error { flex: none; padding: 4px 10px 6px; color: #c2410c; font-size: 10px; line-height: 1.4; border-top: 1px solid var(--hv-border); }
 @media (prefers-reduced-motion: no-preference) {
   .hv-live-live.is-running .hv-live-dot { animation: hv-live-pulse 1.4s ease-in-out infinite; }
   @keyframes hv-live-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }

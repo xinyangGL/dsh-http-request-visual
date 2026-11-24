@@ -47,6 +47,11 @@ const target = http.createServer((req, res) => {
     res.end('hello world 77')
     return
   }
+  if (req.url.startsWith('/secret-body')) {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ secret: 'body-secret-123' }))
+    return
+  }
   res.writeHead(404)
   res.end()
 })
@@ -87,6 +92,15 @@ const liveToken = (await service.createRequest({
 const liveSecret = (await service.createRequest({
   projectRef: liveProject.id,
   input: { name: 'live secret', method: 'GET', url: targetBase + '/token?token=supersecret&x=1' },
+})).request
+const liveBodySecret = (await service.createRequest({
+  projectRef: liveProject.id,
+  input: {
+    name: 'live body secret',
+    method: 'GET',
+    url: targetBase + '/secret-body',
+    assertions: [{ type: 'body', op: 'contains', expected: 'not-present' }],
+  },
 })).request
 
 const { createHandler } = await import('../src/host/routes.js')
@@ -559,6 +573,41 @@ test('run events redact secret query values on start, step and end frames', asyn
         await started.done
       } catch {
         /* the run result was already asserted */
+      }
+    }
+  }
+})
+
+test('run events drop assertion actual response bodies', async () => {
+  const created = await flows.createFlow({
+    projectRef: liveProject.id,
+    input: { name: '断言正文脱敏', steps: [{ requestId: liveBodySecret.id }] },
+  })
+  const events = []
+  const unsubscribe = flows.subscribeRunEvents((event) => {
+    if (event.flowId === created.flow.id) events.push(event)
+  })
+  let started = null
+  try {
+    started = await flows.startRun({ flowId: created.flow.id, source: 'agent', sessionId: 'session-body' })
+    await started.done
+    const stepEnd = events.find((event) => event.type === 'run.step')
+    const runEnd = events.find((event) => event.type === 'run.end')
+    assert.ok(stepEnd && runEnd)
+    for (const event of [stepEnd, runEnd]) {
+      assert.equal(JSON.stringify(event).includes('body-secret-123'), false)
+    }
+    assert.deepEqual(stepEnd.step.assertions.results, [])
+    assert.equal(stepEnd.step.assertions.total, 1)
+    assert.equal(stepEnd.step.assertions.passed, 0)
+    assert.deepEqual(runEnd.run.steps[0].assertions.results, [])
+  } finally {
+    unsubscribe()
+    if (started) {
+      try {
+        await started.done
+      } catch {
+        /* the failed assertion is the expected run result */
       }
     }
   }

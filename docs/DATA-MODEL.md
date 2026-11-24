@@ -49,7 +49,7 @@
 | run start / step / end | 通过 SSE 的 `run` 帧转发，不进入 `/live` 快照；`kind:run`、`runId`、`projectId` / `flowId`、`sessionId`、`flowName` 或 `suiteName`、`total`、`steps`；步骤只保留方法、URL、阶段、状态、耗时与错误码 |
 
 - 只保留展示元数据：不保存请求/响应正文、请求头、认证信息或变量明文；URL query 在发布前经过 `redactUrl`。
-- `GET /live` 只返回 agent 直连请求的内存快照；流程/套件运行由 `/events` 的 `run` 帧实时推送，事件流本身不落库。
+- `GET /live` 只返回 agent 直连请求的内存快照；`DELETE /live` 可按项目/会话清空这份内存 feed。流程/套件运行由 `/events` 的 `run` 帧实时推送，事件流本身不落库；`run` 帧里的断言只保留通过数/总数，不携带响应正文。
 - live request 总量上限 120 条，快照返回最近 80 条；客户端按 session 过滤，旧事件没有 sessionId 时保持可见；`projectId` 同时过滤快照与 SSE，避免跨项目串数据。
 - 这是有意的临时数据：宿主重启或插件重载即清空，不提供历史查询接口。
 

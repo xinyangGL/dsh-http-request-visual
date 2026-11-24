@@ -35,10 +35,10 @@
   values, `/live` and `/events` share the same `projectId` filter, failed runs
   use the failure tone, and opening retries while the session surface is not
   yet mounted.
-- Tests: 93 cases across 11 files, adding eight live-feed cases, three bridge
-  cases, a flow event redaction case and an agent live-feed route case
-  (request start/end, project filter, session-scoped clear, run replay, mount
-  retry).
+- Tests: 94 cases across 11 files, adding eight live-feed cases, three bridge
+  cases, flow event URL/assertion redaction cases and an agent live-feed route
+  case (request start/end, project filter, session-scoped clear, run replay,
+  mount retry).
 
 ## 0.5.0 - 2026-11-24
 

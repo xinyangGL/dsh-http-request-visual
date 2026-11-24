@@ -4,7 +4,7 @@
 
 import { existsSync, readFileSync } from 'node:fs'
 import { StoreError, loadStore, publicHistory, publicRequest, publicStore, storeStats, subscribe, takeNotices } from './store.js'
-import { liveSnapshot, subscribeLive } from './live.js'
+import { clearLive, liveSnapshot, subscribeLive } from './live.js'
 import {
   activateEnvironment,
   applySuggestion,
@@ -165,7 +165,7 @@ function handleEvents(req, res, clients) {
   const store = loadStore()
   res.write('retry: 2000\n\n')
   send('state', { revision: store.revision, domains: [], projectId: null, at: store.updatedAt })
-  send('runs', { runs: listActiveRuns() })
+  send('runs', { runs: listActiveRuns(projectId) })
   send('live', liveSnapshot(projectId))
   const unsubscribe = subscribe((event) => {
     try {
@@ -272,8 +272,15 @@ export function createHandler(options = {}) {
         return
       }
 
-      if (suffix === '/live' && method === 'GET') {
-        writeJson(res, 200, { ok: true, ...liveSnapshot(query.get('projectId') || '') })
+      if (suffix === '/live' && (method === 'GET' || method === 'DELETE')) {
+        const projectId = query.get('projectId') || ''
+        const sessionId = query.get('sessionId') || ''
+        if (method === 'DELETE') {
+          const result = clearLive({ projectId, sessionId })
+          writeJson(res, 200, { ok: true, ...result, ...liveSnapshot(projectId) })
+          return
+        }
+        writeJson(res, 200, { ok: true, ...liveSnapshot(projectId) })
         return
       }
 

@@ -32,6 +32,18 @@ export function subscribeLive(listener) {
   return () => listeners.delete(listener)
 }
 
+export function clearLive(filter = {}) {
+  const projectId = typeof filter.projectId === 'string' ? filter.projectId : ''
+  const sessionId = typeof filter.sessionId === 'string' ? filter.sessionId : ''
+  const before = events.length
+  events = events.filter((event) => {
+    if (projectId !== '' && event.projectId && event.projectId !== projectId) return true
+    if (sessionId !== '' && event.sessionId && event.sessionId !== sessionId) return true
+    return false
+  })
+  return { cleared: before - events.length, remaining: events.length }
+}
+
 export function liveSnapshot(projectId) {
   const filter = typeof projectId === 'string' ? projectId : ''
   const selected = filter === ''
