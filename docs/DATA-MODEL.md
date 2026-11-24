@@ -39,6 +39,19 @@
 
 `revision` 每次落盘 +1，用于 `GET /state?since=` 的 304 与 SSE 推送。
 
+## 实时活动（live feed，不持久化）
+
+右侧栏的实时节点来自一层独立的内存 feed，**不写入 store.json**，因此没有 schema 变更：
+
+| 事件 | 字段 |
+| --- | --- |
+| request start / end | `kind:request`、`id`、`projectId` / `projectName`、`sessionId`、`method`、`url`（已脱敏）、`name`、`phase`；end 另有 `status` / `ms` / `ok` / `code` / `error` |
+| run start / step / end | `kind:run`、`runId`、`projectId` / `flowId`、`sessionId`、`flowName` 或 `suiteName`、`total`、`steps`；步骤只保留方法、URL、阶段、状态、耗时与错误码 |
+
+- 只保留展示元数据：不保存请求/响应正文、请求头、认证信息或变量明文；URL query 在发布前经过 `redactUrl`。
+- 总量上限 120 条，快照返回最近 80 条；客户端按 session 过滤，旧事件没有 sessionId 时保持可见。
+- 这是有意的临时数据：宿主重启或插件重载即清空，不提供历史查询接口。
+
 ## Project
 
 | 字段 | 说明 |

@@ -2,6 +2,8 @@
 
 七个工具都在插件 `apply()` 时注册；每个工具声明 `parameters`（JSON Schema）与 `output.schema`，`render` 返回一段文本摘要供模型直接阅读。
 
+agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_test`（run）时，宿主还会发布只含元数据的 live 事件；DSH 客户端据此自动展开原生右侧栏的「实时接口」页签，并按当前会话过滤。事件不保存正文、请求头或密钥，URL 在进入 feed 前脱敏；这是展示层，不改变工具返回或运行引擎。
+
 ## http_visual_send
 
 发送一个请求，自动落历史。二选一：

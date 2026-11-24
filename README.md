@@ -12,10 +12,10 @@ dsh plugin --profile desktop add link:C:/workspace/dsh-http-request-visual
 
 # 或发布包
 npm pack
-dsh plugin --profile desktop add dsh-http-request-visual-0.5.0.tgz
+dsh plugin --profile desktop add dsh-http-request-visual-0.6.0.tgz
 ```
 
-安装后重启 DeepSeek Harness，侧边栏出现「接口台」。要求 DSH >= 0.2.2-rc.5；当前按已安装桌面版 DSH 0.2.2-rc.5 验证。
+安装后重启 DeepSeek Harness，侧边栏出现「接口台」。要求 DSH >= 0.2.2-rc.5；当前按已安装桌面版 DSH 0.2.2-rc.5 验证。0.6.0 起，agent 调用接口台工具时还会自动展开 DSH 原生右侧栏的「实时接口」页签。
 
 如果安装后侧边栏没有出现，检查 `~/.dsh/profiles/desktop/package.json` 的依赖与 `dsh.profile.bundles` 是否包含 `dsh-http-request-visual`，然后重启应用。
 
@@ -60,6 +60,13 @@ dsh plugin --profile desktop add dsh-http-request-visual-0.5.0.tgz
 5. 顶栏「记忆建议」逐条列出缺少稳定 key 或 tags 的资产，确认后才写入；不会自动改数据。
 6. 窄窗口（≤980px）下检查器收起，运行抽屉变成底部 Sheet。
 
+## 右侧栏实时接口
+
+1. 不需要打开「接口台」页面：agent 调用 `http_visual_send`、`http_visual_flow` 或 `http_visual_test` 时，DSH 原生右侧栏自动展开「实时接口」页签。
+2. 直连请求显示方法、名称、路径、状态码、耗时与相对时间；流程/套件运行显示名称、步数与每一步的方法、名称、状态和耗时。
+3. 只有展示元数据：不保存请求/响应正文、请求头或密钥；URL query 中的 `token`、`key`、`password` 等在进入 feed 前已脱敏。
+4. 面板按当前 DSH 会话隔离，「清空」只清当前会话；事件只保存在内存（最近 120 条），宿主重启即清空。
+
 ## 空间与业务图
 
 1. 侧边栏切到「业务图」，选一个流程。画布上实线是流程顺序边（带步骤号），紫色虚线是提取变量到下游 `{{var}}` 的依赖边，右侧泳道是尚未编排进流程的请求。
@@ -86,6 +93,7 @@ dsh plugin --profile desktop add dsh-http-request-visual-0.5.0.tgz
 - **记忆建议**：扫描缺少稳定 key/tags 的请求、用例与套件，给出基于方法/路径/名称的候选，逐条人工确认后应用；不自动改数据。
 - **业务图**：React Flow + dagre 自动布局，步骤/接口两种视图（同一请求重复出现可聚合），顺序边/变量边/未编排泳道；实时与回放共用同一时间线（暂停/恢复/scrubber），可直接载入当前流程最近 20 次历史运行并回放，节点显示状态、耗时与提取变量实际值；布局、人工标注与静音边持久化，带 `layoutRev` 乐观锁。
 - **互操作**：cURL 导入/导出（保留 `{{var}}`）、Postman v2.1 collection 导入。
+- **右侧栏实时接口**：DSH 原生 sidebar 伴随面板，agent 调用接口台工具时自动展开；请求与运行步骤实时出现，只含元数据并在进入 feed 前脱敏，按会话隔离、不持久化。
 - **零遥测**：除你显式发送的请求外，不向外发任何数据。
 
 ## Agent 工具

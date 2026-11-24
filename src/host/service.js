@@ -35,9 +35,10 @@ import {
   resolveSessionCwd,
 } from './projects.js'
 import { randomUUID } from 'node:crypto'
-import { clone, isObject, isSensitiveHeader, nextOrder, normalizeRows, normalizeVariableRows, nowIso, redactHeaderValue, str, uniqueName } from './util.js'
+import { clone, isObject, isSensitiveHeader, nextOrder, normalizeRows, normalizeVariableRows, nowIso, redactHeaderValue, redactUrl, str, uniqueName } from './util.js'
 import { executeRequest, historyResponseSample } from './engine.js'
 import { importPostman } from './postman.js'
+import { publishLive } from './live.js'
 import { buildSuggestions } from './suggestions.js'
 
 export { resolveSessionCwd }
@@ -182,18 +183,60 @@ export async function performSend(options) {
     request = normalizeRequest({ ...requestInput, projectId: project.id })
   }
   const store = loadStore()
-  const result = await executeRequest({
-    request,
-    store,
+  const live = source === 'agent'
+  const liveStartedAt = Date.now()
+  const liveBase = {
+    kind: 'request',
+    id: request.id,
     projectId: project.id,
-    environmentId: environment,
-    overrides: variables,
-    timeoutMs,
-    followRedirects,
-    verifyTls,
-    allowPrivateNetwork,
-    signal,
-  })
+    projectName: project.name,
+    sessionId: sessionId || '',
+    method: request.method,
+    url: redactUrl(request.url),
+    name: request.name,
+  }
+  if (live) publishLive({ ...liveBase, phase: 'start' })
+  let result
+  try {
+    result = await executeRequest({
+      request,
+      store,
+      projectId: project.id,
+      environmentId: environment,
+      overrides: variables,
+      timeoutMs,
+      followRedirects,
+      verifyTls,
+      allowPrivateNetwork,
+      signal,
+    })
+  } catch (error) {
+    if (live) {
+      publishLive({
+        ...liveBase,
+        phase: 'end',
+        status: null,
+        ms: Date.now() - liveStartedAt,
+        ok: false,
+        code: (error && error.code) || 'request_failed',
+        error: (error && error.message) || '请求失败',
+      })
+    }
+    throw error
+  }
+  if (live) {
+    const response = result && result.response ? result.response : null
+    publishLive({
+      ...liveBase,
+      url: redactUrl(result && result.request ? result.request.url : request.url),
+      phase: 'end',
+      status: response ? response.status : null,
+      ms: response && typeof response.ms === 'number' ? response.ms : Date.now() - liveStartedAt,
+      ok: result.ok === true,
+      code: result.ok === true ? null : (result.code || 'http_error'),
+      error: result.ok === true ? null : (result.message || null),
+    })
+  }
   const recorded = await mutate((draft) => {
     const entry = appendHistory(draft, buildHistory(project.id, request, requestId, result, source, sessionId))
     return { historyId: entry.id, revision: draft.revision }

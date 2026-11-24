@@ -39,7 +39,7 @@ function loadBundle() {
   return config
 }
 
-test('client bundle registers the module and two slots', () => {
+test('client bundle registers the module, page slots and the live sidebar tab', () => {
   let config = null
   const React = {
     createElement: (type, props, ...children) => ({ type, props, children }),
@@ -79,7 +79,7 @@ test('client bundle registers the module and two slots', () => {
   const registrations = []
   const slots = {
     inject(name, callback) {
-      assert.ok(['sidebar.panellist', 'main'].includes(name))
+      assert.ok(['sidebar.panellist', 'main', 'sidebar.right.pane.tab'].includes(name))
       callback()
       return () => {}
     },
@@ -89,8 +89,30 @@ test('client bundle registers the module and two slots', () => {
     },
   }
   const localeCalls = []
+  const liveTabs = []
+  const right = {
+    mounted: { getSnapshot: () => 'session-1', subscribe: () => () => {} },
+    openTab() {},
+    toggleExpanded() {},
+  }
+  const sidebarTabs = {
+    register(definition) {
+      liveTabs.push(definition)
+      return () => {}
+    },
+  }
   const ctx = {
     get(name) { return name === 'slots' ? slots : undefined },
+    inject(names, callback) {
+      assert.deepEqual(Array.from(names), ['sidebarRightTabs', 'sidebarRight'])
+      return callback({
+        get(name) {
+          if (name === 'sidebarRightTabs') return sidebarTabs
+          if (name === 'sidebarRight') return right
+          return undefined
+        },
+      })
+    },
     effect(fn) { return fn() },
     locale: { register(namespace, table) { localeCalls.push({ namespace, table }) } },
   }
@@ -110,4 +132,13 @@ test('client bundle registers the module and two slots', () => {
   assert.ok(main, 'main view must be registered')
   assert.equal(main.definition.key, 'http-request-visual')
   assert.equal(typeof main.component, 'function')
+  const live = registrations.find((item) => item.definition.name === 'sidebar.right.pane.tab')
+  assert.ok(live, 'live sidebar body must be registered')
+  assert.equal(live.definition.key, 'http-request-visual-live')
+  assert.equal(typeof live.component, 'function')
+  assert.equal(liveTabs.length, 1)
+  assert.equal(liveTabs[0].id, 'http-request-visual-live')
+  assert.equal(liveTabs[0].kind, 'http-request-visual-live')
+  assert.equal(liveTabs[0].keepMounted, true)
+  assert.ok(typeof liveTabs[0].title() === 'string' && liveTabs[0].title().length > 0)
 })

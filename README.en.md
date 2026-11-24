@@ -11,7 +11,7 @@ dsh plugin link C:/workspace/dsh-http-request-visual
 dsh plugin add dsh-http-request-visual
 ```
 
-Restart the web UI, then open **API Console** in the sidebar. Requires DSH >= 0.2.2-rc.5; verified against the installed desktop 0.2.2-rc.5.
+Restart the web UI, then open **API Console** in the sidebar. Requires DSH >= 0.2.2-rc.5; verified against the installed desktop 0.2.2-rc.5. Since 0.6.0, agent tool calls also expand the native DSH right sidebar and open its **Live requests** tab.
 
 ## First request
 
@@ -52,6 +52,13 @@ Cases and suites reuse the same run engine and run records as flows; agents can 
 5. **Suggestions** in the top bar proposes missing stable keys and tags for requests/cases/suites; each proposal is applied only after confirmation.
 6. At ≤980px the inspector hides and the drawer becomes a bottom sheet.
 
+## Live requests in the DSH right sidebar
+
+1. The API Console page does not need to be open: when an agent calls `http_visual_send`, `http_visual_flow` or `http_visual_test`, the native DSH right sidebar expands and activates the **Live requests** tab.
+2. Direct calls show method, name, path, status, duration and relative time; flow/suite runs show their name, step count and each step's method, name, status and duration.
+3. Metadata only: request/response bodies, headers and secrets are never stored or shown. Query values named like a token/key/password are redacted before they reach the feed.
+4. The panel is isolated per DSH session; **Clear** only clears the current session. Events live in memory (latest 120) and disappear when the host restarts.
+
 ## Spaces and the business graph
 
 1. Switch the sidebar to **Graph** and pick a flow. Solid edges are flow order (with step numbers), violet dashed edges are extracted variables consumed by later `{{var}}` references, and the right lane holds requests not yet in the flow.
@@ -79,6 +86,7 @@ The graph is not a low-code workflow platform: no conditions, branches, parallel
 - Memory on requests, cases and suites: `key`, `tags`, `status`, `notes` and `lastVerifiedAt` (written only by passing runs); the project memory summary lists recent changes, failures and stale assets.
 - Memory suggestions: missing stable keys and tags are proposed from method, path and name, then applied one at a time after confirmation; nothing is written automatically.
 - Business graph: React Flow + dagre layout, step/request views (repeated requests aggregate), sequence/variable edges, unplanned lane, and one shared timeline for live runs and replay (pause, resume, scrubber, load any of the latest 20 runs of the flow) with status, timing and extracted values on nodes; layout, annotations and mutes persist with `layoutRev` optimistic locking.
+- **Live requests in the native right sidebar**: agent tool calls expand a companion panel with request and run-step metadata, redacted before publishing, scoped per DSH session and never persisted.
 - Secrets are masked in every read path; store file is 0600.
 
 ## Agent tools

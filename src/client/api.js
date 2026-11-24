@@ -51,6 +51,9 @@ export const api = {
   state(since) {
     return request('/state' + query({ since }))
   },
+  live(projectId) {
+    return request('/live' + query({ projectId }))
+  },
   health() {
     return request('/health')
   },

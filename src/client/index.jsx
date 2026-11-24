@@ -5,8 +5,11 @@ import { App } from './App.jsx'
 import { Icon } from './components/ui.jsx'
 import { registerLocale, t } from './i18n.js'
 import { CLIENT_ID, PANEL_ID, PANEL_ORDER } from './constants.js'
+import { LiveSidebar } from './components/LiveSidebar.jsx'
+import { startLiveBridge } from './liveBridge.js'
 
 const h = React.createElement
+const LIVE_KIND = 'http-request-visual-live'
 
 export const inject = ['slots', 'locale']
 
@@ -39,4 +42,73 @@ export function apply(ctx) {
       if (typeof disposePanel === 'function') disposePanel()
     }
   })
+  // The native right sidebar is optional: older DSH hosts, or a host without
+  // the sidebar-right services, still get the full page plugin.
+  if (typeof ctx.inject === 'function') {
+    let seat = null
+    try {
+      seat = ctx.inject(['sidebarRightTabs', 'sidebarRight'], (injected) => {
+        const tabs = injected.sidebarRightTabs || (injected && typeof injected.get === 'function' ? injected.get('sidebarRightTabs') : null)
+        const right = injected.sidebarRight || (injected && typeof injected.get === 'function' ? injected.get('sidebarRight') : null)
+        if (!tabs || typeof tabs.register !== 'function') return () => {}
+        let disposed = false
+        const scope = typeof injected.effect === 'function' ? injected : ctx
+        scope.effect(() => {
+          const disposeType = tabs.register({
+            id: LIVE_KIND,
+            kind: LIVE_KIND,
+            keepMounted: true,
+            title: () => t('liveTitle'),
+          })
+          return () => {
+            if (typeof disposeType === 'function') disposeType()
+          }
+        })
+        scope.effect(() => {
+          const disposeBody = slots.inject('sidebar.right.pane.tab', () => slots.register({
+            name: 'sidebar.right.pane.tab',
+            key: LIVE_KIND,
+            inject: (sessionId) => ({
+              sessionId,
+              onCollapse: () => {
+                try {
+                  if (right && typeof right.toggleExpanded === 'function') right.toggleExpanded()
+                } catch {
+                  /* the host may not expose pane controls */
+                }
+              },
+            }),
+          }, LiveSidebar))
+          return () => {
+            if (typeof disposeBody === 'function') disposeBody()
+          }
+        })
+        const stopBridge = startLiveBridge(injected, LIVE_KIND)
+        return () => {
+          if (disposed) return
+          disposed = true
+          if (typeof stopBridge === 'function') stopBridge()
+        }
+      })
+    } catch {
+      seat = null
+    }
+    if (typeof seat === 'function') {
+      ctx.effect(() => () => {
+        try {
+          seat()
+        } catch {
+          /* already disposed */
+        }
+      })
+    } else if (seat && typeof seat.dispose === 'function') {
+      ctx.effect(() => () => {
+        try {
+          seat.dispose()
+        } catch {
+          /* already disposed */
+        }
+      })
+    }
+  }
 }

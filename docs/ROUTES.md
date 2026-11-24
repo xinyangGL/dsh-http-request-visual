@@ -16,7 +16,8 @@
 | GET | /health | `{ ok, name, version, clientBuilt, stats }` |
 | GET | /bootstrap?cwd= | 启动数据：项目列表、按 cwd 提议/创建的项目、store、历史、健康状态 |
 | GET | /state?since= | `since` 等于当前 revision 时 304，否则返回 store + revision |
-| GET | /events | SSE；首帧 `event: state`，随后 `event: runs`（当前活动运行摘要）与 `event: run`（`run.start` / `run.step.start` / `run.step` / `run.cancel` / `run.end`），15s 心跳；最多 20 连接 |
+| GET | /events | SSE；连接时先发 `event: state`、`event: runs`（当前活动运行摘要）与 `event: live`（实时活动快照），随后推送 `state` / `run`（`run.start` / `run.step.start` / `run.step` / `run.cancel` / `run.end`）/ `live`，15s 心跳；最多 20 连接 |
+| GET | /live?projectId= | 右侧栏实时活动快照：内存中最近 80 条事件（总量上限 120），可按项目过滤；只含展示元数据，URL 已脱敏，重启清空 |
 | GET/POST | /projects | 列表 / 创建（`cwd`、`name`；同路径幂等） |
 | PATCH/DELETE | /projects/:id | 改名 / 删除（DELETE 需 `?confirm=1`） |
 | GET/POST | /collections | 集合列表 / 创建 |

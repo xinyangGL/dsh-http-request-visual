@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.6.0 - 2026-11-24
+
+- Native DSH right-sidebar live activity: agent calls to `http_visual_send`,
+  `http_visual_flow` runs and `http_visual_test` runs publish metadata-only
+  events. The client bridge opens the `http-request-visual-live` tab through
+  `ctx.sidebarRight`, which expands the native right sidebar, instead of
+  requiring the plugin page to be open.
+- The live tab shows direct agent request cards (method, name, path, status,
+  duration, relative time, error) and run groups (flow/suite name, total,
+  status, per-step method/name/status/duration). Request and response bodies,
+  headers, query values and secrets are never published; URLs are redacted
+  before they enter the feed, so a query such as `?token=secret` renders as
+  `?token=***`.
+- `GET /live?projectId=` returns the in-memory snapshot (latest 80 events,
+  120 total) and `GET /events` now sends a `live` frame on connect and on every
+  new event. The feed is intentionally ephemeral: restarting the host clears it.
+- Live updates are scoped to the DSH session that owns the sidebar pane, so two
+  sessions do not see each other's traffic. "Clear" removes only the current
+  session's nodes. Older events without a session id remain visible for
+  compatibility.
+- First-load robustness: the sidebar can report a mounted session slightly
+  before its pane surface is ready. The bridge retries `openTab` every 400ms
+  (at most 10 times) instead of dropping the first agent call, and stops
+  retrying once the tab opens.
+- Live store hardening: replayed `run.start` snapshots are idempotent,
+  `run.end` preserves each step's original start time, and queued / not-run /
+  skipped / cancelled phases are classified consistently during live updates.
+- Tests: 87 cases across 10 files, adding six live-feed/client cases and an
+  agent live-feed route case (request start/end, secret redaction, project
+  filter, session-scoped clear and run replay).
+
 ## 0.5.0 - 2026-11-24
 
 - Canvas run history: the graph toolbar now lists the latest 20 runs of the

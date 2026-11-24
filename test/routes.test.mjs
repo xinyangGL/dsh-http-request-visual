@@ -33,6 +33,7 @@ const targetPort = target.address().port
 const targetBase = 'http://127.0.0.1:' + targetPort
 
 const { createHandler } = await import('../src/host/routes.js')
+const { performSend } = await import('../src/host/service.js')
 const plugin = http.createServer(createHandler({ version: '0.0.0-test' }))
 await new Promise((resolve) => plugin.listen(0, '127.0.0.1', resolve))
 const base = 'http://127.0.0.1:' + plugin.address().port
@@ -171,6 +172,41 @@ test('send runs assertions and records history', async () => {
   assert.equal(entry.source, 'panel')
   assert.equal(entry.status, 200)
   assert.equal(entry.response.bodyText.includes('"id":"u1"'), true)
+})
+
+test('live feed receives agent requests without response bodies', async () => {
+  const out = await performSend({ requestId, projectRef: projectId, source: 'agent', sessionId: 'session-live' })
+  assert.equal(out.result.response.status, 200)
+  const live = await call('/live?projectId=' + projectId)
+  assert.equal(live.status, 200)
+  assert.equal(live.json.ok, true)
+  const start = live.json.events.find((event) => event.kind === 'request' && event.phase === 'start')
+  assert.ok(start)
+  assert.equal(start.id, requestId)
+  assert.equal(start.sessionId, 'session-live')
+  assert.equal(start.method, 'GET')
+  assert.equal(start.url, targetBase + '/json')
+  const end = live.json.events.find((event) => event.kind === 'request' && event.phase === 'end')
+  assert.ok(end)
+  assert.equal(end.status, 200)
+  assert.equal(end.ok, true)
+  assert.equal(typeof end.ms, 'number')
+  assert.equal(end.body, undefined)
+  assert.equal(end.response, undefined)
+
+  await performSend({
+    projectRef: projectId,
+    source: 'agent',
+    request: { method: 'GET', url: targetBase + '/json?token=secret&x=1' },
+  })
+  const redacted = (await call('/live?projectId=' + projectId)).json.events
+    .filter((event) => event.kind === 'request' && event.phase === 'start')
+    .at(-1)
+  assert.equal(redacted.url, targetBase + '/json?token=***&x=1')
+  assert.equal(redacted.url.includes('secret'), false)
+  const other = await call('/live?projectId=missing-project')
+  assert.equal(other.status, 200)
+  assert.equal(other.json.events.length, 0)
 })
 
 test('state returns 304 when the revision is current', async () => {
