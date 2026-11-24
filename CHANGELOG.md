@@ -17,7 +17,8 @@
 - The HTML summary keeps `not run`, `cancelled`, `queued`, `running` and
   `pending` as distinct metrics (only rendered when non-zero) instead of
   folding them into an "other" bucket, so a stop-on-failure report shows the
-  steps that never ran.
+  steps that never ran. In-flight phases (`sending`, `delaying`, `running`)
+  map to "running", not "pending".
 - `--format` now accepts `json | junit | html`; the exit codes are unchanged
   (0 passed, 1 failed/cancelled/interrupted, 2 usage or runtime error).
 - Compatibility verified against the installed DeepSeek Harness desktop

@@ -30,6 +30,7 @@ function stepOutcome(step) {
   if (step.cancelled === true) return 'cancelled'
   if (step.skipped === true) return 'skipped'
   if (step.queued === true) return 'queued'
+  if (step.phase === 'sending' || step.phase === 'delaying' || step.phase === 'running') return 'running'
   if (step.ok === true) return 'passed'
   if (step.ok === false) return 'failed'
   return 'pending'

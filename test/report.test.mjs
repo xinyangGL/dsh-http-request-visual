@@ -91,6 +91,18 @@ function fixture() {
         reason: 'dependency failed',
         assertions: null,
       },
+      {
+        index: 4,
+        stepId: 's_running',
+        name: 'Running step',
+        method: 'GET',
+        url: 'https://example.test/running',
+        phase: 'sending',
+        queued: false,
+        ok: null,
+        ms: 5,
+        assertions: null,
+      },
     ],
   }
 }
@@ -110,11 +122,12 @@ test('HTML report is self-contained and escapes every dynamic field', () => {
 
 test('HTML report shows summary, baseline, comparison, flake and step outcomes', () => {
   const html = renderHtmlReport(fixture())
-  assert.match(html, /<span>总步骤<\/span><strong>4<\/strong>/)
+  assert.match(html, /<span>总步骤<\/span><strong>5<\/strong>/)
   assert.match(html, /<span>通过<\/span><strong>1<\/strong>/)
   assert.match(html, /<span>失败<\/span><strong>1<\/strong>/)
   assert.match(html, /<span>跳过<\/span><strong>1<\/strong>/)
   assert.match(html, /<span>未运行<\/span><strong>1<\/strong>/)
+  assert.match(html, /<span>运行中<\/span><strong>1<\/strong>/)
   assert.doesNotMatch(html, /<span>其他<\/span>/)
   assert.match(html, /run_baseline/)
   assert.match(html, /新增失败/)
