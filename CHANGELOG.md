@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.1 - 2026-11-24
+
+- `http_visual_context` now registers a new workspace on first use instead of
+  returning `project_required`; an explicit unknown project name still returns
+  `project_not_found`.
+- The plugin page prefers the project of the live agent activity when it
+  boots, then falls back to the remembered project and the most recently seen
+  one.
+- Tests: 84 cases across 10 files. Bundle: 213793 bytes, sha256
+  `b198f293cc26756ebe422a6be306a695ffefd3ffbee91e6ba02f30eb5c199e44`.
+
 ## 0.8.0 - 2026-11-24
 
 - Add a resident **Live requests** action to the DSH session header, so the

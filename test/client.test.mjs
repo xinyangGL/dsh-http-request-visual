@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import vm from 'node:vm'
+import { preferredProject } from '../src/client/model.js'
 
 const code = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
 
@@ -141,4 +142,15 @@ test('client bundle registers the module, page slots and the live sidebar tab', 
   assert.equal(liveTabs[0].kind, 'http-request-visual-live')
   assert.equal(liveTabs[0].keepMounted, true)
   assert.ok(typeof liveTabs[0].title() === 'string' && liveTabs[0].title().length > 0)
+})
+
+test('preferred project follows the live agent project', () => {
+  const projects = [
+    { id: 'p_demo', lastSeenAt: '2026-01-01T00:00:00Z' },
+    { id: 'p_agent', lastSeenAt: '2026-02-01T00:00:00Z' },
+  ]
+  assert.equal(preferredProject(projects, 'p_demo', 'p_agent').id, 'p_agent')
+  assert.equal(preferredProject(projects, 'p_demo', 'p_missing').id, 'p_demo')
+  assert.equal(preferredProject(projects, 'p_missing', '').id, 'p_agent')
+  assert.equal(preferredProject([], 'p_demo', 'p_agent'), null)
 })

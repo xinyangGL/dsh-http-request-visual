@@ -258,3 +258,22 @@ test('flow save accepts inline request objects and reuses them', async () => {
   assert.equal(missing.ok, false)
   assert.equal(missing.code, 'request_url_required')
 })
+
+test('context registers a new workspace on first use', async () => {
+  const fresh = path.join(root, 'fresh-workspace')
+  fs.mkdirSync(fresh, { recursive: true })
+  const contextTool = tools.get('http_visual_context')
+  const first = await contextTool.execute({ project: fresh }, exec)
+  assert.equal(first.ok, true)
+  assert.match(first.project.id, /^p_/)
+  assert.match(first.project.path.replace(/\\/g, '/'), /fresh-workspace$/)
+  assert.equal(first.counts.requests, 0)
+
+  const second = await contextTool.execute({ project: fresh }, exec)
+  assert.equal(second.ok, true)
+  assert.equal(second.project.id, first.project.id)
+
+  const missing = await contextTool.execute({ project: 'no-such-project-key' }, exec)
+  assert.equal(missing.ok, false)
+  assert.equal(missing.code, 'project_not_found')
+})

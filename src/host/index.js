@@ -4,6 +4,7 @@
 // so a request sent by an agent and one sent from the UI produce identical
 // history records, assertions and store commits.
 
+import path from 'node:path'
 import { loadStore, publicFlow, publicRequest, publicRunSummary, StoreError } from './store.js'
 import {
   contextSummary,
@@ -683,6 +684,10 @@ function makeFlowTool(ctx) {
   }
 }
 
+function isWorkspacePath(value) {
+  return path.isAbsolute(value) || value === '~' || value.startsWith('~/') || value.startsWith('~\\') || value.startsWith('./') || value.startsWith('../')
+}
+
 function makeContextTool(ctx) {
   return {
     name: 'http_visual_context',
@@ -692,7 +697,7 @@ function makeContextTool(ctx) {
       type: 'object',
       additionalProperties: false,
       properties: {
-        project: { type: 'string', description: '项目 id、项目名或工作区路径；省略时使用当前会话工作区' },
+        project: { type: 'string', description: '项目 id、项目名或工作区路径；省略时使用当前会话工作区，首次访问会自动登记该项目' },
         query: { type: 'string', description: '可选：只补充与该关键词相关的资产' },
         tags: { type: 'array', items: { type: 'string' }, description: '可选：只补充带这些 tag 的资产' },
       },
@@ -704,9 +709,13 @@ function makeContextTool(ctx) {
         const cwd = await sessionCwd(ctx, exec)
         const store = loadStore()
         const explicit = typeof args.project === 'string' && args.project.trim() !== '' ? args.project.trim() : ''
-        const project = explicit !== '' ? findProject(store, explicit) : (cwd !== '' ? findProject(store, cwd) : null)
+        let project = explicit !== '' ? findProject(store, explicit) : (cwd !== '' ? findProject(store, cwd) : null)
         if (project === null) {
-          return failure(new StoreError('project_required', '请提供 project（项目 id、名称或工作区路径）', 400))
+          const workspace = explicit !== '' ? (isWorkspacePath(explicit) ? explicit : '') : cwd
+          if (workspace === '') {
+            return failure(new StoreError('project_not_found', '项目不存在: ' + explicit + '；可改传工作区路径自动登记', 404))
+          }
+          project = (await ensureProjectByCwd(workspace)).project
         }
         const summary = contextSummary(project.id)
         let text = summary.text

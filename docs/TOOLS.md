@@ -114,7 +114,7 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 
 | 参数 | 类型 | 说明 |
 | --- | --- | --- |
-| project | string | 项目 id、名称或工作区路径；省略时按会话工作区 |
+| project | string | 项目 id、名称或工作区路径；省略时按会话工作区。首次访问的工作区会自动登记为项目 |
 | query | string | 可选：只补充匹配的接口/用例/套件 |
 | tags | string[] | 可选：只补充带这些 tag 的资产 |
 

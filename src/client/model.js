@@ -3,6 +3,12 @@ import { t } from './i18n.js'
 export const EMPTY_BODY = { type: 'none', raw: '', rawLanguage: 'json', urlencoded: [], formdata: [], binaryBase64: '' }
 export const EMPTY_AUTH = { type: 'none', token: '', username: '', password: '', key: '', value: '', in: 'header' }
 
+export function preferredProject(projects, stored, live) {
+  const list = Array.isArray(projects) ? projects : []
+  const sorted = list.slice().sort((a, b) => String(b.lastSeenAt || b.updatedAt || '').localeCompare(String(a.lastSeenAt || a.updatedAt || '')))
+  return list.find((item) => item.id === live) || list.find((item) => item.id === stored) || sorted[0] || null
+}
+
 export function emptyRequest(projectId) {
   return {
     id: '',

@@ -1,13 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './api.js'
-import { emptyFlow, emptyFlowStep, fromServerFlow, emptyRequest, fromServer, toServer, flowSignature, activeRunForFlow, emptyCase, fromServerCase, emptySuite, fromServerSuite } from './model.js'
+import { emptyFlow, emptyFlowStep, fromServerFlow, emptyRequest, fromServer, toServer, flowSignature, activeRunForFlow, emptyCase, fromServerCase, emptySuite, fromServerSuite, preferredProject } from './model.js'
 import { t } from './i18n.js'
 import { STORAGE } from './constants.js'
-
-function latestProject(projects) {
-  const sorted = (projects || []).slice().sort((a, b) => String(b.lastSeenAt || b.updatedAt || '').localeCompare(String(a.lastSeenAt || a.updatedAt || '')))
-  return sorted[0] || null
-}
+import { getLiveProjectId } from './liveStore.js'
 
 export function useApp() {
   const [booting, setBooting] = useState(true)
@@ -217,7 +213,7 @@ export function useApp() {
           stored = ''
         }
         const projects = boot.state.projects || []
-        const chosen = projects.find((item) => item.id === stored) || latestProject(projects)
+        const chosen = preferredProject(projects, stored, getLiveProjectId())
         const pid = chosen ? chosen.id : ''
         projectRef.current = pid
         setProjectId(pid)

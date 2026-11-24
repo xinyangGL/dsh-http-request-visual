@@ -63,10 +63,10 @@ Agent 用 curl 调接口，结果只留在对话里：看不到请求长什么�
 在 DSH 插件市场安装「接口台」，或：
 
 ```bash
-dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.8.0.tgz
+dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.8.1.tgz
 ```
 
-安装后重启 DSH。插件页面在左侧「接口台」，实时面板在会话右侧栏，也会在 agent 调用时自动打开。
+安装后重启 DSH。插件页面在左侧「接口台」，实时面板在会话右侧栏，也会在 agent 调用时自动打开。0.8.1 起，首次在新工作区调用 `http_visual_context` 会自动登记项目。
 
 ## 安全与隐私
 
@@ -88,4 +88,4 @@ dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.8.0
 
 ---
 
-版本 0.8.0 · 测试 82 项 · 客户端 bundle 213736 bytes
+版本 0.8.1 · 测试 84 项 · 客户端 bundle 213793 bytes

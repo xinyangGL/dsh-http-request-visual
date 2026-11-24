@@ -18,10 +18,10 @@ dsh plugin --profile desktop add link:C:/workspace/dsh-http-request-visual
 
 # or from a packed tarball (use an absolute path; the command runs in the profile directory)
 npm pack
-dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.8.0.tgz
+dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.8.1.tgz
 ```
 
-Restart the web UI, then open **API Console** in the sidebar. Requires DSH >= 0.2.2-rc.5; verified against the installed desktop 0.2.2-rc.5. Since 0.6.0, agent tool calls also expand the native DSH right sidebar and open its **Live requests** tab; since 0.6.1 the panel follows the DSH light/dark theme, and Clear lives in the panel header. Since 0.7.0 the React Flow business-graph canvas is gone; flow editing, run timelines and run history remain. Since 0.8.0 a resident **Live requests** action sits in the session header, the panel switches between this session and all sessions, and agent flow steps can pass an inline request; flow runs also stream into the panel.
+Restart the web UI, then open **API Console** in the sidebar. Requires DSH >= 0.2.2-rc.5; verified against the installed desktop 0.2.2-rc.5. Since 0.6.0, agent tool calls also expand the native DSH right sidebar and open its **Live requests** tab; since 0.6.1 the panel follows the DSH light/dark theme, and Clear lives in the panel header. Since 0.7.0 the React Flow business-graph canvas is gone; flow editing, run timelines and run history remain. Since 0.8.0 a resident **Live requests** action sits in the session header, the panel switches between this session and all sessions, and agent flow steps can pass an inline request; flow runs also stream into the panel. Since 0.8.1 the first `http_visual_context` call registers a new workspace automatically, and the plugin page prefers the project of the latest agent activity.
 
 ## First request
 
