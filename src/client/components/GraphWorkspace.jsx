@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api.js'
 import { t } from '../i18n.js'
-import { formatMs, relativeTime } from '../model.js'
 import { GraphView } from './GraphView.jsx'
 import { Inspector } from './Inspector.jsx'
 import { RunDrawer } from './RunDrawer.jsx'
 import { clampCursor, isRunLive, nextCursor, runStepTotal, runViewAt } from '../timeline.js'
+import { buildHistoryOptions, runForHistory } from '../runHistory.js'
 
 const h = React.createElement
 
@@ -13,18 +13,6 @@ function replayInterval(total) {
   if (total > 12) return 40
   if (total > 6) return 120
   return 260
-}
-
-function runHistoryLabel(run) {
-  if (!run) return ''
-  const status = run.status === 'passed' ? t('flowRunPassed')
-    : run.status === 'failed' ? t('flowRunFailed')
-      : run.status === 'cancelled' ? t('flowRunCancelled')
-        : run.status === 'interrupted' ? t('flowRunInterrupted')
-          : run.status === 'running' ? t('runningFlow')
-            : run.status === 'cancelling' ? t('runCancelling')
-              : run.status
-  return [relativeTime(run.startedAt), status, formatMs(run.ms)].filter(Boolean).join(' · ')
 }
 
 export function GraphWorkspace({ app }) {
@@ -36,7 +24,7 @@ export function GraphWorkspace({ app }) {
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyRunLoading, setHistoryRunLoading] = useState(false)
   const [historyError, setHistoryError] = useState('')
-  const run = historyId !== '' ? historyRun : activeRun
+  const run = runForHistory(activeRun, historyId, historyRun)
   const runId = run && run.id ? run.id : ''
   const total = runStepTotal(run)
   const live = historyId === '' && isRunLive(activeRun)
@@ -162,13 +150,7 @@ export function GraphWorkspace({ app }) {
 
   const runView = useMemo(() => runViewAt(run, effectiveCursor), [run, effectiveCursor])
 
-  const historyOptions = useMemo(() => {
-    const options = [{ value: '', label: t('runLatest') }]
-    historyRuns.forEach((item) => {
-      if (item && item.id) options.push({ value: item.id, label: runHistoryLabel(item) })
-    })
-    return options
-  }, [historyRuns])
+  const historyOptions = useMemo(() => buildHistoryOptions(historyRuns, t('runLatest')), [historyRuns])
 
   const selectHistory = (value) => {
     const nextId = String(value || '')

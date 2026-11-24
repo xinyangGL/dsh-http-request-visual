@@ -5,6 +5,31 @@ import { pickGraphFlowId, activeRunForFlow } from '../src/client/model.js'
 import { extractEntries, extractPreview } from '../src/client/run.js'
 import { layoutGraph, NODE_WIDTH, NODE_HEIGHT } from '../src/client/graph/layout.js'
 import { aggregateRunSteps, clampCursor, isRunLive, nextCursor, runViewAt } from '../src/client/timeline.js'
+import { buildHistoryOptions, runForHistory, runHistoryLabel } from '../src/client/runHistory.js'
+
+test('run history options keep the live entry first and label each saved run', () => {
+  const now = new Date().toISOString()
+  const options = buildHistoryOptions([
+    { id: 'run_1', status: 'passed', startedAt: now, ms: 22 },
+    { id: '', status: 'failed', startedAt: now, ms: 1 },
+    null,
+    { id: 'run_2', status: 'cancelled', startedAt: now, ms: 9 },
+  ], '最近一次 / 实时')
+  assert.deepEqual(options.map((item) => item.value), ['', 'run_1', 'run_2'])
+  assert.equal(options[0].label, '最近一次 / 实时')
+  assert.match(options[1].label, /流程通过/)
+  assert.match(options[1].label, /22 ms/)
+  assert.match(options[2].label, /已取消/)
+  assert.equal(runHistoryLabel(null), '')
+})
+
+test('run history selection switches between the live run and a saved snapshot', () => {
+  const active = { id: 'run_live', status: 'running' }
+  const saved = { id: 'run_saved', status: 'passed' }
+  assert.equal(runForHistory(active, '', saved), active)
+  assert.equal(runForHistory(active, null, saved), active)
+  assert.equal(runForHistory(active, 'run_saved', saved), saved)
+})
 
 test('graph recovery prefers the flow of an active run', () => {
   const flows = [{ id: 'f_first' }, { id: 'f_live' }]

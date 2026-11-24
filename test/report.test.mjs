@@ -72,6 +72,16 @@ function fixture() {
       },
       {
         index: 2,
+        stepId: 's_not_run',
+        name: 'Not run <after failure>',
+        method: 'GET',
+        url: 'https://example.test/not-run',
+        notRun: true,
+        ms: 0,
+        assertions: null,
+      },
+      {
+        index: 3,
         stepId: 's_skip',
         name: 'Skipped step',
         method: 'GET',
@@ -100,10 +110,12 @@ test('HTML report is self-contained and escapes every dynamic field', () => {
 
 test('HTML report shows summary, baseline, comparison, flake and step outcomes', () => {
   const html = renderHtmlReport(fixture())
-  assert.match(html, /<span>总步骤<\/span><strong>3<\/strong>/)
+  assert.match(html, /<span>总步骤<\/span><strong>4<\/strong>/)
   assert.match(html, /<span>通过<\/span><strong>1<\/strong>/)
   assert.match(html, /<span>失败<\/span><strong>1<\/strong>/)
   assert.match(html, /<span>跳过<\/span><strong>1<\/strong>/)
+  assert.match(html, /<span>未运行<\/span><strong>1<\/strong>/)
+  assert.doesNotMatch(html, /<span>其他<\/span>/)
   assert.match(html, /run_baseline/)
   assert.match(html, /新增失败/)
   assert.match(html, /-120 ms/)

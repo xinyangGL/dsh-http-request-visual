@@ -3,7 +3,7 @@
 ## 运行
 
 ```bash
-npm test          # node --test，9 个文件 78 个用例
+npm test          # node --test，9 个文件 80 个用例
 npm run smoke     # 用 fake ctx 验证插件契约（7 工具 + 1 条 prefix 路由）
 npm run build     # esbuild 打包 src/client/index.jsx -> client.js
 ```
@@ -22,7 +22,7 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 | test/tools.test.mjs | 3 | fake ctx + 独立 store：`http_visual_save` 默认 upsert、create 重 key 409、key 复用不换 id；`http_visual_list` 按 tag/status/stale 过滤且默认 brief；`http_visual_context` 注入计数与文本；`http_visual_test` 运行套件，summary 不含 steps、failures/full 预算正确，action=list/report 读取同一运行 |
 | test/cli.test.mjs | 4 | 临时 store 与父进程 HTTP 服务：`bin/run-suite.mjs` 的 JSON、JUnit、HTML 文件与失败退出码；异步 spawn 避免阻塞 target server |
 | test/report.test.mjs | 3 | HTML 报告纯函数：自包含且转义所有动态字段、摘要/基线/对比/flake/步骤结果、空报告 |
-| test/graph.test.mjs | 11 | 纯函数派生：顺序边/变量边/人工边、步骤级变量间接依赖、一步骤一节点与重复步骤两节点、未编排泳道、静音顺序边与变量边、回放中只标记已执行步骤；extractEntries 的对象/旧数组/空值适配；布局保留已保存坐标、两次结果一致、200 节点链式布局耗时上限；活动运行恢复时优先选中其流程；live/回放共用时间线（clamp / next / runViewAt / aggregate）；接口视图把重复步骤聚合为单节点并合并顺序边，回放 1/3 时仍保留完整重复计数（1/2），cancelled/notRun 不记为失败 |
+| test/graph.test.mjs | 13 | 纯函数派生：顺序边/变量边/人工边、步骤级变量间接依赖、一步骤一节点与重复步骤两节点、未编排泳道、静音顺序边与变量边、回放中只标记已执行步骤；extractEntries 的对象/旧数组/空值适配；布局保留已保存坐标、两次结果一致、200 节点链式布局耗时上限；活动运行恢复时优先选中其流程；live/回放共用时间线（clamp / next / runViewAt / aggregate）；运行历史下拉的实时首项、状态/耗时标签与空 id 过滤，历史快照与实时运行的选择；接口视图把重复步骤聚合为单节点并合并顺序边，回放 1/3 时仍保留完整重复计数（1/2），cancelled/notRun 不记为失败 |
 
 ## 约定
 

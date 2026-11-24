@@ -14,13 +14,20 @@
   per-step row names and outcomes, failed assertions and errors, and variable
   names; every dynamic field is HTML-escaped. The layout supports dark mode,
   print and narrow screens, so CI can archive or publish it directly.
+- The HTML summary keeps `not run`, `cancelled`, `queued`, `running` and
+  `pending` as distinct metrics (only rendered when non-zero) instead of
+  folding them into an "other" bucket, so a stop-on-failure report shows the
+  steps that never ran.
 - `--format` now accepts `json | junit | html`; the exit codes are unchanged
   (0 passed, 1 failed/cancelled/interrupted, 2 usage or runtime error).
 - Compatibility verified against the installed DeepSeek Harness desktop
   `0.2.2-rc.5` (the plugin still requires `>=0.2.2-rc.5`).
-- Tests: 78 cases across 9 files, adding three HTML-report cases (self-contained
-  output and escaping, summary/comparison/flake rendering, empty report) and an
-  end-to-end CLI HTML file case.
+- The run-history dropdown formatting and live/snapshot selection live in
+  `src/client/runHistory.js` and are covered by pure tests; `GET /flows/:id/runs`
+  now delegates to the same `listRuns` filter as `GET /runs?flowId=`.
+- Tests: 80 cases across 9 files, adding three HTML-report cases (self-contained
+  output and escaping, summary/comparison/flake rendering, empty report), an
+  end-to-end CLI HTML file case, and two run-history cases.
 
 ## 0.4.0 - 2026-11-23
 

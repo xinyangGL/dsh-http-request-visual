@@ -1299,14 +1299,7 @@ export function getRunReport(runId, format = 'json') {
 }
 
 export function listFlowRuns(flowId, limit = 20) {
-  const store = loadStore()
-  const cap = Math.min(Math.max(Number(limit) || 20, 1), 100)
-  return (store.flowRuns || [])
-    .filter((run) => run.flowId === flowId)
-    .slice()
-    .sort((a, b) => String(b.startedAt).localeCompare(String(a.startedAt)))
-    .slice(0, cap)
-    .map(publicRunSummary)
+  return listRuns({ flowId, limit })
 }
 
 export function getFlowRun(runId) {

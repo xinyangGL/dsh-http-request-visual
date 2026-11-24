@@ -221,21 +221,27 @@ function renderStep(step, index) {
 }
 
 function renderSummary(run, steps) {
-  const counts = { passed: 0, failed: 0, skipped: 0, other: 0 }
+  const counts = { passed: 0, failed: 0, skipped: 0, 'not-run': 0, cancelled: 0, queued: 0, running: 0, pending: 0 }
   steps.forEach((step) => {
     const outcome = stepOutcome(step)
-    if (outcome === 'passed') counts.passed += 1
-    else if (outcome === 'failed') counts.failed += 1
-    else if (outcome === 'skipped') counts.skipped += 1
-    else counts.other += 1
+    if (counts[outcome] === undefined) counts.pending += 1
+    else counts[outcome] += 1
   })
   const totalMs = num(run.ms) || steps.reduce((sum, step) => sum + num(step && step.ms), 0)
+  const metrics = [
+    { label: '总步骤', value: steps.length },
+    { label: LABELS.passed, value: counts.passed, tone: 'metric-ok' },
+    { label: LABELS.failed, value: counts.failed, tone: 'metric-bad' },
+    { label: LABELS.skipped, value: counts.skipped },
+  ]
+  if (counts['not-run'] > 0) metrics.push({ label: LABELS['not-run'], value: counts['not-run'], tone: 'metric-warn' })
+  if (counts.cancelled > 0) metrics.push({ label: LABELS.cancelled, value: counts.cancelled, tone: 'metric-warn' })
+  if (counts.queued > 0) metrics.push({ label: LABELS.queued, value: counts.queued })
+  if (counts.running > 0) metrics.push({ label: LABELS.running, value: counts.running, tone: 'metric-live' })
+  if (counts.pending > 0) metrics.push({ label: LABELS.pending, value: counts.pending })
+  metrics.push({ label: LABELS.duration, value: formatMs(totalMs) })
   return '<div class="metrics">'
-    + '<div class="metric"><span>总步骤</span><strong>' + steps.length + '</strong></div>'
-    + '<div class="metric metric-ok"><span>' + escapeHtml(LABELS.passed) + '</span><strong>' + counts.passed + '</strong></div>'
-    + '<div class="metric metric-bad"><span>' + escapeHtml(LABELS.failed) + '</span><strong>' + counts.failed + '</strong></div>'
-    + '<div class="metric"><span>' + escapeHtml(LABELS.skipped) + '</span><strong>' + counts.skipped + '</strong></div>'
-    + '<div class="metric"><span>' + escapeHtml(LABELS.duration) + '</span><strong>' + escapeHtml(formatMs(totalMs)) + '</strong></div>'
+    + metrics.map((item) => '<div class="metric' + (item.tone ? ' ' + item.tone : '') + '"><span>' + escapeHtml(item.label) + '</span><strong>' + escapeHtml(item.value) + '</strong></div>').join('')
     + '</div>'
 }
 
@@ -349,12 +355,14 @@ h1 { margin: 0; font-size: 24px; line-height: 1.25; overflow-wrap: anywhere; }
 .subtitle { margin: 6px 0 0; color: var(--muted); }
 .meta { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 12px; color: var(--muted); font-size: 12px; }
 .meta strong { color: var(--text); font-weight: 600; }
-.metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-top: 20px; }
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: 10px; margin-top: 20px; }
 .metric { background: var(--soft); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
 .metric span { display: block; color: var(--muted); font-size: 11px; }
 .metric strong { display: block; margin-top: 2px; font-size: 20px; font-variant-numeric: tabular-nums; }
 .metric-ok strong { color: var(--ok); }
 .metric-bad strong { color: var(--bad); }
+.metric-warn strong { color: var(--warn); }
+.metric-live strong { color: var(--live); }
 .panel { margin-top: 16px; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; }
 h2 { margin: 0 0 12px; font-size: 15px; }
 h3 { margin: 0 0 8px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
