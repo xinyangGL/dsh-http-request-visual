@@ -256,7 +256,7 @@ function makeSendTool(ctx) {
         timeoutMs: { type: 'integer', description: '超时毫秒，默认 30000，上限 120000' },
         followRedirects: { type: 'boolean', description: '是否跟随重定向，默认 true' },
         verifyTls: { type: 'boolean', description: '是否校验 TLS 证书，默认 true' },
-        allowPrivateNetwork: { type: 'boolean', description: '是否允许访问内网地址，默认允许但会记录警告' },
+        allowPrivateNetwork: { type: 'boolean', description: '是否允许访问内网：默认仅放行回环（127/8、localhost、::1）；true 放行全部内网，false 连回环也拒绝' },
         save: { type: 'boolean', description: '发送后是否保存为可复用请求，默认 false' },
         saveName: { type: 'string', description: '保存时使用的名称' },
       },

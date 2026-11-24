@@ -17,13 +17,15 @@
   workspace path resolves to the same project as the tools.
 - Default network policy is loopback-only: `127.0.0.0/8`, `localhost` and
   `::1` work, while RFC1918, link-local/metadata (`169.254.169.254`), CGNAT and
-  IPv6 ULA are rejected unless `allowPrivateNetwork: true` is passed. Explicit
-  `false` still rejects loopback and private addresses.
+  IPv6 ULA, site-local and IPv4-mapped IPv6 are rejected unless
+  `allowPrivateNetwork: true` is passed. Every redirect hop is re-checked
+  against the same policy, so a public URL cannot 302 into an internal
+  address. Explicit `false` still rejects loopback and private addresses.
 - A single-request assertion failure is now visible in the live feed: the
   end event carries `assertions: {passed,total}`, sets `ok:false` and
   `code=assertion_failed`, and the panel shows `200 · 失败` with the reason
   instead of a green 200.
-- Tests: 81 cases across 10 files. Bundle: 213736 bytes, sha256
+- Tests: 82 cases across 10 files. Bundle: 213736 bytes, sha256
   `8ed5a5f8b2b70077110d933c61b31f06076f05220d84bf9e6b53c9476666b9b9`.
 
 ## 0.7.0 - 2026-11-24

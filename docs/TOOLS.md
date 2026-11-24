@@ -27,7 +27,7 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 | timeoutMs | number | 默认 30000，上限 120000 |
 | followRedirects | boolean | 默认 true，最多 5 跳 |
 | verifyTls | boolean | 默认 true |
-| allowPrivateNetwork | boolean | 默认仅回环（127/8、localhost、::1）；true 放行全部内网，false 连回环也拒绝 |
+| allowPrivateNetwork | boolean | 默认仅回环（127/8、localhost、::1）；true 放行全部内网，false 连回环也拒绝；重定向每一跳重新校验 |
 | save / saveName | boolean/string | 为 true 时把本次请求保存为项目请求 |
 
 返回：

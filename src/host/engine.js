@@ -64,34 +64,87 @@ function isLoopbackIpv4(host) {
   return parts.length === 4 && parts[0] === 127
 }
 
+function ipv4FromMapped(host) {
+  const value = String(host || '').toLowerCase()
+  if (!value.startsWith('::ffff:')) return ''
+  const rest = value.slice(7)
+  if (/^[0-9.]+$/.test(rest)) return rest
+  const groups = rest.split(':')
+  if (groups.length !== 2) return ''
+  const high = Number.parseInt(groups[0], 16)
+  const low = Number.parseInt(groups[1], 16)
+  if (!Number.isInteger(high) || !Number.isInteger(low) || high < 0 || high > 65535 || low < 0 || low > 65535) return ''
+  return [high >> 8, high & 255, low >> 8, low & 255].join('.')
+}
+
+function isPrivateIpv6(host) {
+  const value = String(host || '').toLowerCase()
+  if (!value.includes(':')) return false
+  if (value === '::1' || value === '::') return true
+  const mapped = ipv4FromMapped(value)
+  if (mapped !== '') return isPrivateIpv4(mapped)
+  const first = value.split(':')[0]
+  const hextet = first === '' ? 0 : Number.parseInt(first, 16)
+  if (!Number.isInteger(hextet)) return false
+  if ((hextet & 0xfe00) === 0xfc00) return true
+  if ((hextet & 0xffc0) === 0xfe80) return true
+  if ((hextet & 0xffc0) === 0xfec0) return true
+  return false
+}
+
 function isPrivateHostname(hostname) {
   const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '')
   if (host === '' || host === 'localhost' || host.endsWith('.localhost')) return true
-  if (host === '::1' || host === '::') return true
-  if (host.startsWith('::ffff:')) return isPrivateIpv4(host.slice(7))
-  if (host.startsWith('fc') || host.startsWith('fd')) return true
-  if (host.startsWith('fe80:')) return true
+  if (isPrivateIpv6(host)) return true
+  // IPv4-mapped IPv6 is normalized to ::ffff:xxxx:xxxx by the URL parser.
+  // ULA and link-local ranges are handled by isPrivateIpv6.
+
   if (/^[0-9.]+$/.test(host)) return isPrivateIpv4(host)
   return false
 }
 
 function isLoopbackHostname(hostname) {
   const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '')
-  if (host === '' ) return false
+  if (host === '') return false
   if (host === 'localhost' || host.endsWith('.localhost')) return true
+  const mapped = ipv4FromMapped(host)
+  if (mapped !== '') return isLoopbackIpv4(mapped)
   if (host === '::1') return true
-  if (host.startsWith('::ffff:')) return isLoopbackIpv4(host.slice(7))
+  // IPv4-mapped IPv6 is handled above.
   if (/^[0-9.]+$/.test(host)) return isLoopbackIpv4(host)
   return false
 }
 
 function isPrivateAddress(address) {
   const value = String(address || '').toLowerCase().replace(/^\[|\]$/g, '')
-  if (value === '::1' || value === '::') return true
-  if (value.startsWith('::ffff:')) return isPrivateIpv4(value.slice(7))
-  if (value.startsWith('fc') || value.startsWith('fd') || value.startsWith('fe80:')) return true
+  if (isPrivateIpv6(value)) return true
+  // IPv4-mapped IPv6 is handled by isPrivateIpv6.
+  // ULA and link-local ranges are handled by isPrivateIpv6.
   if (/^[0-9.]+$/.test(value)) return isPrivateIpv4(value)
   return false
+}
+
+async function networkPolicyBlock(target, policy) {
+  const host = target.hostname
+  const privateLiteral = isPrivateHostname(host)
+  const loopbackLiteral = isLoopbackHostname(host)
+  if (privateLiteral && policy !== 'any' && (policy === 'public' || !loopbackLiteral)) {
+    return new EngineError('private_network_blocked', '目标 ' + host + ' 属于内网地址，默认策略只允许回环地址；确需访问时设置 allowPrivateNetwork=true。')
+  }
+  if (!privateLiteral && policy !== 'any') {
+    try {
+      const found = await lookup(host, { all: true })
+      const addresses = found.map((entry) => String(entry.address || ''))
+      const hasPrivate = addresses.some((address) => isPrivateAddress(address))
+      const onlyLoopback = addresses.length > 0 && addresses.every((address) => isLoopbackHostname(address))
+      if (hasPrivate && !(policy === 'loopback' && onlyLoopback)) {
+        return new EngineError('private_network_blocked', '目标 ' + host + ' 解析到内网地址，默认策略只允许回环地址；确需访问时设置 allowPrivateNetwork=true。')
+      }
+    } catch {
+      /* the request itself reports DNS failures */
+    }
+  }
+  return null
 }
 
 export function validateUrl(raw) {
@@ -289,6 +342,7 @@ function decompress(buffer, encoding) {
 }
 
 function errorCode(error) {
+  if (error instanceof EngineError) return error.code
   const code = String(error?.code || '')
   if (code === 'ENOTFOUND' || code === 'EAI_AGAIN' || code === 'EAI_NONAME') return 'dns'
   if (code === 'ECONNREFUSED' || code === 'ECONNRESET' || code === 'EPIPE' || code === 'EHOSTUNREACH' || code === 'ENETUNREACH') return 'connect'
@@ -402,27 +456,12 @@ export async function executeRequest(options) {
   // link-local/metadata and unique-local addresses. allowPrivateNetwork=true is
   // the explicit opt-in for a private test network; false blocks everything.
   const networkPolicy = allowPrivateNetwork === true ? 'any' : (allowPrivateNetwork === false ? 'public' : 'loopback')
-  if (privateLiteral && networkPolicy !== 'any' && (networkPolicy === 'public' || !loopbackLiteral)) {
-    return buildResultError('private_network_blocked', '目标 ' + finalUrl.hostname + ' 属于内网地址，默认策略只允许回环地址；确需访问时设置 allowPrivateNetwork=true。', {
+  const initialBlock = await networkPolicyBlock(finalUrl, networkPolicy)
+  if (initialBlock !== null) {
+    return buildResultError(initialBlock.code, initialBlock.message, {
       warnings,
       historyRequest: historyTemplate,
     })
-  }
-  if (!privateLiteral && networkPolicy !== 'any') {
-    try {
-      const found = await lookup(finalUrl.hostname, { all: true })
-      const addresses = found.map((entry) => String(entry.address || ''))
-      const hasPrivate = addresses.some((address) => isPrivateAddress(address))
-      const onlyLoopback = addresses.length > 0 && addresses.every((address) => isLoopbackHostname(address))
-      if (hasPrivate && !(networkPolicy === 'loopback' && onlyLoopback)) {
-        return buildResultError('private_network_blocked', '目标 ' + finalUrl.hostname + ' 解析到内网地址，默认策略只允许回环地址；确需访问时设置 allowPrivateNetwork=true。', {
-          warnings,
-          historyRequest: historyTemplate,
-        })
-      }
-    } catch {
-      /* the request itself reports DNS failures */
-    }
   }
   if (privateLiteral && networkPolicy === 'any' && !loopbackLiteral) {
     warnings.push('目标是内网地址（' + finalUrl.hostname + '），仅在你确认这是测试目标时继续。')
@@ -469,6 +508,8 @@ export async function executeRequest(options) {
         if (nextUrl.protocol !== 'http:' && nextUrl.protocol !== 'https:') {
           throw new EngineError('invalid_url', '重定向到不支持协议: ' + nextUrl.protocol)
         }
+        const redirectBlock = await networkPolicyBlock(nextUrl, networkPolicy)
+        if (redirectBlock !== null) throw redirectBlock
         redirects.push({ status: response.status, from: current.toString(), to: nextUrl.toString() })
         if (nextUrl.host !== current.host) warnings.push('重定向跨主机: ' + current.host + ' -> ' + nextUrl.host)
         if (response.status === 303 || ((response.status === 301 || response.status === 302) && method !== 'HEAD')) {

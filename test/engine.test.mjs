@@ -34,6 +34,11 @@ const server = http.createServer((req, res) => {
     res.end()
     return
   }
+  if (url.pathname === '/redirect-private') {
+    res.writeHead(302, { location: 'http://169.254.169.254/latest/meta-data/' })
+    res.end()
+    return
+  }
   if (url.pathname === '/slow') {
     stats.slow += 1
     setTimeout(() => {
@@ -171,10 +176,16 @@ test('timeout is reported as a timeout result', async () => {
 test('default network policy allows loopback and blocks private literals', async () => {
   const local = await send()
   assert.equal(local.response.status, 200)
-  for (const url of ['http://10.0.0.1/', 'http://192.168.1.1/', 'http://169.254.169.254/latest/meta-data/']) {
+  for (const url of ['http://10.0.0.1/', 'http://192.168.1.1/', 'http://169.254.169.254/latest/meta-data/', 'http://[::ffff:169.254.169.254]/latest/meta-data/', 'http://[::ffff:10.0.0.1]/']) {
     const blocked = await send({ url })
     assert.equal(blocked.code, 'private_network_blocked')
   }
+})
+
+test('redirects cannot escape the private-network policy', async () => {
+  const result = await send({ url: base + '/redirect-private' })
+  assert.equal(result.ok, false)
+  assert.equal(result.code, 'private_network_blocked')
 })
 
 test('private network can be blocked explicitly', async () => {

@@ -1,13 +1,13 @@
 # 路线图
 
-## 0.8.0（已发布）
+## 0.8.0（待发布）
 
 - [x] 会话标题栏常驻「实时接口」入口，收起后可重新打开
 - [x] 实时面板「本会话 / 全部会话」范围切换，清空跟随范围
 - [x] 流程步骤支持内联 request 对象与请求名称，按 key/name/method+URL 复用或自动保存
 - [x] agent 流程运行发布 run.start/step/end 实时事件（仅元数据）
-- [x] 默认网络策略改为仅回环放行，内网/元数据需显式 `allowPrivateNetwork: true`
-- [x] `/history` 接受 `project` 别名；81 用例与 0.8.0 文档
+- [x] 默认网络策略改为仅回环放行，内网/元数据需显式 `allowPrivateNetwork: true`；重定向每一跳重新校验
+- [x] `/history` 接受 `project` 别名；82 用例与 0.8.0 文档
 
 ## 0.1.0（已发布）
 

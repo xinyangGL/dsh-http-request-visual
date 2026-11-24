@@ -71,7 +71,7 @@ dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.8.0
 ## 安全与隐私
 
 - **网络默认只允许回环**：127.0.0.0/8、localhost、::1 可直接访问，方便本地联调。
-- **默认拒绝内网与元数据地址**：RFC1918、169.254.169.254、CGNAT、IPv6 ULA/link-local 默认返回 `private_network_blocked`。确需访问时显式设置 `allowPrivateNetwork: true`；设为 `false` 连回环也会拒绝。
+- **默认拒绝内网与元数据地址**：RFC1918、169.254.169.254、CGNAT、IPv6 ULA/link-local 以及 IPv4 映射的 IPv6（如 `::ffff:169.254.169.254`）默认返回 `private_network_blocked`。确需访问时显式设置 `allowPrivateNetwork: true`；设为 `false` 连回环也会拒绝。重定向的每一跳都会重新校验，避免用公网 URL 302 到内网。
 - **实时面板只发元数据**：方法、脱敏后的 URL、状态码、耗时、断言通过数/总数和失败原因；不发送请求/响应正文。URL query 中疑似密钥的值会脱敏。
 - **数据留在本机**：项目、历史、报告和流程运行都写入本机 DSH profile 的数据目录，不上传云端。
 - **不替代鉴权**：环境变量和 secret 变量由本机保存；插件不会替你刷新 OAuth token。
@@ -88,4 +88,4 @@ dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.8.0
 
 ---
 
-版本 0.8.0 · 测试 81 项 · 客户端 bundle 213736 bytes
+版本 0.8.0 · 测试 82 项 · 客户端 bundle 213736 bytes

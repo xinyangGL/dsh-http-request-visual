@@ -142,7 +142,7 @@ dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.8.0
 这是一个能访问任意 URL 的工具，请像对待 curl 一样对待它：
 
 - 路由仅监听本机 DSH Web 服务，并校验同源；无跨站写入口。
-- 默认网络策略只放行回环地址（`127.0.0.0/8`、`localhost`、`::1`），本地开发可直接用；RFC1918、`169.254.169.254` 等链路本地/元数据地址、CGNAT 与 IPv6 ULA 默认拒绝。确需访问内网时显式传 `allowPrivateNetwork: true`；传 `false` 则连回环也拒绝。
+- 默认网络策略只放行回环地址（`127.0.0.0/8`、`localhost`、`::1`），本地开发可直接用；RFC1918、`169.254.169.254` 等链路本地/元数据地址、CGNAT、IPv6 ULA 以及 IPv4 映射的 IPv6 默认拒绝。确需访问内网时显式传 `allowPrivateNetwork: true`；传 `false` 则连回环也拒绝。重定向的每一跳都会重新校验，避免公网 URL 302 到内网。
 - secret 变量不会出现在 GET 状态、工具结构化输出、历史或导出中。
 - 不执行导入的 Postman/curl 脚本；遇到脚本只告警。
 
