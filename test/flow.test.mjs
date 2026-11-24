@@ -84,6 +84,10 @@ const liveToken = (await service.createRequest({
   projectRef: liveProject.id,
   input: { name: 'live token', method: 'GET', url: targetBase + '/token' },
 })).request
+const liveSecret = (await service.createRequest({
+  projectRef: liveProject.id,
+  input: { name: 'live secret', method: 'GET', url: targetBase + '/token?token=supersecret&x=1' },
+})).request
 
 const { createHandler } = await import('../src/host/routes.js')
 const plugin = http.createServer(createHandler({ version: '0.0.0-test' }))
@@ -511,6 +515,43 @@ test('startRun publishes ordered live events and persists the running plan', asy
     assert.equal(final.status, 'passed')
     assert.equal(final.run.steps[0].response.bodyText, '')
     assert.equal(final.run.steps[0].request.bodyText, undefined)
+  } finally {
+    unsubscribe()
+    if (started) {
+      try {
+        await started.done
+      } catch {
+        /* the run result was already asserted */
+      }
+    }
+  }
+})
+
+test('run events redact secret query values on start, step and end frames', async () => {
+  const created = await flows.createFlow({
+    projectRef: liveProject.id,
+    input: { name: '脱敏事件', steps: [{ requestId: liveSecret.id }] },
+  })
+  const events = []
+  const unsubscribe = flows.subscribeRunEvents((event) => {
+    if (event.flowId === created.flow.id) events.push(event)
+  })
+  let started = null
+  try {
+    started = await flows.startRun({ flowId: created.flow.id, source: 'agent', sessionId: 'session-secret' })
+    await started.done
+    const stepStart = events.find((event) => event.type === 'run.step.start')
+    const stepEnd = events.find((event) => event.type === 'run.step')
+    const runEnd = events.find((event) => event.type === 'run.end')
+    assert.ok(stepStart && stepEnd && runEnd)
+    for (const event of [stepStart, stepEnd, runEnd]) {
+      const text = JSON.stringify(event)
+      assert.equal(text.includes('supersecret'), false)
+      assert.equal(text.includes('token=***'), true)
+    }
+    assert.equal(stepStart.step.url.includes('token=***'), true)
+    assert.equal(stepEnd.step.request.url.includes('token=***'), true)
+    assert.equal(runEnd.run.steps[0].request.url.includes('token=***'), true)
   } finally {
     unsubscribe()
     if (started) {

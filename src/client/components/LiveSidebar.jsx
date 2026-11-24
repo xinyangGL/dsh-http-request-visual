@@ -1,33 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { clearLive, getLiveSnapshot, subscribeLive } from '../liveStore.js'
+import { clearLive, getLiveProjectId, getLiveSnapshot, subscribeLive, visibleLiveItems } from '../liveStore.js'
+import { phaseKey, phaseTone } from '../liveStatus.js'
 import { formatMs, relativeTime } from '../model.js'
 import { Icon } from './ui.jsx'
 import { t } from '../i18n.js'
 
 const h = React.createElement
-
-const PHASE_LABEL = {
-  queued: 'liveQueued',
-  notrun: 'liveNotRun',
-  skipped: 'liveSkipped',
-  cancelled: 'liveCancelled',
-}
-
-function phaseKey(node) {
-  if (node.phase === 'start') return 'liveRunning'
-  if (PHASE_LABEL[node.phase]) return PHASE_LABEL[node.phase]
-  if (node.ok === false) return 'liveFailed'
-  return 'liveOk'
-}
-
-function phaseTone(node) {
-  if (node.phase === 'start') return 'running'
-  if (node.phase === 'queued') return 'queued'
-  if (node.phase === 'notrun' || node.phase === 'skipped') return 'muted'
-  if (node.phase === 'cancelled') return 'muted'
-  if (node.ok === false) return 'failed'
-  return 'ok'
-}
 
 function statusText(node) {
   if (node.status !== null && node.status !== undefined) return String(node.status)
@@ -95,11 +73,9 @@ export function LiveSidebar(props) {
   const bodyRef = useRef(null)
   const sessionId = typeof props.sessionId === 'string' ? props.sessionId : ''
   const allItems = snapshot.items || []
-  // A DSH session owns its right-sidebar pane. Older events without a session
-  // id remain visible so an upgrading host does not show an empty panel.
-  const items = sessionId === ''
-    ? allItems
-    : allItems.filter((item) => !item.sessionId || item.sessionId === sessionId)
+  // A DSH session owns its right-sidebar pane, and the bridge keeps the active
+  // project in the shared store. Legacy ids stay visible on purpose.
+  const items = visibleLiveItems(allItems, sessionId, getLiveProjectId())
 
   useEffect(() => {
     const unsubscribe = subscribeLive(() => setSnapshot(getLiveSnapshot()))

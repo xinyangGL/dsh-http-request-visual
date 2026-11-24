@@ -6,6 +6,7 @@ const MAX_NODES = 60
 const listeners = new Set()
 let items = []
 let snapshot = { items: [], version: 0 }
+let activeProjectId = ''
 
 function emit() {
   snapshot = { items, version: snapshot.version + 1 }
@@ -18,8 +19,10 @@ function emit() {
   }
 }
 
-function findRequest(id) {
-  return items.find((item) => item.kind === 'request' && item.id === id) || null
+function requestKey(payload) {
+  const session = typeof payload.sessionId === 'string' ? payload.sessionId : ''
+  const project = typeof payload.projectId === 'string' ? payload.projectId : ''
+  return session + '\u0000' + project + '\u0000' + payload.id
 }
 
 function findRun(runId) {
@@ -53,6 +56,26 @@ export function getLiveSnapshot() {
   return snapshot
 }
 
+export function setLiveProject(projectId) {
+  activeProjectId = typeof projectId === 'string' ? projectId : ''
+}
+
+export function getLiveProjectId() {
+  return activeProjectId
+}
+
+// Filter the shared store down to one DSH session and one project. Legacy
+// events without either id stay visible so an upgrade never blanks the panel.
+export function visibleLiveItems(source, sessionId, projectId) {
+  const session = typeof sessionId === 'string' ? sessionId : ''
+  const project = typeof projectId === 'string' ? projectId : ''
+  return (Array.isArray(source) ? source : []).filter((item) => {
+    if (session !== '' && item.sessionId && item.sessionId !== session) return false
+    if (project !== '' && item.projectId && item.projectId !== project) return false
+    return true
+  })
+}
+
 export function subscribeLive(listener) {
   listeners.add(listener)
   return () => listeners.delete(listener)
@@ -75,10 +98,12 @@ export function ingestLive(payload) {
     return
   }
   if (payload.kind !== 'request' || typeof payload.id !== 'string') return
-  const index = items.findIndex((item) => item.kind === 'request' && item.id === payload.id)
+  const key = requestKey(payload)
+  const index = items.findIndex((item) => item.kind === 'request' && item.key === key)
   const previous = index >= 0 ? items[index] : null
   const node = {
     kind: 'request',
+    key,
     id: payload.id,
     name: payload.name || 'HTTP',
     method: String(payload.method || 'GET').toUpperCase(),

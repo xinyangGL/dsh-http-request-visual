@@ -26,7 +26,7 @@ import {
   publicRun,
   publicRunSummary,
 } from './store.js'
-import { clone, isObject, newId, nowIso, str } from './util.js'
+import { clone, isObject, newId, nowIso, redactUrl, str } from './util.js'
 import { collectVariables } from './variables.js'
 
 const MAX_STEPS = 100
@@ -296,7 +296,15 @@ const RECENT_RUN_TTL_MS = 5 * 60 * 1000
 
 function eventStep(step) {
   const safe = publicRun({ variables: {}, steps: [step] }).steps[0]
-  if (safe.request) safe.request = { ...safe.request, bodyPreview: '', bodyText: undefined }
+  safe.url = redactUrl(safe.url)
+  if (safe.request) {
+    safe.request = {
+      ...safe.request,
+      url: redactUrl(safe.request.url),
+      bodyPreview: '',
+      bodyText: undefined,
+    }
+  }
   if (safe.response) safe.response = { ...safe.response, bodyText: '', bodyPreview: '', bodyBase64: undefined }
   return safe
 }
@@ -306,8 +314,15 @@ function eventRun(run) {
   return {
     ...safe,
     steps: (Array.isArray(safe.steps) ? safe.steps : []).map((step) => {
-      const copy = { ...step }
-      if (copy.request) copy.request = { ...copy.request, bodyPreview: '', bodyText: undefined }
+      const copy = { ...step, url: redactUrl(step.url) }
+      if (copy.request) {
+        copy.request = {
+          ...copy.request,
+          url: redactUrl(copy.request.url),
+          bodyPreview: '',
+          bodyText: undefined,
+        }
+      }
       if (copy.response) copy.response = { ...copy.response, bodyText: '', bodyPreview: '', bodyBase64: undefined }
       return copy
     }),
@@ -538,7 +553,7 @@ async function executeFlow(options) {
         ...rowFields(step),
         name: label,
         method: request.method,
-        url: request.url,
+        url: redactUrl(request.url),
         queued: false,
         phase: step.delayMs > 0 ? 'delaying' : 'sending',
         startedAt: nowIso(),

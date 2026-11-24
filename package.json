@@ -53,7 +53,7 @@
   },
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test test/store.test.mjs test/engine.test.mjs test/routes.test.mjs test/client.test.mjs test/flow.test.mjs test/graph.test.mjs test/tools.test.mjs test/cli.test.mjs test/report.test.mjs test/live.test.mjs",
+    "test": "node --test test/store.test.mjs test/engine.test.mjs test/routes.test.mjs test/client.test.mjs test/flow.test.mjs test/graph.test.mjs test/tools.test.mjs test/cli.test.mjs test/report.test.mjs test/live.test.mjs test/live-bridge.test.mjs",
     "smoke": "node test/smoke.mjs"
   },
   "keywords": [

@@ -27,9 +27,18 @@
 - Live store hardening: replayed `run.start` snapshots are idempotent,
   `run.end` preserves each step's original start time, and queued / not-run /
   skipped / cancelled phases are classified consistently during live updates.
-- Tests: 87 cases across 10 files, adding six live-feed/client cases and an
-  agent live-feed route case (request start/end, secret redaction, project
-  filter, session-scoped clear and run replay).
+- Hardening after review: live request nodes are keyed by session + project +
+  request id, so two sessions calling the same saved request no longer
+  overwrite each other; the bridge opens the tab only for a request start or an
+  agent run start in the current session, and step/end frames update the store
+  without stealing focus. Run start/step/end SSE frames redact URL query
+  values, `/live` and `/events` share the same `projectId` filter, failed runs
+  use the failure tone, and opening retries while the session surface is not
+  yet mounted.
+- Tests: 93 cases across 11 files, adding eight live-feed cases, three bridge
+  cases, a flow event redaction case and an agent live-feed route case
+  (request start/end, project filter, session-scoped clear, run replay, mount
+  retry).
 
 ## 0.5.0 - 2026-11-24
 

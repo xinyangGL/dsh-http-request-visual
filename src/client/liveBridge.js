@@ -3,7 +3,7 @@
 // companion tab before the plugin main panel is ever visited.
 
 import { api } from './api.js'
-import { ingestLive } from './liveStore.js'
+import { ingestLive, setLiveProject } from './liveStore.js'
 
 function parseEvent(event) {
   try {
@@ -17,6 +17,20 @@ function runSource(event) {
   return event && event.run && typeof event.run === 'object' ? event.run.source : ''
 }
 
+function isStartEvent(event) {
+  if (event === null || typeof event !== 'object') return false
+  if (event.kind === 'request' && event.phase === 'start') return true
+  return event.type === 'run.start' && runSource(event) === 'agent'
+}
+
+function eventSession(event) {
+  if (event === null || typeof event !== 'object') return ''
+  if (event.type === 'run.start') {
+    return (event.run && event.run.sessionId) || event.sessionId || ''
+  }
+  return event.sessionId || ''
+}
+
 export function startLiveBridge(injected, kind) {
   const right = injected && (injected.sidebarRight || (typeof injected.get === 'function' ? injected.get('sidebarRight') : null))
   if (!right || typeof right.openTab !== 'function') return () => {}
@@ -26,12 +40,13 @@ export function startLiveBridge(injected, kind) {
   let unsubscribeMounted = null
   let retryTimer = null
   let retryCount = 0
-  let lastFocusAt = 0
+  let pendingOpen = false
   const agentRuns = new Set()
+  const runSessions = new Map()
 
   function mountedId() {
     const mounted = right.mounted
-    if (!mounted || typeof mounted.getSnapshot !== 'function') return null
+    if (!mounted || typeof mounted.getSnapshot !== 'function') return ''
     try {
       const value = mounted.getSnapshot()
       return typeof value === 'string' && value !== '' ? value : ''
@@ -55,6 +70,20 @@ export function startLiveBridge(injected, kind) {
     unsubscribeMounted = null
   }
 
+  function watchMounted() {
+    if (unsubscribeMounted !== null) return
+    if (!right.mounted || typeof right.mounted.subscribe !== 'function') return
+    try {
+      unsubscribeMounted = right.mounted.subscribe(() => {
+        if (closed || !pendingOpen || !canOpen()) return
+        clearMounted()
+        open()
+      })
+    } catch {
+      unsubscribeMounted = null
+    }
+  }
+
   function clearRetry() {
     if (retryTimer === null) return
     clearTimeout(retryTimer)
@@ -62,7 +91,7 @@ export function startLiveBridge(injected, kind) {
   }
 
   function scheduleRetry() {
-    if (closed || retryTimer !== null || retryCount >= 10) return
+    if (closed || !pendingOpen || retryTimer !== null || retryCount >= 10) return
     retryCount += 1
     retryTimer = setTimeout(() => {
       retryTimer = null
@@ -71,30 +100,19 @@ export function startLiveBridge(injected, kind) {
   }
 
   function open() {
-    if (closed) return
+    if (closed || !pendingOpen) return
     if (!canOpen()) {
-      if (unsubscribeMounted !== null) return
-      const mounted = right.mounted
-      if (!mounted || typeof mounted.subscribe !== 'function') return
-      try {
-        unsubscribeMounted = mounted.subscribe(() => {
-          if (closed) return
-          if (canOpen()) {
-            clearMounted()
-            open()
-          }
-        })
-      } catch {
-        unsubscribeMounted = null
-      }
+      watchMounted()
+      scheduleRetry()
       return
     }
     try {
       const params = projectId === '' ? {} : { projectId }
       right.openTab(kind, { params, revealIfOpened: true })
-      lastFocusAt = Date.now()
+      pendingOpen = false
       retryCount = 0
       clearRetry()
+      clearMounted()
     } catch {
       // The observable can report a session before its pane surface is
       // mounted, especially on a fresh page load. Retry briefly instead of
@@ -103,17 +121,46 @@ export function startLiveBridge(injected, kind) {
     }
   }
 
-  function reveal(payload, force) {
-    if (payload && typeof payload.projectId === 'string' && payload.projectId !== '') projectId = payload.projectId
-    ingestLive(payload)
-    // A burst of step events must not steal focus again from the user.
-    if (force || Date.now() - lastFocusAt > 1200) open()
+  function focus() {
+    pendingOpen = true
+    retryCount = 0
+    open()
+  }
+
+  function sessionMatches(event) {
+    const active = mountedId()
+    if (active === '') return true
+    const session = eventSession(event)
+    return session === '' || session === active
+  }
+
+  function noteScope(event) {
+    if (!sessionMatches(event)) return
+    const runProject = event && event.run && typeof event.run.projectId === 'string' ? event.run.projectId : ''
+    const next = (event && typeof event.projectId === 'string' && event.projectId !== '') ? event.projectId : runProject
+    if (next !== '') {
+      projectId = next
+      setLiveProject(next)
+    }
+  }
+
+  function handleStart(event) {
+    if (!isStartEvent(event) || !sessionMatches(event)) return
+    noteScope(event)
+    focus()
   }
 
   function onLive(payload) {
     if (closed || payload === null || typeof payload !== 'object') return
-    if (Array.isArray(payload.events) && payload.events.length === 0) return
-    reveal(payload, false)
+    if (Array.isArray(payload.events)) {
+      if (payload.events.length === 0) return
+      for (const event of payload.events) ingestLive(event)
+      const start = payload.events.find((event) => isStartEvent(event) && sessionMatches(event))
+      if (start) handleStart(start)
+      return
+    }
+    ingestLive(payload)
+    handleStart(payload)
   }
 
   function onRun(event) {
@@ -122,12 +169,17 @@ export function startLiveBridge(injected, kind) {
     if (event.type === 'run.start') {
       if (runSource(event) !== 'agent' || runId === '') return
       agentRuns.add(runId)
-      reveal(event, true)
+      runSessions.set(runId, eventSession(event))
+      ingestLive(event)
+      handleStart(event)
       return
     }
     if (runId === '' || !agentRuns.has(runId)) return
-    reveal(event, false)
-    if (event.type === 'run.end') agentRuns.delete(runId)
+    ingestLive(event)
+    if (event.type === 'run.end') {
+      agentRuns.delete(runId)
+      runSessions.delete(runId)
+    }
   }
 
   if (typeof EventSource !== 'undefined') {
@@ -143,9 +195,9 @@ export function startLiveBridge(injected, kind) {
   // The SSE stream only carries new events; pull the small recent snapshot so a
   // page reload can still show an agent call that started moments ago.
   try {
-    api.live().then((data) => {
+    api.live(projectId).then((data) => {
       if (closed || !data || !Array.isArray(data.events) || data.events.length === 0) return
-      reveal({ events: data.events }, true)
+      onLive({ events: data.events })
     }).catch(() => {})
   } catch {
     /* the host may be an older build without /live */
@@ -154,6 +206,7 @@ export function startLiveBridge(injected, kind) {
   return () => {
     if (closed) return
     closed = true
+    pendingOpen = false
     clearRetry()
     clearMounted()
     if (source !== null) {

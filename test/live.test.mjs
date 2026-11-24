@@ -1,10 +1,12 @@
 import test, { beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { clearLive, getLiveSnapshot, ingestLive, subscribeLive } from '../src/client/liveStore.js'
+import { clearLive, getLiveSnapshot, ingestLive, setLiveProject, subscribeLive, visibleLiveItems } from '../src/client/liveStore.js'
+import { phaseKey, phaseTone } from '../src/client/liveStatus.js'
 import { liveSnapshot, publishLive, subscribeLive as subscribeHostLive } from '../src/host/live.js'
 
 beforeEach(() => {
   clearLive()
+  setLiveProject('')
 })
 
 test('request events upsert one node and never keep the start timestamp reset', () => {
@@ -65,14 +67,40 @@ test('only agent runs create run nodes and end events map every step phase', () 
   assert.equal(run.steps[0].url, '/token')
 })
 
-test('live nodes keep their session id and clear can be scoped to one session', () => {
-  ingestLive({ kind: 'request', id: 'r_s1', sessionId: 's1', phase: 'start', at: '2026-11-24T10:00:00.000Z' })
-  ingestLive({ kind: 'request', id: 'r_s2', sessionId: 's2', phase: 'start', at: '2026-11-24T10:00:01.000Z' })
-  assert.equal(getLiveSnapshot().items[0].sessionId, 's1')
+test('the same request id in two sessions stays two nodes and clear is scoped', () => {
+  ingestLive({ kind: 'request', id: 'r_shared', projectId: 'p1', sessionId: 's1', phase: 'start', at: '2026-11-24T10:00:00.000Z' })
+  ingestLive({ kind: 'request', id: 'r_shared', projectId: 'p1', sessionId: 's2', phase: 'start', at: '2026-11-24T10:00:01.000Z' })
+  const both = getLiveSnapshot().items
+  assert.equal(both.length, 2)
+  assert.deepEqual(both.map((item) => item.sessionId), ['s1', 's2'])
   clearLive('s1')
   const left = getLiveSnapshot().items
   assert.equal(left.length, 1)
-  assert.equal(left[0].id, 'r_s2')
+  assert.equal(left[0].sessionId, 's2')
+  assert.equal(left[0].id, 'r_shared')
+})
+
+test('the panel filter combines session and project without hiding legacy nodes', () => {
+  const items = [
+    { id: 'a', sessionId: 's1', projectId: 'p1' },
+    { id: 'b', sessionId: 's1', projectId: 'p2' },
+    { id: 'c', sessionId: 's2', projectId: 'p1' },
+    { id: 'legacy' },
+  ]
+  assert.deepEqual(visibleLiveItems(items, 's1', 'p1').map((item) => item.id), ['a', 'legacy'])
+  assert.deepEqual(visibleLiveItems(items, 's1', '').map((item) => item.id), ['a', 'b', 'legacy'])
+})
+
+test('a failed run renders with the failed label and failure tone', () => {
+  const failed = { kind: 'run', status: 'failed', phase: 'end', ok: false }
+  const passed = { kind: 'run', status: 'passed', phase: 'end' }
+  const running = { kind: 'run', status: 'running', phase: 'running' }
+  assert.equal(phaseKey(failed), 'liveFailed')
+  assert.equal(phaseTone(failed), 'failed')
+  assert.equal(phaseKey(passed), 'liveOk')
+  assert.equal(phaseTone(passed), 'ok')
+  assert.equal(phaseKey(running), 'liveRunning')
+  assert.equal(phaseTone(running), 'running')
 })
 
 test('a replayed run.start does not duplicate a run or clear its steps', () => {

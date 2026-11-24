@@ -146,6 +146,8 @@ function decodeId(value) {
 }
 
 function handleEvents(req, res, clients) {
+  const projectId = queryOf(req.url).get('projectId') || ''
+  const inProject = (event) => projectId === '' || (event && event.projectId === projectId)
   if (clients.size >= MAX_SSE) {
     writeJson(res, 503, { ok: false, error: 'too many event streams', code: 'too_many_streams' })
     return
@@ -164,7 +166,7 @@ function handleEvents(req, res, clients) {
   res.write('retry: 2000\n\n')
   send('state', { revision: store.revision, domains: [], projectId: null, at: store.updatedAt })
   send('runs', { runs: listActiveRuns() })
-  send('live', liveSnapshot())
+  send('live', liveSnapshot(projectId))
   const unsubscribe = subscribe((event) => {
     try {
       send('state', event)
@@ -173,6 +175,7 @@ function handleEvents(req, res, clients) {
     }
   })
   const unsubscribeRuns = subscribeRunEvents((event) => {
+    if (!inProject(event)) return
     try {
       send('run', event)
     } catch {
@@ -180,6 +183,7 @@ function handleEvents(req, res, clients) {
     }
   })
   const unsubscribeLive = subscribeLive((event) => {
+    if (!inProject(event)) return
     try {
       send('live', event)
     } catch {
