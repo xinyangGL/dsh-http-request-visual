@@ -117,8 +117,8 @@ export function relativeTime(iso) {
   if (!Number.isFinite(then)) return ''
   const diff = Date.now() - then
   if (diff < 60_000) return t('justNow')
-  if (diff < 3_600_000) return Math.floor(diff / 60_000) + ' min'
-  if (diff < 86_400_000) return Math.floor(diff / 3_600_000) + ' h'
+  if (diff < 3_600_000) return t('minutesAgo', { n: Math.floor(diff / 60_000) })
+  if (diff < 86_400_000) return t('hoursAgo', { n: Math.floor(diff / 3_600_000) })
   return new Date(then).toLocaleString()
 }
 

@@ -12,10 +12,10 @@ dsh plugin --profile desktop add link:C:/workspace/dsh-http-request-visual
 
 # 或发布包
 npm pack
-dsh plugin --profile desktop add dsh-http-request-visual-0.6.0.tgz
+dsh plugin --profile desktop add dsh-http-request-visual-0.6.1.tgz
 ```
 
-安装后重启 DeepSeek Harness，侧边栏出现「接口台」。要求 DSH >= 0.2.2-rc.5；当前按已安装桌面版 DSH 0.2.2-rc.5 验证。0.6.0 起，agent 调用接口台工具时还会自动展开 DSH 原生右侧栏的「实时接口」页签。
+安装后重启 DeepSeek Harness，侧边栏出现「接口台」。要求 DSH >= 0.2.2-rc.5；当前按已安装桌面版 DSH 0.2.2-rc.5 验证。0.6.0 起，agent 调用接口台工具时还会自动展开 DSH 原生右侧栏的「实时接口」页签；0.6.1 起面板跟随 DSH 深浅主题，清空入口在标题栏。
 
 如果安装后侧边栏没有出现，检查 `~/.dsh/profiles/desktop/package.json` 的依赖与 `dsh.profile.bundles` 是否包含 `dsh-http-request-visual`，然后重启应用。
 

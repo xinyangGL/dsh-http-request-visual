@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.6.1 - 2026-11-24
+
+- Visual refactor of the native right-sidebar panel. It now inherits the DSH
+  theme through `--dsw-alias-*` tokens instead of `prefers-color-scheme`, so a
+  dark DSH gets a dark panel with native borders, cards and text. The duplicate
+  toolbar title and the oversized header are gone; activity is a single
+  timeline with a method chip, request name, path, duration and status.
+- Run groups render as a compact node sequence: a colored left rail, step
+  index/method/name/path and a per-step status pill. Failed runs and steps use
+  the failure tone, and a failed step with HTTP 200 reads `200 · 失败` instead
+  of an unexplained red dot.
+- Clear moved into the header (trash icon), so the footer is only the metadata
+  note and no longer collides with the DSH mascot. Relative times follow the
+  locale (`刚刚` / `1 分钟前` / `1 小时前` instead of `1 h`).
+- The feed no longer yanks you to the bottom while you are reading older
+  entries; it auto-follows only when you are already at the bottom.
+- Tests: 94 cases across 11 files (styling is covered by build/load and the
+  existing live-store/bridge tests). Bundle: 581780 bytes, sha256
+  `fcbb13b9c525ad967d3acd99eda83e4ca2a49cec5a76afdf8eb13d1bc14c20ed`.
+
 ## 0.6.0 - 2026-11-24
 
 - Native DSH right-sidebar live activity: agent calls to `http_visual_send`,
