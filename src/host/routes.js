@@ -3,7 +3,7 @@
 // cross-origin browsers get 403, the same policy as the reference plugin.
 
 import { existsSync, readFileSync } from 'node:fs'
-import { StoreError, loadStore, publicHistory, publicRequest, publicStore, storeStats, subscribe, takeNotices } from './store.js'
+import { StoreError, loadStore, publicEnvironment, publicHistory, publicRequest, publicStore, storeStats, subscribe, takeNotices } from './store.js'
 import { clearLive, liveSnapshot, subscribeLive } from './live.js'
 import {
   activateEnvironment,
@@ -436,7 +436,7 @@ export function createHandler(options = {}) {
       if (suffix === '/environments') {
         if (method === 'GET') {
           const store = loadStore()
-          writeJson(res, 200, { ok: true, environments: store.environments, revision: store.revision })
+          writeJson(res, 200, { ok: true, environments: store.environments.map(publicEnvironment), revision: store.revision })
           return
         }
         if (method === 'POST') {

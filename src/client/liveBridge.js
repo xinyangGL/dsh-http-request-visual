@@ -93,6 +93,10 @@ export function startLiveBridge(injected, kind) {
   let pendingOpen = false
   const agentRuns = new Set()
   const runSessions = new Map()
+  // Auto-focus is a first-call affordance, not a notification for every call.
+  // Remember the session we already revealed so later requests and runs update
+  // the feed without stealing focus again.
+  let autoOpenedSession = null
 
   function mountedId() {
     const mounted = right.mounted
@@ -184,6 +188,7 @@ export function startLiveBridge(injected, kind) {
       projectId = nextProject
       setLiveProject(nextProject)
     }
+    autoOpenedSession = mountedId() || autoOpenedSession
     pendingOpen = true
     retryCount = 0
     open()
@@ -209,6 +214,9 @@ export function startLiveBridge(injected, kind) {
   function handleStart(event) {
     if (!isStartEvent(event) || !sessionMatches(event)) return
     noteScope(event)
+    const session = eventSession(event) || mountedId() || 'unknown'
+    if (autoOpenedSession === session) return
+    autoOpenedSession = session
     focus()
   }
 

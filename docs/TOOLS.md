@@ -27,7 +27,7 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 | timeoutMs | number | 默认 30000，上限 120000 |
 | followRedirects | boolean | 默认 true，最多 5 跳 |
 | verifyTls | boolean | 默认 true |
-| allowPrivateNetwork | boolean | 默认仅回环（127/8、localhost、::1）；true 放行全部内网，false 连回环也拒绝；重定向每一跳重新校验 |
+| allowPrivateNetwork | boolean | 默认仅回环（127/8、localhost、::1）；true 放行全部内网，false 连回环也拒绝；重定向每一跳重新校验，跨源跳转剥离 Authorization/Cookie/Host/Proxy-Authorization |
 | save / saveName | boolean/string | 为 true 时把本次请求保存为项目请求 |
 
 返回：
@@ -47,7 +47,7 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 }
 ```
 
-失败时 `ok=false`，`code` 为下表之一；若请求已到达服务器，`response` 仍会返回。
+失败时 `ok=false`，`code` 为下表之一；若请求已到达服务器，`response` 仍会返回。断言失败同样使 `ok=false`：HTTP 2xx/3xx 但断言未通过时 `code=assertion_failed`、`error.message` 为 `断言未通过 (passed/total)`；4xx/5xx 仍为 `http_error`。
 
 | code | 含义 |
 | --- | --- |
@@ -58,6 +58,7 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 | aborted | 调用方取消 |
 | too_large | 响应超过 8MB |
 | private_network_blocked | 非公网地址超出当前策略（默认只允许回环；显式 true 才全放行） |
+| assertion_failed | HTTP 成功但至少一条断言未通过（`response` 与 `assertions.results` 仍完整返回） |
 | http_error | 收到 4xx/5xx（响应仍完整返回） |
 
 ## http_visual_save
@@ -86,7 +87,7 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 | environment | string | 环境 id；缺省用项目当前激活环境 |
 | stopOnFailure | boolean | 失败后停止，缺省沿用流程设置 |
 
-`steps[].extract`：`[{ variable, from: "json"|"header"|"status"|"body", path?, header?, regex?, required?, defaultValue? }]`。
+`steps[].extract`：`[{ variable, from: "json"|"header"|"status"|"body", path?, header?, regex?, required?, defaultValue? }]`。`from=header` 读取发送时的原始响应头，因此 `set-cookie`、`x-auth` 等展示层已打码的头仍可用于下一步；运行投影与 `extract` 仍按变量名打码。
 
 内联 `steps[].request` 先按 key、再按名称、最后按 method+URL 在项目内复用；没有匹配时以 `source=agent` 自动保存一个请求再绑定。缺少 url 返回 400 `request_url_required`；既无 requestId 也无 request 返回 400 `request_required`。
 

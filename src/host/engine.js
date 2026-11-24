@@ -35,6 +35,17 @@ export const MAX_TIMEOUT_MS = 120000
 export const MAX_REDIRECTS = 5
 const USER_AGENT = 'dsh-http-request-visual/' + VERSION
 
+// Raw response headers are needed by flow extractors (a Set-Cookie or x-auth
+// value must not become "***" before the next step uses it). Keep them out of
+// the serialized result: a WeakMap disappears with the result object, so tool
+// output, live events and persisted runs never see the unredacted list.
+const rawHeadersByResult = new WeakMap()
+
+export function rawResponseHeadersOf(result) {
+  if (result === null || typeof result !== 'object') return []
+  return rawHeadersByResult.get(result) || []
+}
+
 const TEXTUAL = /^(text\/|application\/(json|xml|javascript|graphql|x-www-form-urlencoded|sql)|image\/svg|application\/[a-z0-9.+-]+\+(json|xml))/i
 
 export class EngineError extends Error {
@@ -520,6 +531,20 @@ export async function executeRequest(options) {
           delete headers['Content-Length']
           delete headers['content-length']
         }
+        // Credentials belong to the origin that received them. Node reuses the
+        // header object across hops, so a cross-origin redirect would otherwise
+        // forward Authorization/Cookie to the new host.
+        if (nextUrl.origin !== current.origin) {
+          let stripped = false
+          for (const key of Object.keys(headers)) {
+            const lower = key.toLowerCase()
+            if (lower === 'authorization' || lower === 'cookie' || lower === 'proxy-authorization' || lower === 'host') {
+              delete headers[key]
+              stripped = true
+            }
+          }
+          if (stripped) warnings.push('重定向跨源，已移除认证、Cookie 与 Host 请求头。')
+        }
         current = nextUrl
         continue
       }
@@ -561,11 +586,17 @@ export async function executeRequest(options) {
     bodyText: bodyForAssert,
     ms,
   })
-  const ok = response.status >= 200 && response.status < 400
+  const httpOk = response.status >= 200 && response.status < 400
+  const assertionsOk = assertions.total === 0 || assertions.passed === assertions.total
+  const ok = httpOk && assertionsOk
+  const outcomeCode = httpOk ? (assertionsOk ? null : 'assertion_failed') : 'http_error'
+  const outcomeMessage = httpOk
+    ? (assertionsOk ? '' : '断言未通过 (' + assertions.passed + '/' + assertions.total + ')')
+    : 'HTTP ' + response.status + ' ' + response.statusText
   const result = {
     ok,
-    code: ok ? null : 'http_error',
-    message: ok ? '' : 'HTTP ' + response.status + ' ' + response.statusText,
+    code: outcomeCode,
+    message: outcomeMessage,
     request: {
       method,
       url: finalUrl.toString(),
@@ -590,9 +621,10 @@ export async function executeRequest(options) {
     assertions,
     timing: { ms, timeout },
     warnings,
-    error: ok ? null : { code: 'http_error', message: 'HTTP ' + response.status },
+    error: ok ? null : { code: outcomeCode, message: outcomeMessage },
     historyRequest: historyTemplate,
   }
+  rawHeadersByResult.set(result, rawResponseHeaders)
   return result
 }
 

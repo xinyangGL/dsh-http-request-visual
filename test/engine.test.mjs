@@ -6,6 +6,7 @@ const store = await import('../src/host/store.js')
 const engine = await import('../src/host/engine.js')
 
 const stats = { json: 0, echo: 0, slow: 0 }
+const crossHeaders = { authorization: '' }
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1')
   if (url.pathname === '/json') {
@@ -39,6 +40,11 @@ const server = http.createServer((req, res) => {
     res.end()
     return
   }
+  if (url.pathname === '/redirect-cross') {
+    res.writeHead(302, { location: 'http://127.0.0.1:' + crossServer.address().port + '/capture' })
+    res.end()
+    return
+  }
   if (url.pathname === '/slow') {
     stats.slow += 1
     setTimeout(() => {
@@ -59,6 +65,13 @@ await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
 const port = server.address().port
 const base = 'http://127.0.0.1:' + port
 after(() => server.close())
+const crossServer = http.createServer((req, res) => {
+  crossHeaders.authorization = req.headers.authorization || ''
+  res.writeHead(200, { 'content-type': 'application/json' })
+  res.end('{"ok":true}')
+})
+await new Promise((resolve) => crossServer.listen(0, '127.0.0.1', resolve))
+after(() => crossServer.close())
 
 const empty = store.emptyStore()
 
@@ -118,6 +131,9 @@ test('failing assertion reports expected and actual', async () => {
   const result = await send({
     assertions: [{ type: 'json', path: '$.id', op: 'eq', expected: 'nope' }],
   })
+  assert.equal(result.ok, false)
+  assert.equal(result.code, 'assertion_failed')
+  assert.equal(result.error.code, 'assertion_failed')
   assert.equal(result.assertions.passed, 0)
   const failed = result.assertions.results[0]
   assert.equal(failed.passed, false)
@@ -186,6 +202,17 @@ test('redirects cannot escape the private-network policy', async () => {
   const result = await send({ url: base + '/redirect-private' })
   assert.equal(result.ok, false)
   assert.equal(result.code, 'private_network_blocked')
+})
+
+test('cross-origin redirects strip credentials', async () => {
+  crossHeaders.authorization = ''
+  const result = await send({
+    url: base + '/redirect-cross',
+    headers: [{ key: 'Authorization', value: 'Bearer redirect-secret', enabled: true }],
+  })
+  assert.equal(result.response.status, 200)
+  assert.equal(crossHeaders.authorization, '')
+  assert.ok(result.warnings.some((warning) => warning.includes('重定向跨源')))
 })
 
 test('private network can be blocked explicitly', async () => {

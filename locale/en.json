@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "API Bench",
-    "description": "Visual HTTP API testing bench: spaces derived from workspaces, environments, named requests and assertions, replayable flows, a business graph of step order and variable dependencies, and five agent tools on the same send path."
+    "description": "Visual HTTP API testing bench: spaces derived from workspaces, environments, named requests and assertions, replayable flows, a native right-sidebar live activity panel for agent calls, and six agent tools on the same send path."
   },
   "nav": "API Bench",
   "panelTitle": "API Bench",

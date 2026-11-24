@@ -8,7 +8,7 @@
 // assertions, redaction and network policy identical.
 
 import { getPath } from './assertions.js'
-import { executeRequest, historyResponseSample } from './engine.js'
+import { executeRequest, historyResponseSample, rawResponseHeadersOf } from './engine.js'
 import { publishLive } from './live.js'
 import { findProject } from './projects.js'
 import { ensureProjectByCwd } from './service.js'
@@ -183,7 +183,8 @@ function extractValue(extractor, result) {
   if (extractor.from === 'header') {
     const name = str(extractor.header, '').trim().toLowerCase()
     if (name === '') return { ok: false, error: '缺少响应头名称' }
-    const row = (response.headers || []).find((header) => String(header.key).toLowerCase() === name)
+    const rawRows = rawResponseHeadersOf(result)
+    const row = (rawRows.length > 0 ? rawRows : (response.headers || [])).find((header) => String(header.key).toLowerCase() === name)
     if (row === undefined) return { ok: false, error: '响应头不存在: ' + extractor.header }
     return { ok: true, value: String(row.value) }
   }

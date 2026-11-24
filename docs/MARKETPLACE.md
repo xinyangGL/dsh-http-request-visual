@@ -63,10 +63,10 @@ Agent 用 curl 调接口，结果只留在对话里：看不到请求长什么�
 在 DSH 插件市场安装「接口台」，或：
 
 ```bash
-dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.8.1.tgz
+dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.8.2.tgz
 ```
 
-安装后重启 DSH。插件页面在左侧「接口台」，实时面板在会话右侧栏，也会在 agent 调用时自动打开。0.8.1 起，首次在新工作区调用 `http_visual_context` 会自动登记项目。
+安装后重启 DSH。插件页面在左侧「接口台」，实时面板在会话右侧栏，也会在 agent 调用时自动打开。0.8.1 起，首次在新工作区调用 `http_visual_context` 会自动登记项目。0.8.2 起，断言失败会同时反映在工具返回值（`ok=false` / `assertion_failed`）与右侧栏红色节点；环境 secret 读取打码，敏感响应头仍可用于流程变量。
 
 ## 安全与隐私
 
@@ -84,8 +84,8 @@ dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.8.1
 
 ## English blurb
 
-**Interface Bench for DSH** — an HTTP request workbench built for agents. Save requests, environments, assertions and reusable flows; let agents call them; watch every call appear in the DSH right sidebar as live execution evidence. Metadata only in the live feed, loopback-only network by default, and no request bodies in the activity panel.
+**API Bench for DSH** — an HTTP request workbench built for agents. Save requests, environments, assertions and reusable flows; let agents call them; watch every call appear in the DSH right sidebar as live execution evidence. Metadata only in the live feed, loopback-only network by default, and no request bodies in the activity panel.
 
 ---
 
-版本 0.8.1 · 测试 84 项 · 客户端 bundle 213793 bytes
+版本 0.8.2 · 测试 87 项 · 客户端 bundle 213859 bytes

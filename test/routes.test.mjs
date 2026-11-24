@@ -114,6 +114,31 @@ test('projects are created once per workspace path', async () => {
   assert.equal(again.json.project.id, projectId)
 })
 
+test('environment secrets are masked on read', async () => {
+  const created = await call('/environments', {
+    method: 'POST',
+    body: {
+      projectId,
+      name: 'Secret env',
+      variables: [
+        { key: 'apiToken', value: 'super-secret', secret: true },
+        { key: 'baseUrl', value: 'https://api.example.com', secret: false },
+      ],
+    },
+  })
+  assert.equal(created.status, 200)
+  const listed = await call('/environments')
+  assert.equal(listed.status, 200)
+  const environment = listed.json.environments.find((item) => item.id === created.json.environment.id)
+  assert.ok(environment)
+  const secret = environment.variables.find((item) => item.key === 'apiToken')
+  assert.equal(secret.value, '')
+  assert.equal(secret.masked, true)
+  const plain = environment.variables.find((item) => item.key === 'baseUrl')
+  assert.equal(plain.value, 'https://api.example.com')
+  assert.equal(plain.masked, undefined)
+})
+
 test('requests can be created, listed and renamed', async () => {
   const created = await call('/requests', {
     method: 'POST',
@@ -208,7 +233,8 @@ test('live feed receives agent requests without response bodies', async () => {
       assertions: [{ type: 'status', op: 'eq', expected: '500' }],
     },
   })
-  assert.equal(failed.result.ok, true)
+  assert.equal(failed.result.ok, false)
+  assert.equal(failed.result.code, 'assertion_failed')
   assert.equal(failed.result.assertions.passed, 0)
   const failedEnd = (await call('/live?projectId=' + projectId)).json.events
     .filter((event) => event.kind === 'request' && event.phase === 'end')

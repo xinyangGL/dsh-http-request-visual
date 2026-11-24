@@ -57,10 +57,10 @@ afterEach(() => {
 test('only a request start or an agent run start opens the pane and only for this session', async () => {
   let now = 1000
   Date.now = () => now
-  const session = { id: 's1' }
+  let activeSession = 's1'
   const opens = []
   const right = {
-    mounted: { getSnapshot: () => session.id, subscribe: () => () => {} },
+    mounted: { getSnapshot: () => activeSession, subscribe: () => () => {} },
     openTab(kind, options) {
       opens.push({ kind, options })
     },
@@ -81,12 +81,16 @@ test('only a request start or an agent run start opens the pane and only for thi
 
   now += 5000
   source.emit('run', { type: 'run.start', runId: 'run_1', projectId: 'p1', run: { source: 'agent', sessionId: 's1', flowName: 'Flow' }, total: 2 })
-  assert.equal(opens.length, 2)
+  assert.equal(opens.length, 1, 'a second start in the same session must not steal focus')
   now += 5000
   source.emit('run', { type: 'run.step', runId: 'run_1', projectId: 'p1', step: { index: 0, url: 'http://127.0.0.1:18080/token' } })
   source.emit('run', { type: 'run.end', runId: 'run_1', projectId: 'p1', run: { source: 'agent', status: 'passed', steps: [] } })
-  assert.equal(opens.length, 2, 'step and end frames must only update the store')
-  assert.equal(getLiveSnapshot().items.length, 3)
+  assert.equal(opens.length, 1, 'step and end frames must only update the store')
+  activeSession = 's2'
+  source.emit('live', { kind: 'request', id: 'r_next', sessionId: 's2', projectId: 'p2', phase: 'start' })
+  assert.equal(opens.length, 2, 'a new session gets one automatic reveal')
+  assert.equal(opens[1].options.params.projectId, 'p2')
+  assert.equal(getLiveSnapshot().items.length, 4)
   stop()
 })
 

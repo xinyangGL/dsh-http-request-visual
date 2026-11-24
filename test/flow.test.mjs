@@ -19,6 +19,11 @@ const target = http.createServer((req, res) => {
     res.end(JSON.stringify({ token: 'abc123', nested: { id: 'u9' }, count: 2 }))
     return
   }
+  if (req.url.startsWith('/secret-header')) {
+    res.writeHead(200, { 'content-type': 'application/json', 'x-auth': 'abc123' })
+    res.end(JSON.stringify({ ok: true }))
+    return
+  }
   if (req.url.startsWith('/secure')) {
     const auth = req.headers['x-auth'] || ''
     seen.secure.push(auth)
@@ -78,6 +83,7 @@ const tokenRequest = await makeRequest('token', targetBase + '/token')
 const secureRequest = await makeRequest('secure', targetBase + '/secure', [
   { key: 'x-auth', value: '{{token}}', enabled: true },
 ])
+const headerRequest = await makeRequest('secret header', targetBase + '/secret-header')
 const failRequest = await makeRequest('fail', targetBase + '/fail')
 const plainRequest = await makeRequest('plain', targetBase + '/plain')
 
@@ -309,6 +315,25 @@ test('runFlow extracts a value and injects it into the next step', async () => {
   assert.equal(detail.steps.length, 2)
   assert.equal(detail.variables.token, '***')
   assert.throws(() => flows.getFlowRun('run_missing'), /运行记录不存在/)
+})
+
+test('flow extracts sensitive response headers from the raw response', async () => {
+  const created = await flows.createFlow({
+    projectRef: project.id,
+    input: {
+      name: '敏感头提取',
+      steps: [
+        { requestId: headerRequest.id, extract: [{ variable: 'token', from: 'header', header: 'x-auth' }] },
+        { requestId: secureRequest.id, assertions: [{ type: 'status', op: 'eq', expected: '200', enabled: true }] },
+      ],
+    },
+  })
+  const out = await flows.runFlow({ flowId: created.flow.id, source: 'agent', sessionId: 's-header' })
+  assert.equal(out.run.status, 'passed')
+  assert.equal(out.run.steps[0].extract.token.value, '***')
+  assert.equal(out.run.steps[0].extract.token.masked, true)
+  assert.equal(out.run.steps[1].status, 200)
+  assert.equal(seen.secure.at(-1), 'abc123')
 })
 
 test('runFlow fails on assertion and stopOnFailure halts later steps', async () => {

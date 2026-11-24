@@ -1,6 +1,14 @@
 # 路线图
 
-## 0.8.1（待发布）
+## 0.8.2（待发布）
+
+- [x] `send` 的 `ok` 同时反映 HTTP 状态与断言：断言失败 `ok=false`、`code=assertion_failed`；4xx/5xx 为 `http_error`
+- [x] `GET /environments` 对 secret 变量返回空值与 `masked:true`，不再明文下发
+- [x] 流程的 header 提取读取原始响应头，`set-cookie`/`x-auth` 等打码头仍可用于下一步；运行投影继续打码
+- [x] 跨源重定向剥离 `Authorization`、`Cookie`、`Host` 与 `Proxy-Authorization`，并写入警告
+- [x] 实时面板每个会话只在首次 agent 调用时自动展开，不再反复抢焦点；87 用例与 0.8.2 文档
+
+## 0.8.1（已发布）
 
 - [x] 新工作区首次 `http_visual_context` 自动登记项目，不再返回 `project_required`
 - [x] 插件页面启动时优先选中 agent 最近使用的项目；84 用例与 0.8.1 文档

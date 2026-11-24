@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.8.2 - 2026-11-24
+
+- `http_visual_send` now derives `ok` from both the HTTP status and the
+  assertions: a failed assertion returns `ok: false` with
+  `code: assertion_failed` and `error.message` `断言未通过 (passed/total)`.
+  HTTP 4xx/5xx still returns `http_error`; a 3xx counts as HTTP success.
+- `GET /environments` now returns `publicEnvironment`, so secret variables are
+  `value: ''` with `masked: true` instead of plaintext.
+- Flow header extraction reads the raw response headers kept outside the
+  serializable result. A redacted `set-cookie`/`x-auth`/`x-token` header is
+  still available to the next step, while the run projection keeps masking it.
+- Redirects to a different origin strip `Authorization`, `Cookie`,
+  `Host` and `Proxy-Authorization` before the next hop and add a warning.
+- The live panel auto-opens only once per session: repeated agent calls update
+  the existing nodes instead of stealing focus again; a new session still gets
+  one reveal.
+- Tests: 87 cases across 10 files. Bundle: 213859 bytes, sha256
+  `0c7a4e569f6ceff0b776f8abad1ac2eb5dd0ce4e08a6f29d7fea204f0b7c23ee`.
+
 ## 0.8.1 - 2026-11-24
 
 - `http_visual_context` now registers a new workspace on first use instead of

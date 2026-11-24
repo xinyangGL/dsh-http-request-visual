@@ -20,10 +20,10 @@ dsh plugin --profile desktop add link:C:/workspace/dsh-http-request-visual
 
 # 或发布包（tarball 使用绝对路径，命令在 profile 目录执行）
 npm pack
-dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.8.1.tgz
+dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.8.2.tgz
 ```
 
-安装后重启 DeepSeek Harness，侧边栏出现「接口台」。要求 DSH >= 0.2.2-rc.5；当前按已安装桌面版 DSH 0.2.2-rc.5 验证。0.6.0 起，agent 调用接口台工具时还会自动展开 DSH 原生右侧栏的「实时接口」页签；0.6.1 起面板跟随 DSH 深浅主题，清空入口在标题栏。0.7.0 起移除 React Flow 业务图画布，流程编辑、运行时间线与运行历史保留。0.8.0 起会话标题栏有常驻「实时接口」入口，面板可在「本会话 / 全部会话」间切换；agent 保存流程时步骤可直接传内联 request，运行过程也会实时出现在面板。0.8.1 起，首次在新工作区调用 `http_visual_context` 会自动登记项目，插件页会优先选中 agent 最近使用的项目。
+安装后重启 DeepSeek Harness，侧边栏出现「接口台」。要求 DSH >= 0.2.2-rc.5；当前按已安装桌面版 DSH 0.2.2-rc.5 验证。0.6.0 起，agent 调用接口台工具时还会自动展开 DSH 原生右侧栏的「实时接口」页签；0.6.1 起面板跟随 DSH 深浅主题，清空入口在标题栏。0.7.0 起移除 React Flow 业务图画布，流程编辑、运行时间线与运行历史保留。0.8.0 起会话标题栏有常驻「实时接口」入口，面板可在「本会话 / 全部会话」间切换；agent 保存流程时步骤可直接传内联 request，运行过程也会实时出现在面板。0.8.1 起，首次在新工作区调用 `http_visual_context` 会自动登记项目，插件页会优先选中 agent 最近使用的项目。0.8.2 起，`send` 在断言失败时返回 `ok=false` 与 `assertion_failed`；环境 secret 读取打码；流程可从已打码的敏感响应头提取变量；跨源重定向会剥离认证、Cookie 与 Host；每个会话只在首次 agent 调用时自动展开右侧栏。
 
 如果安装后侧边栏没有出现，检查 `~/.dsh/profiles/desktop/package.json` 的依赖与 `dsh.profile.bundles` 是否包含 `dsh-http-request-visual`，然后重启应用。
 
