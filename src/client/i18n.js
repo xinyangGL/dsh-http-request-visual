@@ -471,6 +471,15 @@ export const ZH = {
   liveLastActivity: '最后活动：{at}',
   liveExpandSteps: '展开步骤',
   liveCollapseSteps: '收起步骤',
+  liveExpected: '预期失败',
+  liveAssertions: '断言 {passed}/{total}',
+  liveCopyCall: '复制调用 ID',
+  liveCopyError: '复制错误信息',
+  liveCopied: '已复制',
+  liveNotPersisted: '未落库',
+  liveStale: '状态未知',
+  liveStaleHint: '超过 15 秒没有新事件；连接仍在，但流程可能已中断。',
+  liveEvidence: '调用 {call} · 历史 {history}',
 }
 
 
@@ -745,6 +754,15 @@ export const EN = {
   liveLastActivity: 'Last activity: {at}',
   liveExpandSteps: 'Expand steps',
   liveCollapseSteps: 'Collapse steps',
+  liveExpected: 'Expected',
+  liveAssertions: 'Assertions {passed}/{total}',
+  liveCopyCall: 'Copy call id',
+  liveCopyError: 'Copy error',
+  liveCopied: 'Copied',
+  liveNotPersisted: 'Not stored',
+  liveStale: 'Unknown',
+  liveStaleHint: 'No event for 15s; the stream is connected but the run may have stopped.',
+  liveEvidence: 'Call {call} · history {history}',
 }
 
 

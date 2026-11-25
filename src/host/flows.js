@@ -700,6 +700,7 @@ async function executeFlow(options) {
       status: result.response ? result.response.status : null,
       ms: (result.timing && result.timing.ms) || 0,
       attempts,
+      expectedHttpFailure: result.expectedHttpFailure === true,
       size: result.response ? result.response.size : 0,
       assertions,
       extract,
@@ -905,6 +906,7 @@ export async function startRun(options = {}) {
         totals: out.totals,
         status: final.status,
         revision: savedFinal.revision,
+        persisted: true,
       })
       return { run: savedFinal.run, flow: publicFlow(flow), project: clone(project), revision: savedFinal.revision, totals: out.totals }
     } catch (error) {
@@ -930,6 +932,7 @@ export async function startRun(options = {}) {
         totals: runTotals(failedRun.steps, flow.steps.length),
         status: 'failed',
         error: failedRun.error,
+        persisted: false,
       })
       throw error
     } finally {

@@ -43,12 +43,17 @@ export function clearLive(filter = {}) {
     return true
   })
   events = events.filter((event) => !removed.includes(event))
-  lastClear = removed.length === 0 ? null : { events: removed, at: new Date().toISOString() }
+  lastClear = removed.length === 0 ? null : { events: removed, at: new Date().toISOString(), projectId, sessionId }
   return { cleared: before - events.length, remaining: events.length, undoable: removed.length > 0 }
 }
 
-export function undoClearLive() {
+export function undoClearLive(filter = {}) {
   if (lastClear === null) return { restored: 0, remaining: events.length }
+  const projectId = typeof filter.projectId === 'string' ? filter.projectId : ''
+  const sessionId = typeof filter.sessionId === 'string' ? filter.sessionId : ''
+  if ((projectId !== '' && lastClear.projectId !== projectId) || (sessionId !== '' && lastClear.sessionId !== sessionId)) {
+    return { restored: 0, remaining: events.length, scopeMismatch: true }
+  }
   const known = new Set(events.map((event) => event.seq))
   const restored = lastClear.events.filter((event) => !known.has(event.seq))
   events = events.concat(restored).sort((a, b) => a.seq - b.seq)

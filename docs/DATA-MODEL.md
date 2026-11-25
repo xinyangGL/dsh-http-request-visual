@@ -8,7 +8,7 @@
 | 测试/隔离 | `DSH_HTTP_VISUAL_DIR` 指向目录 |
 | v1 旧数据 | `$DSH_HOME/postman-desktop/store.json`，只在目标文件不存在时迁移 |
 
-写入流程：`tmp → fsync → rename`，权限 0600；解析失败时把原文件改名为 `store.json.corrupt-<时间戳>`，以空库启动并在 UI 顶部提示。
+写入流程：`tmp → fsync → rename`，权限 0600；解析失败时把原文件改名为 `store.json.corrupt-<时间戳>`，以空库启动并在 UI 顶部提示。0.10.0 起写操作先在 `store.json.lock` 上取跨进程锁（`open(...,"wx")`，50ms 重试、5s 超时、30s stale），锁内重新读盘再写，CLI 与宿主不会互相覆盖；锁被占用超过 5s 返回 409 `store_busy`。
 
 ## 顶层结构（schemaVersion 5）
 
@@ -44,11 +44,11 @@
 
 | 事件 | 字段 |
 | --- | --- |
-| request start / end | `kind:request`、`id`、`projectId` / `projectName`、`sessionId`、`method`、`url`（已脱敏）、`name`、`phase`；end 另有 `status` / `ms` / `ok` / `code` / `error` |
-| run start / step / end | 通过 SSE 的 `run` 帧转发，agent 发起的运行同时进入 `/live` 快照；`kind:run`、`runId`、`projectId` / `flowId`、`sessionId`、`flowName` 或 `suiteName`、`total`、`steps`；步骤只保留方法、URL、阶段、状态、耗时、尝试次数与错误码 |
+| request start / end | `kind:request`、`id`、`callId`、`projectId` / `projectName`、`sessionId`、`method`、`url`（已脱敏）、`name`、`phase`；end 另有 `status` / `ms` / `ok` / `verdict` / `expectedHttpFailure` / `code` / `error` / `historyId` / `persisted` |
+| run start / step / end | 通过 SSE 的 `run` 帧转发，agent 发起的运行同时进入 `/live` 快照；`kind:run`、`runId`、`projectId` / `flowId`、`sessionId`、`flowName` 或 `suiteName`、`total`、`steps`；步骤只保留方法、URL、阶段、状态、耗时、尝试次数与错误码；`run.end` 带 `persisted`，表示运行历史是否已写入 |
 
 - 只保留展示元数据：不保存请求/响应正文、请求头、认证信息或变量明文；URL query 在发布前经过 `redactUrl`。
-- `GET /live` 返回 agent 直连请求与 agent 流程运行的内存快照；`DELETE /live` 可按项目/会话清空这份内存 feed，被清空的事件保留在宿主侧，`POST /live/undo` 可在下一次清空前恢复（按 `seq` 去重）。流程/套件运行同时由 `/events` 的 `run` 帧实时推送，事件流本身不落库；`run` 帧里的断言只保留通过数/总数，不携带响应正文。
+- `GET /live` 返回 agent 直连请求与 agent 流程运行的内存快照；`DELETE /live` 可按项目/会话清空这份内存 feed，被清空的事件保留在宿主侧，`POST /live/undo` 可在下一次清空前恢复（按 `seq` 去重）；undo 必须带与清空相同的 `projectId`/`sessionId`，范围不一致返回 `scopeMismatch:true` 且不恢复。流程/套件运行同时由 `/events` 的 `run` 帧实时推送，事件流本身不落库；`run` 帧里的断言只保留通过数/总数，不携带响应正文。
 - live request 总量上限 120 条，快照返回最近 80 条；客户端默认按 session 过滤，可切到全部会话，旧事件没有 sessionId 时保持可见；`projectId` 同时过滤快照与 SSE，避免跨项目串数据。
 - 这是有意的临时数据：宿主重启或插件重载即清空，不提供历史查询接口。
 
@@ -108,12 +108,13 @@
 每次发送写一条，按项目裁剪到 200 条：
 
 ```json
-{ "id": "h_...", "projectId": "p_...", "method": "GET", "url": "...", "status": 200, "ms": 42,
+{ "id": "h_...", "projectId": "p_...", "requestId": "r_...", "callId": "c_...", "method": "GET", "url": "...", "status": 200, "ms": 42,
   "ok": true, "source": "agent", "request": { "...模板..." }, "response": { "status": 200, "bodyText": "…≤4KB" },
   "assertions": { "passed": 1, "total": 1, "results": [] }, "createdAt": "..." }
 ```
 
 - `source`：`agent | panel | curl | postman`。
+- `callId` 与 live 事件、`http_visual_send` 返回一致，可用于把一次调用在历史与右侧栏之间对齐；`ok` 跟随测试结论（有断言时看断言），不是单纯的 HTTP 状态。
 - 响应样本正文最多 4KB，二进制以 base64 存 4KB。
 - 历史里的请求是**模板**（变量未替换、敏感头已打码），用于回填编辑，不复用密钥。
 
@@ -128,7 +129,7 @@
   "steps": [
     {
       "id": "s_...", "requestId": "r_login", "name": "登录取 token",
-      "enabled": true, "delayMs": 0, "timeoutMs": null, "followRedirects": null, "verifyTls": null, "retries": 0, "retryDelayMs": 0,
+      "enabled": true, "delayMs": 0, "timeoutMs": null, "followRedirects": null, "verifyTls": null, "retries": 0, "retryDelayMs": 0, "allowPrivateNetwork": null,
       "variables": [{ "key": "username", "value": "demo", "secret": false, "enabled": true }],
       "assertions": [{ "type": "status", "op": "eq", "expected": "200" }],
       "extract": [{ "variable": "token", "from": "json", "path": "token", "required": true, "defaultValue": "" }]
@@ -144,6 +145,7 @@
 - `extract[].from`：`json | header | status | body`。`json` 支持点路径、`*` 与递归 `..`（最多 1000 个匹配、深度 32），`header` 用响应头名（大小写不敏感，读取发送时的原始头），`status` 取状态码，`body` 用正则（有捕获组取第 1 组）。
 - 提取失败时，只要配置了非空 `defaultValue` 就用默认值兜底（`required: true` 也一样）；没有默认值且 `required` 为 true 才判该步失败。
 - 步骤变量只覆盖本次步骤；提取值写入运行变量，后续步骤可用 `{{var}}` 引用。
+- 步骤上的 `allowPrivateNetwork` 只供界面保存；`http_visual_flow` 工具不透传该字段，agent 不能借流程放宽宿主网络策略。
 - secret 步骤变量在读取路径（`publicFlow`）中变为 `***` 且带 `masked: true`，更新时服务端按同键还原原值。
 
 ## Case

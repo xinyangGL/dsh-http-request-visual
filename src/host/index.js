@@ -73,9 +73,39 @@ function variableList(input) {
   return []
 }
 
+const BODY_TYPES = ['json', 'text', 'xml', 'urlencoded', 'formdata', 'binary', 'none']
+
+function bodyObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : null
+}
+
+function rowsFromObject(value) {
+  const object = bodyObject(value)
+  if (object === null) return null
+  return Object.entries(object).map(([key, item]) => ({
+    key,
+    value: item === null || item === undefined ? '' : (typeof item === 'string' ? item : JSON.stringify(item)),
+    secret: false,
+    enabled: true,
+    description: '',
+  }))
+}
+
 function bodyFromArgs(args) {
   const requested = typeof args.bodyType === 'string' ? args.bodyType : ''
-  const type = requested || (typeof args.body === 'string' && args.body !== '' ? 'json' : 'none')
+  if (requested !== '' && !BODY_TYPES.includes(requested)) {
+    throw new StoreError('invalid_arguments', '不支持的 bodyType: ' + requested + '（可用 ' + BODY_TYPES.join('、') + '）', 400)
+  }
+  // Agents commonly pass either a raw string or the documented {type, raw}
+  // object, and occasionally a plain JSON object. All three are normalized here
+  // so a valid-looking call is never silently sent with an empty body.
+  const wrapper = bodyObject(args.body)
+  const wrapped = wrapper !== null && typeof wrapper.type === 'string'
+  const wrappedType = wrapped ? wrapper.type : ''
+  if (wrapped && !BODY_TYPES.includes(wrappedType)) {
+    throw new StoreError('invalid_arguments', 'body.type 不支持: ' + wrappedType, 400)
+  }
+  const type = requested || wrappedType || (args.body !== undefined && args.body !== null && args.body !== '' ? 'json' : 'none')
   const body = {
     type,
     raw: '',
@@ -85,16 +115,23 @@ function bodyFromArgs(args) {
     binaryBase64: '',
   }
   if (type === 'urlencoded' || type === 'formdata') {
-    const rows = rowList(args.form !== undefined ? args.form : [])
+    const source = args.form !== undefined ? args.form : (wrapped && wrapper.form !== undefined ? wrapper.form : args.body)
+    const rows = source !== null && typeof source === 'object' && !Array.isArray(source) ? rowsFromObject(source) : rowList(source)
     if (type === 'urlencoded') body.urlencoded = rows
     else body.formdata = rows
     return body
   }
   if (type === 'binary') {
-    body.binaryBase64 = typeof args.body === 'string' ? args.body : ''
+    body.binaryBase64 = typeof args.body === 'string' ? args.body : (wrapped && typeof wrapper.raw === 'string' ? wrapper.raw : '')
     return body
   }
-  if (type !== 'none' && typeof args.body === 'string') body.raw = args.body
+  if (type === 'none') return body
+  if (wrapped && wrapper.raw !== undefined) {
+    body.raw = typeof wrapper.raw === 'string' ? wrapper.raw : JSON.stringify(wrapper.raw)
+    return body
+  }
+  if (typeof args.body === 'string') body.raw = args.body
+  else if (args.body !== undefined && args.body !== null) body.raw = JSON.stringify(args.body)
   return body
 }
 
@@ -254,8 +291,13 @@ function projectFlowRun(run, verbosity) {
   return { ...run, steps }
 }
 
-function outputObject(summary) {
-  return { type: 'object', additionalProperties: true, required: ['ok', 'summary'], properties: { ok: { type: 'boolean' }, summary: { type: 'string' } } }
+function outputObject(extra) {
+  const properties = {
+    ok: { type: 'boolean' },
+    summary: { type: 'string' },
+    ...(extra !== null && typeof extra === 'object' ? extra : {}),
+  }
+  return { type: 'object', additionalProperties: true, required: ['ok', 'summary'], properties }
 }
 
 function renderSummary(_args, value) {
@@ -289,9 +331,9 @@ function makeSendTool(ctx) {
         url: { type: 'string', description: '完整 URL，可含 {{变量}}' },
         headers: { type: 'object', description: '请求头键值对，如 {"Content-Type":"application/json"}' },
         params: { type: 'object', description: '查询参数键值对' },
-        body: { type: 'string', description: '请求正文；form/urlencoded 时请用 form' },
+        body: { description: '请求正文：字符串；或 {type:"json"|"text"|"xml"|"urlencoded"|"formdata"|"binary",raw:"..."}；或普通 JSON 对象（自动序列化）；urlencoded/formdata 也可直接传对象' },
         bodyType: { type: 'string', enum: ['json', 'text', 'xml', 'urlencoded', 'formdata', 'binary', 'none'], description: '正文类型，默认 json' },
-        form: { type: 'array', items: { type: 'object', additionalProperties: true }, description: 'urlencoded/formdata 字段 [{key,value}]' },
+        form: { description: 'urlencoded/formdata 字段：数组 [{key,value}] 或普通对象' },
         auth: { type: 'object', additionalProperties: true, description: '认证对象 {type:"bearer"|"basic"|"apiKey", token/username/password/key/value, in:"header"|"query"}' },
         variables: { type: 'object', description: '调用级变量覆盖 {name:value}，优先级最高' },
         assertions: { type: 'array', items: { type: 'object', additionalProperties: true }, description: '断言 [{type:"status"|"json"|"body"|"header"|"time", op, expected, path, header}]' },
@@ -304,7 +346,20 @@ function makeSendTool(ctx) {
       },
       required: [],
     },
-    output: { schema: outputObject(), render: renderSummary },
+    output: {
+      schema: outputObject({
+        code: {},
+        assertions: { type: 'object' },
+        callId: { type: 'string' },
+        historyId: { type: 'string' },
+        project: { type: 'object' },
+        revision: { type: 'integer' },
+        savedRequest: {},
+        warnings: { type: 'array', items: { type: 'string' } },
+        result: { type: 'object' },
+      }),
+      render: renderSummary,
+    },
     async execute(args, exec) {
       try {
         const cwd = await sessionCwd(ctx, exec)
@@ -337,6 +392,7 @@ function makeSendTool(ctx) {
           ok: result.ok === true,
           code: result.code || null,
           assertions: result.assertions,
+          callId: out.callId,
           historyId: out.historyId,
           project: out.project,
           revision: out.revision,
@@ -369,9 +425,9 @@ function makeSaveTool(ctx) {
         url: { type: 'string', description: '完整 URL，可含 {{变量}}' },
         headers: { type: 'object', description: '请求头键值对' },
         params: { type: 'object', description: '查询参数键值对' },
-        body: { type: 'string', description: '请求正文' },
+        body: { description: '请求正文：字符串、{type,raw} 包装对象或普通 JSON 对象' },
         bodyType: { type: 'string', enum: ['json', 'text', 'xml', 'urlencoded', 'formdata', 'binary', 'none'], description: '正文类型' },
-        form: { type: 'array', items: { type: 'object', additionalProperties: true }, description: '表单字段' },
+        form: { description: '表单字段：数组 [{key,value}] 或普通对象' },
         auth: { type: 'object', additionalProperties: true, description: '认证对象' },
         variables: { type: 'object', description: '请求级变量（secret 变量会打码）' },
         assertions: { type: 'array', items: { type: 'object', additionalProperties: true }, description: '默认断言' },
@@ -387,7 +443,15 @@ function makeSaveTool(ctx) {
       },
       required: [],
     },
-    output: { schema: outputObject(), render: renderSummary },
+    output: {
+      schema: outputObject({
+        request: { type: 'object' },
+        project: { type: 'object' },
+        revision: { type: 'integer' },
+        created: { type: 'boolean' },
+      }),
+      render: renderSummary,
+    },
     async execute(args, exec) {
       try {
         const mode = args.mode === 'create' || args.mode === 'update' ? args.mode : 'upsert'
@@ -444,7 +508,14 @@ function makeListTool(ctx) {
       },
       required: [],
     },
-    output: { schema: outputObject(), render: renderSummary },
+    output: {
+      schema: outputObject({
+        projectId: {},
+        total: { type: 'integer' },
+        requests: { type: 'array', items: { type: 'object' } },
+      }),
+      render: renderSummary,
+    },
     async execute(args, exec) {
       try {
         const cwd = await sessionCwd(ctx, exec)
@@ -645,7 +716,18 @@ function makeFlowTool(ctx) {
       },
       required: [],
     },
-    output: { schema: outputObject(), render: renderSummary },
+    output: {
+      schema: outputObject({
+        verbosity: { type: 'string' },
+        run: { type: 'object' },
+        flow: { type: 'object' },
+        projectId: {},
+        flows: { type: 'array', items: { type: 'object' } },
+        project: { type: 'object' },
+        revision: { type: 'integer' },
+      }),
+      render: renderSummary,
+    },
     async execute(args, exec) {
       try {
         const action = args.action === 'save' || args.action === 'list' ? args.action : 'run'
@@ -705,7 +787,7 @@ function makeFlowTool(ctx) {
           }
         }
         const flow = resolveFlow(store, typeof args.flow === 'string' ? args.flow : '', projectId)
-        if (flow === null) return failure(new StoreError('flow_not_found', '流程不存在: ' + String(args.flow || ''), 404))
+        if (flow === null) return failure(new StoreError('flow_not_found', '流程不存在: ' + String(args.flow || '') + '；先 action=list 查看可用流程，或 action=save 创建', 404))
         const out = await runFlow({
           flowId: flow.id,
           variables: args.variables,
@@ -751,7 +833,21 @@ function makeContextTool(ctx) {
       },
       required: [],
     },
-    output: { schema: outputObject(), render: renderSummary },
+    output: {
+      schema: outputObject({
+        project: { type: 'object' },
+        counts: { type: 'object' },
+        tags: { type: 'array', items: { type: 'object' } },
+        environments: { type: 'array', items: { type: 'object' } },
+        activeEnvironment: {},
+        recentChanges: { type: 'array', items: { type: 'object' } },
+        recentFailures: { type: 'array', items: { type: 'object' } },
+        stale: { type: 'array', items: { type: 'object' } },
+        recommended: { type: 'array', items: { type: 'string' } },
+        text: { type: 'string' },
+      }),
+      render: renderSummary,
+    },
     async execute(args, exec) {
       try {
         const cwd = await sessionCwd(ctx, exec)
@@ -933,7 +1029,19 @@ function makeTestTool(ctx) {
       },
       required: [],
     },
-    output: { schema: outputObject(), render: renderSummary },
+    output: {
+      schema: outputObject({
+        runId: { type: 'string' },
+        status: { type: 'string' },
+        counts: { type: 'object' },
+        failedStep: {},
+        ms: { type: 'integer' },
+        run: { type: 'object' },
+        runs: { type: 'array', items: { type: 'object' } },
+        report: { type: 'object' },
+      }),
+      render: renderSummary,
+    },
     async execute(args, exec) {
       try {
         const action = args.action === 'list' || args.action === 'report' ? args.action : 'run'

@@ -123,10 +123,11 @@ export function listRequests(projectId, query = '', limit = 100) {
   return list.slice(0, limit).map((request) => publicRequest(request, store))
 }
 
-function buildHistory(projectId, request, requestId, result, source, sessionId) {
+function buildHistory(projectId, request, requestId, result, source, sessionId, callId) {
   return {
     projectId,
     requestId: requestId || null,
+    callId: callId || '',
     source,
     sessionId: sessionId || '',
     method: request.method,
@@ -185,8 +186,13 @@ export async function performSend(options) {
   const store = loadStore()
   const live = source === 'agent'
   const liveStartedAt = Date.now()
+  // Every send gets one evidence id. The live start/end frames, the stored
+  // history row, and the tool result all carry it, so a developer can point at
+  // exactly one call instead of guessing from request id plus timestamp.
+  const callId = 'c_' + randomUUID().replace(/-/g, '').slice(0, 16)
   const liveBase = {
     kind: 'request',
+    callId,
     id: request.id,
     projectId: project.id,
     projectName: project.name,
@@ -220,33 +226,52 @@ export async function performSend(options) {
         ok: false,
         code: (error && error.code) || 'request_failed',
         error: (error && error.message) || '请求失败',
+        persisted: false,
       })
     }
     throw error
   }
-  if (live) {
-    const response = result && result.response ? result.response : null
-    const assertions = result && result.assertions ? result.assertions : null
-    const total = assertions && Number.isFinite(assertions.total) ? assertions.total : 0
-    const passed = assertions && Number.isFinite(assertions.passed) ? assertions.passed : 0
-    const assertionsFailed = total > 0 && passed < total
-    const ok = result.ok === true && !assertionsFailed
-    publishLive({
-      ...liveBase,
-      url: redactUrl(result && result.request ? result.request.url : request.url),
-      phase: 'end',
-      status: response ? response.status : null,
-      ms: response && typeof response.ms === 'number' ? response.ms : Date.now() - liveStartedAt,
-      ok,
-      code: ok ? null : (assertionsFailed ? 'assertion_failed' : (result.code || 'http_error')),
-      error: ok ? null : (assertionsFailed ? '断言未通过 (' + passed + '/' + total + ')' : (result.message || null)),
-      ...(assertions ? { assertions: { passed, total } } : {}),
-    })
+  const response = result && result.response ? result.response : null
+  const assertions = result && result.assertions ? result.assertions : null
+  const total = assertions && Number.isFinite(assertions.total) ? assertions.total : 0
+  const passed = assertions && Number.isFinite(assertions.passed) ? assertions.passed : 0
+  const assertionsFailed = total > 0 && passed < total
+  const ok = result.ok === true && !assertionsFailed
+  const endFrame = {
+    ...liveBase,
+    url: redactUrl(result && result.request ? result.request.url : request.url),
+    phase: 'end',
+    status: response ? response.status : null,
+    ms: response && typeof response.ms === 'number' ? response.ms : Date.now() - liveStartedAt,
+    ok,
+    verdict: result.verdict || (ok ? 'passed' : 'failed'),
+    expectedHttpFailure: result.expectedHttpFailure === true,
+    code: ok ? null : (assertionsFailed ? 'assertion_failed' : (result.code || 'http_error')),
+    message: result.message || '',
+    error: ok ? null : (assertionsFailed ? '断言未通过 (' + passed + '/' + total + ')' : (result.message || null)),
+    ...(assertions ? { assertions: { passed, total } } : {}),
   }
-  const recorded = await mutate((draft) => {
-    const entry = appendHistory(draft, buildHistory(project.id, request, requestId, result, source, sessionId))
-    return { historyId: entry.id, revision: draft.revision }
-  }, { domains: ['history'], projectId: project.id })
+  let recorded
+  try {
+    recorded = await mutate((draft) => {
+      const entry = appendHistory(draft, buildHistory(project.id, request, requestId, result, source, sessionId, callId))
+      return { historyId: entry.id, revision: draft.revision }
+    }, { domains: ['history'], projectId: project.id })
+  } catch (error) {
+    // The live end frame must not claim evidence that was never stored. A
+    // history failure is surfaced as persisted:false plus a distinct code.
+    if (live) {
+      publishLive({
+        ...endFrame,
+        ok: false,
+        code: 'history_write_failed',
+        error: '历史写入失败: ' + String(error && error.message ? error.message : error),
+        persisted: false,
+      })
+    }
+    throw error
+  }
+  if (live) publishLive({ ...endFrame, historyId: recorded.historyId, persisted: true })
   let savedRequest = null
   let savedRevision = recorded.revision
   if (save) {
@@ -268,6 +293,7 @@ export async function performSend(options) {
   return {
     result,
     project,
+    callId,
     historyId: recorded.historyId,
     revision: savedRevision,
     savedRequest,
@@ -894,6 +920,11 @@ export function contextSummary(projectId) {
   const suites = (store.suites || []).filter((item) => item.projectId === project.id)
   const flows = (store.flows || []).filter((item) => item.projectId === project.id)
   const environments = store.environments.filter((item) => item.projectId === project.id)
+  const activeId = activeEnvironmentId(store, project.id)
+  const activeEnvironment = environments.find((item) => item.id === activeId) || null
+  const activeVariables = activeEnvironment === null
+    ? []
+    : activeEnvironment.variables.filter((item) => item.enabled !== false).map((item) => ({ key: item.key, secret: item.secret === true }))
   const runs = (store.flowRuns || []).filter((item) => item.projectId === project.id)
   const now = Date.now()
   const staleBefore = now - 30 * 24 * 60 * 60 * 1000
@@ -923,6 +954,9 @@ export function contextSummary(projectId) {
   const lines = []
   lines.push('项目 ' + project.name + '（' + project.id + '）')
   lines.push('资产: ' + requests.length + ' 接口 · ' + cases.length + ' 用例 · ' + suites.length + ' 套件 · ' + flows.length + ' 流程 · ' + environments.length + ' 环境')
+  lines.push('当前环境: ' + (activeEnvironment === null
+    ? '未设置'
+    : activeEnvironment.name + (activeVariables.length === 0 ? '（无变量）' : '（变量 ' + activeVariables.map((item) => item.key + (item.secret ? '*' : '')).join(', ') + '）')))
   lines.push('命名约定/tag: ' + (tags.length > 0 ? tags.map((item) => item.tag + '×' + item.count).join(', ') : '暂无 tag'))
   lines.push('最近变更: ' + (recentChanges.length > 0 ? recentChanges.map((item) => item.kind + ' ' + item.name).join(' / ') : '暂无'))
   lines.push('最近失败: ' + (recentFailures.length > 0 ? recentFailures.map((item) => item.name + ' ' + item.status).join(' / ') : '暂无'))
@@ -933,6 +967,7 @@ export function contextSummary(projectId) {
     counts: { requests: requests.length, cases: cases.length, suites: suites.length, flows: flows.length, environments: environments.length, runs: runs.length },
     tags,
     environments: environments.map((item) => ({ id: item.id, name: item.name, variables: item.variables.length })),
+    activeEnvironment: activeEnvironment === null ? null : { id: activeEnvironment.id, name: activeEnvironment.name, variables: activeVariables },
     recentChanges,
     recentFailures,
     stale: stale.slice(0, 10).map((item) => ({ id: item.id, name: item.name, lastVerifiedAt: item.lastVerifiedAt })),

@@ -2,7 +2,7 @@
 
 六个工具都在插件 `apply()` 时注册；每个工具声明 `parameters`（JSON Schema）与 `output.schema`，`render` 返回一段文本摘要供模型直接阅读。
 
-agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_test`（run）时，宿主还会发布只含元数据的 live 事件；DSH 客户端据此自动展开原生右侧栏的「实时接口」页签，默认按当前会话过滤，也可在面板切到全部会话。flow 的 `run.start`/`run.step`/`run.end` 与单请求事件走同一条 feed。事件不保存正文、请求头或密钥，URL 在进入 feed 前脱敏；这是展示层，不改变工具返回或运行引擎。0.9.0 起面板还显示实时通道状态与「当前」调用耗时；清空后可在 8 秒内撤销，宿主通过 `POST /live/undo` 恢复内存事件。
+agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_test`（run）时，宿主还会发布只含元数据的 live 事件；DSH 客户端据此自动展开原生右侧栏的「实时接口」页签，默认按当前会话过滤，也可在面板切到全部会话。flow 的 `run.start`/`run.step`/`run.end` 与单请求事件走同一条 feed。事件不保存正文、请求头或密钥，URL 在进入 feed 前脱敏；这是展示层，不改变工具返回或运行引擎。0.9.0 起面板还显示实时通道状态与「当前」调用耗时；清空后可在 8 秒内撤销，宿主通过 `POST /live/undo` 恢复内存事件。0.10.0 起单请求的 start/end 事件与工具返回都带 `callId`，end 在历史写入成功后发布并带 `historyId` 与 `persisted:true`；写入失败发 `persisted:false` 与 `history_write_failed`。流程的 `run.end` 同样带 `persisted`。
 
 ## http_visual_send
 
@@ -18,9 +18,9 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 | method | string | GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS |
 | url | string | 可含 `{{var}}` |
 | params / headers | array | `[{key,value,enabled}]` |
-| body | object | `{type,raw,urlencoded,formdata,binaryBase64}` 或字符串（按 JSON/文本推断） |
+| body | object/string | 普通对象按 JSON 序列化；`{type,raw,form}` wrapper；字符串原样。`bodyType` 决定编码 |
 | bodyType | string | `json|text|xml|urlencoded|formdata|binary` |
-| form | array | `[{key,value}]`，等价 urlencoded |
+| form | array/object | `[{key,value}]` 或对象，等价 urlencoded/formdata 字段 |
 | auth | object | `{type,token,username,password,key,value,in}` |
 | variables | array/object | 调用级变量覆盖，优先级最高 |
 | assertions | array | `[{type,op,path,header,expected}]` |
@@ -36,6 +36,8 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 {
   "ok": true,
   "code": null,
+  "callId": "c_0123456789abcdef",
+  "verdict": "passed",
   "assertions": { "passed": 1, "total": 1, "results": [] },
   "historyId": "h_...",
   "project": { "id": "p_...", "name": "…" },
@@ -43,7 +45,7 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
   "savedRequest": null,
   "warnings": [],
   "result": {
-    "ok": true, "code": null, "message": "",
+    "ok": true, "verdict": "passed", "httpOk": true, "expectedHttpFailure": false, "code": null, "message": "",
     "request": { "method": "GET", "url": "https://…", "headers": [], "bodyPreview": "", "bodyBytes": 0 },
     "response": { "status": 200, "statusText": "OK", "headers": [], "bodyText": "…", "size": 12, "ms": 42, "binary": false, "truncated": false, "redirects": [] },
     "assertions": { "passed": 1, "total": 1, "results": [] },
@@ -54,9 +56,9 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 }
 ```
 
-0.9.0 起不再同时返回顶层 `request`/`response`，请求与响应只在 `result` 内出现一次。文本正文最多 20000 字符，二进制 base64 最多 2000 字符，被截断时带 `bodyClipped: true`。`assertions[].path` 支持 `$.a.b[0]`、`$["key"]`、`*` 通配与递归 `..`，最多 1000 个匹配、深度 32；正则断言限制 pattern 512 字符、输入 20000 字符。`timeoutMs` 最小 1000、最大 120000。`send` 不跨调用保存 Cookie；需要登录态串联时用流程。
+0.9.0 起不再同时返回顶层 `request`/`response`，请求与响应只在 `result` 内出现一次。文本正文最多 20000 字符，二进制 base64 最多 2000 字符，被截断时带 `bodyClipped: true`。`assertions[].path` 支持 `$.a.b[0]`、`$["key"]`、`*` 通配与递归 `..`，最多 1000 个匹配、深度 32；正则断言限制 pattern 512 字符、输入 20000 字符。`timeoutMs` 最小 1000、最大 120000。`send` 不跨调用保存 Cookie；需要登录态串联时用流程。`body` 现在也接受普通对象（按 JSON 序列化）与 `{type:"json",raw:"…"}` wrapper；`bodyType` 只接受 `json|text|xml|urlencoded|formdata|binary|none`，未知值返回 400 `invalid_arguments`。`callId` 在历史、live 与工具返回三处一致；`historyId` 只在历史写入成功后出现。
 
-失败时 `ok=false`，`code` 为下表之一；若请求已到达服务器，`response` 仍会返回。断言失败同样使 `ok=false`：HTTP 2xx/3xx 但断言未通过时 `code=assertion_failed`、`error.message` 为 `断言未通过 (passed/total)`；4xx/5xx 仍为 `http_error`。
+结果分两层：`httpOk` 只表示 HTTP 状态是 2xx/3xx；`verdict` 是测试结论。有断言时以断言为准——断言一条 404 通过时 `verdict=passed`、`ok=true`、`expectedHttpFailure=true`、`code=null`，即使 `httpOk=false`；断言失败时 `verdict=failed`、`ok=false`、`code=assertion_failed`。没有断言时才按 HTTP 状态判定：4xx/5xx 为 `verdict=failed`、`code=http_error`。若请求已到达服务器，`response` 仍会返回。
 
 | code | 含义 |
 | --- | --- |
@@ -68,7 +70,9 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 | too_large | 响应超过 8MB |
 | private_network_blocked | 非公网地址超出当前策略（默认只允许回环；需宿主 env + 显式 true 才全放行） |
 | assertion_failed | HTTP 成功但至少一条断言未通过（`response` 与 `assertions.results` 仍完整返回） |
-| http_error | 收到 4xx/5xx（响应仍完整返回） |
+| http_error | 没有断言且收到 4xx/5xx（响应仍完整返回） |
+
+预期内的 4xx 不应被当成失败：给它一条 `status eq 404` 断言，结果会是 `verdict=passed`、`expectedHttpFailure=true`、`code=null`；面板显示 amber「预期 4xx · 断言通过」。
 
 ## http_visual_save
 
@@ -120,11 +124,12 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 - `run.status`：`passed | failed`；任一步失败即 failed。
 - `run.steps[].error.code`：`assertion_failed | extract_failed | request_not_found | aborted` 或发送引擎错误码。
 - `save` 时 `steps` 为空返回 400 `steps_required`；`run` 找不到流程返回 404 `flow_not_found`；请求 id/名称不存在返回 404 `request_not_found`。
-- agent 运行会额外发布 `run.start` / `run.step` / `run.end` live 事件（仅 runId、步骤元数据、状态与耗时；无正文）。
+- agent 运行会额外发布 `run.start` / `run.step` / `run.end` live 事件（仅 runId、步骤元数据、状态与耗时；无正文）；`run.end` 带 `persisted`，表示这次运行是否已写入运行历史。
+- 流程步骤可传 `timeoutMs`、`followRedirects`、`verifyTls`、`retries`、`retryDelayMs`，但**不接受** `allowPrivateNetwork`：agent 不能从流程放宽宿主网络策略。
 
 ## http_visual_context
 
-读取项目记忆摘要，agent 开始任务前应先调用：资产计数、tag、环境、最近变更、最近失败、待验证资产、推荐动作，以及可选的关键词/tag 匹配资产。返回 `text` ≤2KB。面板的「记忆建议」会基于同一批资产提出 key/tags 候选，逐条人工确认后通过业务路由写回；agent 工具不会自动应用建议。
+读取项目记忆摘要，agent 开始任务前应先调用：资产计数、tag、环境、最近变更、最近失败、待验证资产、推荐动作，以及可选的关键词/tag 匹配资产。0.10.0 起返回 `activeEnvironment`（当前环境 id/名称与变量名，secret 变量只给名字），`text` 里也有一行「当前环境」，agent 不必再猜变量前缀。返回 `text` ≤2KB。面板的「记忆建议」会基于同一批资产提出 key/tags 候选，逐条人工确认后通过业务路由写回；agent 工具不会自动应用建议。
 
 | 参数 | 类型 | 说明 |
 | --- | --- | --- |

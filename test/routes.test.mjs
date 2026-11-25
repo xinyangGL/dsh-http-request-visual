@@ -49,9 +49,14 @@ after(() => {
 
 async function call(pathname, options = {}) {
   const { method = 'GET', body, headers = {} } = options
+  const write = method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS'
   const res = await fetch(base + ROUTE_PREFIX + pathname, {
     method,
-    headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
+    headers: {
+      ...(write ? { 'x-dsh-http-visual': '1' } : {}),
+      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      ...headers,
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   const text = await res.text()
@@ -62,6 +67,33 @@ async function call(pathname, options = {}) {
     json = null
   }
   return { status: res.status, json, text, headers: res.headers }
+}
+
+function rawGet(pathname, host) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({
+      hostname: '127.0.0.1',
+      port: plugin.address().port,
+      path: ROUTE_PREFIX + pathname,
+      method: 'GET',
+      headers: { host },
+    }, (res) => {
+      const chunks = []
+      res.on('data', (chunk) => chunks.push(chunk))
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8')
+        let json = null
+        try {
+          json = text === '' ? null : JSON.parse(text)
+        } catch {
+          json = null
+        }
+        resolve({ status: res.statusCode, json, text })
+      })
+    })
+    req.on('error', reject)
+    req.end()
+  })
 }
 
 async function finishRun(started) {
@@ -83,6 +115,7 @@ test('health reports version and store stats', async () => {
   assert.equal(res.json.name, 'dsh-http-request-visual')
   assert.equal(res.json.version, '0.0.0-test')
   assert.equal(res.json.clientBuilt, true)
+  assert.equal(res.json.store.path, undefined)
 })
 
 test('cross-origin requests are rejected', async () => {
@@ -91,6 +124,21 @@ test('cross-origin requests are rejected', async () => {
   assert.equal(res.json.code, 'cross_origin')
   const site = await call('/health', { headers: { 'sec-fetch-site': 'cross-site' } })
   assert.equal(site.status, 403)
+})
+
+test('writes require the plugin header and allowed hosts', async () => {
+  const missing = await fetch(base + ROUTE_PREFIX + '/projects', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: '{}',
+  })
+  assert.equal(missing.status, 403)
+  const missingJson = await missing.json()
+  assert.equal(missingJson.code, 'write_header_required')
+
+  const wrongHost = await rawGet('/health', 'evil.example')
+  assert.equal(wrongHost.status, 403)
+  assert.equal(wrongHost.json.code, 'host_not_allowed')
 })
 
 test('bootstrap proposes a project for an unknown workspace', async () => {
@@ -188,6 +236,7 @@ test('send runs assertions and records history', async () => {
   assert.equal(sent.json.result.response.status, 200)
   assert.equal(sent.json.result.assertions.passed, 1)
   assert.ok(sent.json.historyId.startsWith('h_'))
+  assert.match(sent.json.callId, /^c_[0-9a-f]{16}$/)
   assert.equal(targetHits.json, before + 1)
 
   const history = await call('/history?projectId=' + projectId)
@@ -195,6 +244,7 @@ test('send runs assertions and records history', async () => {
   const entry = history.json.history.find((item) => item.id === sent.json.historyId)
   assert.ok(entry)
   assert.equal(entry.source, 'panel')
+  assert.equal(entry.callId, sent.json.callId)
   assert.equal(entry.status, 200)
   assert.equal(entry.response.bodyText.includes('"id":"u1"'), true)
 
@@ -213,12 +263,17 @@ test('live feed receives agent requests without response bodies', async () => {
   assert.ok(start)
   assert.equal(start.id, requestId)
   assert.equal(start.sessionId, 'session-live')
+  assert.match(start.callId, /^c_/)
   assert.equal(start.method, 'GET')
   assert.equal(start.url, targetBase + '/json')
   const end = live.json.events.find((event) => event.kind === 'request' && event.phase === 'end')
   assert.ok(end)
   assert.equal(end.status, 200)
   assert.equal(end.ok, true)
+  assert.equal(end.callId, start.callId)
+  assert.equal(end.historyId, out.historyId)
+  assert.equal(end.persisted, true)
+  assert.equal(end.verdict, 'passed')
   assert.equal(typeof end.ms, 'number')
   assert.equal(end.body, undefined)
   assert.equal(end.response, undefined)
@@ -241,6 +296,9 @@ test('live feed receives agent requests without response bodies', async () => {
     .at(-1)
   assert.equal(failedEnd.ok, false)
   assert.equal(failedEnd.code, 'assertion_failed')
+  assert.equal(failedEnd.verdict, 'failed')
+  assert.equal(failedEnd.persisted, true)
+  assert.match(failedEnd.historyId, /^h_/)
   assert.equal(failedEnd.assertions.passed, 0)
   assert.equal(failedEnd.assertions.total, 1)
   assert.equal(failedEnd.error, '断言未通过 (0/1)')
@@ -266,6 +324,34 @@ test('live feed receives agent requests without response bodies', async () => {
   assert.equal(cleared.json.events.length, 0)
   const afterClear = await call('/live?projectId=' + projectId)
   assert.equal(afterClear.json.events.length, 0)
+})
+
+test('concurrent sends keep distinct call ids in live events', async () => {
+  const [first, second] = await Promise.all([
+    performSend({ projectRef: projectId, source: 'agent', sessionId: 's-call', request: { method: 'GET', url: targetBase + '/json' } }),
+    performSend({ projectRef: projectId, source: 'agent', sessionId: 's-call', request: { method: 'GET', url: targetBase + '/json' } }),
+  ])
+  assert.notEqual(first.callId, second.callId)
+  const events = (await call('/live?projectId=' + projectId)).json.events.filter((event) => event.kind === 'request')
+  for (const out of [first, second]) {
+    const start = events.find((event) => event.phase === 'start' && event.callId === out.callId)
+    const end = events.find((event) => event.phase === 'end' && event.callId === out.callId)
+    assert.ok(start)
+    assert.ok(end)
+    assert.equal(end.historyId, out.historyId)
+  }
+})
+
+test('undo refuses a different clear scope', async () => {
+  await performSend({ projectRef: projectId, source: 'agent', sessionId: 's-undo-a', request: { method: 'GET', url: targetBase + '/json' } })
+  await performSend({ projectRef: projectId, source: 'agent', sessionId: 's-undo-b', request: { method: 'GET', url: targetBase + '/json' } })
+  const cleared = await call('/live?projectId=' + projectId + '&sessionId=s-undo-a', { method: 'DELETE' })
+  assert.ok(cleared.json.cleared >= 1)
+  const wrong = await call('/live/undo?projectId=' + projectId + '&sessionId=s-undo-b', { method: 'POST' })
+  assert.equal(wrong.json.restored, 0)
+  assert.equal(wrong.json.scopeMismatch, true)
+  const right = await call('/live/undo?projectId=' + projectId + '&sessionId=s-undo-a', { method: 'POST' })
+  assert.ok(right.json.restored >= 1)
 })
 
 test('state returns 304 when the revision is current', async () => {

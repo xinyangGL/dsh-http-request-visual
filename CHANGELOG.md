@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.10.0 - 2026-11-25
+
+- Every send now has an evidence identity. The host mints a `callId`
+  (`c_` + 16 hex) and records it in history, the live feed and the tool
+  response; `historyId` is attached only after the history entry is written.
+  A write failure publishes `persisted: false` with `history_write_failed`
+  instead of claiming a stored call, and the panel marks it "not recorded".
+  Flow `run.end` events carry `persisted` too.
+- HTTP outcome and test verdict are separate. `httpOk` only says whether the
+  status was 2xx/3xx; `verdict` follows assertions when present, so a test
+  that asserts a 404 passes with `expectedHttpFailure: true`. `ok` follows
+  `verdict`, and the panel renders expected 4xx results as amber instead of
+  red. A response without assertions and a 4xx/5xx status still fails with
+  `http_error`.
+- `http_visual_send` and `http_visual_save` accept object bodies: a plain
+  JSON object is serialized, `{ type, raw }` wrappers and `form` rows still
+  work, and unknown `bodyType` values fail fast with `invalid_arguments`.
+- The live panel shows `callId`, assertion passed/total, absolute time and
+  two-line copyable failures. A stale running event (no update for 15s) is
+  labelled unknown instead of staying green.
+- The store now takes a cross-process lock (`store.json.lock`, 50ms retry,
+  5s timeout, 30s stale) and reloads inside the lock, so the CLI and a running
+  host no longer overwrite each other. Lock contention returns `store_busy`.
+- Web writes require `x-dsh-http-visual: 1` and a loopback `Host` by default;
+  `DSH_HTTP_VISUAL_ALLOWED_HOSTS` opts into LAN hosts. `/health` no longer
+  exposes the store path, and `POST /live/undo` refuses to restore a scope
+  different from the clear it would undo.
+- Flow steps forward `timeoutMs`, `followRedirects`, `verifyTls`,
+  `retries` and `retryDelayMs`, but never `allowPrivateNetwork`: an agent
+  cannot widen the host network policy from a flow.
+- Tests: 102 cases across 10 files. Bundle: 231553 bytes, sha256
+  a0c53606ed1e896c5bcbab39d4668c29ff6e2db1bdcd476fd564c47fcbb762cc.
+
 ## 0.9.0 - 2026-11-25
 
 - The live panel now exposes its connection state (`connecting`, `live`,

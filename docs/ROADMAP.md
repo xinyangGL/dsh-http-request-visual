@@ -1,5 +1,14 @@
 # 路线图
 
+## 0.10.0（待发布）
+
+- [x] 证据身份：每次发送生成 `callId`，历史、live、工具返回三处一致；历史写入成功后才发布 end 并带 `historyId`/`persisted`，失败发 `history_write_failed` 且面板标「未落库」
+- [x] 测试结论与 HTTP 结果分离：`httpOk` / `verdict` / `expectedHttpFailure`；有断言时以断言为准，预期 4xx 面板显示 amber
+- [x] 面板显示断言 passed/total、绝对时间、两行可复制失败原因；15 秒无更新的 running 标记为状态未知
+- [x] `send`/`save` 接受对象 body（普通对象 JSON 序列化、`{type,raw}`、`form`），未知 `bodyType` 返回 `invalid_arguments`
+- [x] store 跨进程锁 `store.json.lock`（50ms 重试/5s 超时/30s stale），CLI 与宿主不再互相覆盖；写路由要求 `x-dsh-http-visual: 1` 与回环 Host
+- [x] flow 步骤透传网络/重试选项但不允许 agent 放宽内网；102 用例与 0.10.0 文档
+
 ## 0.9.0（已发布）
 
 - [x] 实时面板显示连接状态与「当前」调用耗时；运行结束自动折叠，重试步骤显示 `xN`；其他会话有事件时给出数量与一键切换

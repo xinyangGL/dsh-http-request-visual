@@ -166,9 +166,14 @@ after(() => {
 
 async function call(pathname, options = {}) {
   const { method = 'GET', body, headers = {} } = options
+  const write = method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS'
   const res = await fetch(pluginBase + ROUTE_PREFIX + pathname, {
     method,
-    headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
+    headers: {
+      ...(write ? { 'x-dsh-http-visual': '1' } : {}),
+      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      ...headers,
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   const text = await res.text()
@@ -741,6 +746,7 @@ test('agent flow runs publish live events without bodies', async () => {
     }
     assert.equal(events[0].run.source, 'agent')
     assert.equal(events[events.length - 1].run.status, 'passed')
+    assert.equal(events[events.length - 1].persisted, true)
   } finally {
     unsubscribe()
     if (started) {

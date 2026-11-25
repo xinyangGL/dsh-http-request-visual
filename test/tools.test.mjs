@@ -11,7 +11,19 @@ process.env.DSH_HOME = path.join(root, 'home')
 const workspace = path.join(root, 'workspace')
 fs.mkdirSync(workspace, { recursive: true })
 
+const lastBody = { body: '', contentType: '' }
 const target = http.createServer((req, res) => {
+  if (req.url.startsWith('/echo-body')) {
+    const chunks = []
+    req.on('data', (chunk) => chunks.push(chunk))
+    req.on('end', () => {
+      lastBody.body = Buffer.concat(chunks).toString('utf8')
+      lastBody.contentType = req.headers['content-type'] || ''
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ ok: true, length: lastBody.body.length }))
+    })
+    return
+  }
   res.writeHead(200, { 'content-type': 'application/json' })
   res.end(JSON.stringify({ ok: true, id: 'u1' }))
 })
@@ -281,6 +293,28 @@ test('send returns one compact result instead of two copies', async () => {
   assert.match(out.result.response.bodyText, /"id":"u1"/)
   assert.match(out.summary, /HTTP 200/)
   assert.match(out.summary, /断言: 1\/1 通过/)
+})
+
+test('send accepts object bodies and rejects unknown body types', async () => {
+  const send = tools.get('http_visual_send')
+  const objectBody = await send.execute({ project: workspace, method: 'POST', url: targetBase + '/echo-body', body: { hello: 'world' } }, exec)
+  assert.equal(objectBody.ok, true)
+  assert.equal(objectBody.result.response.status, 200)
+  assert.deepEqual(JSON.parse(lastBody.body), { hello: 'world' })
+  assert.match(lastBody.contentType, /application\/json/)
+
+  const wrapped = await send.execute({ project: workspace, method: 'POST', url: targetBase + '/echo-body', body: { type: 'json', raw: '{"a":1}' } }, exec)
+  assert.equal(wrapped.ok, true)
+  assert.equal(JSON.parse(lastBody.body).a, 1)
+
+  const form = await send.execute({ project: workspace, method: 'POST', url: targetBase + '/echo-body', bodyType: 'urlencoded', body: { a: '1', b: '2' } }, exec)
+  assert.equal(form.ok, true)
+  assert.match(lastBody.contentType, /application\/x-www-form-urlencoded/)
+  assert.equal(lastBody.body, 'a=1&b=2')
+
+  const invalid = await send.execute({ project: workspace, method: 'POST', url: targetBase + '/echo-body', bodyType: 'yaml', body: 'x' }, exec)
+  assert.equal(invalid.ok, false)
+  assert.equal(invalid.code, 'invalid_arguments')
 })
 
 test('context registers a new workspace on first use', async () => {

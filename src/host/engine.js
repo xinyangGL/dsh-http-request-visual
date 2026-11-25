@@ -669,14 +669,22 @@ export async function executeRequest(options) {
     ms,
   })
   const httpOk = response.status >= 200 && response.status < 400
-  const assertionsOk = assertions.total === 0 || assertions.passed === assertions.total
-  const ok = httpOk && assertionsOk
-  const outcomeCode = httpOk ? (assertionsOk ? null : 'assertion_failed') : 'http_error'
-  const outcomeMessage = httpOk
-    ? (assertionsOk ? '' : '断言未通过 (' + assertions.passed + '/' + assertions.total + ')')
-    : 'HTTP ' + response.status + ' ' + response.statusText
+  const hasAssertions = assertions.total > 0
+  const assertionsOk = !hasAssertions || assertions.passed === assertions.total
+  // A 4xx/5xx response is not automatically a failed test when the caller
+  // asserted that status; the verdict follows the assertions when present.
+  const verdict = hasAssertions ? (assertionsOk ? 'passed' : 'failed') : (httpOk ? 'passed' : 'failed')
+  const ok = verdict === 'passed'
+  const expectedHttpFailure = hasAssertions && assertionsOk && !httpOk
+  const outcomeCode = ok ? null : (hasAssertions ? 'assertion_failed' : 'http_error')
+  const outcomeMessage = ok
+    ? (expectedHttpFailure ? '预期 HTTP 失败（断言通过 ' + assertions.passed + '/' + assertions.total + '）' : '')
+    : (hasAssertions ? '断言未通过 (' + assertions.passed + '/' + assertions.total + ')' : 'HTTP ' + response.status + ' ' + response.statusText)
   const result = {
     ok,
+    verdict,
+    httpOk,
+    expectedHttpFailure,
     code: outcomeCode,
     message: outcomeMessage,
     request: {

@@ -16,6 +16,7 @@ import {
   readFileSync,
   renameSync,
   statSync,
+  unlinkSync,
   writeSync,
 } from 'node:fs'
 import { createHash } from 'node:crypto'
@@ -298,7 +299,7 @@ export function normalizeFlow(input, defaults = {}) {
     steps,
     createdAt: str(source.createdAt, nowIso()),
     updatedAt: nowIso(),
-    rev: 1,
+    rev: Number.isInteger(source.rev) && source.rev > 0 ? source.rev : 1,
   }
 }
 
@@ -828,6 +829,7 @@ function normalizeStore(input) {
       id: str(item.id, '') || newId('h'),
       projectId: str(item.projectId, ''),
       requestId: item.requestId === null || item.requestId === undefined ? null : String(item.requestId),
+      callId: str(item.callId, ''),
       source: ['panel', 'agent', 'mcp', 'import'].includes(item.source) ? item.source : 'panel',
       sessionId: str(item.sessionId, ''),
       createdAt: str(item.createdAt, nowIso()),
@@ -1119,6 +1121,70 @@ let loadAttempted = false
 let lastLoadError = null
 const listeners = new Set()
 let writeChain = Promise.resolve()
+const LOCK_RETRY_MS = 50
+const LOCK_TIMEOUT_MS = 5000
+const LOCK_STALE_MS = 30000
+
+function lockFile() {
+  return storeFile() + '.lock'
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+// The desktop host and bin/run-suite.mjs are separate processes. The in-process
+// writeChain below only serializes one of them, so every mutation also takes a
+// small file lock and reloads the store after acquiring it. A crashed writer is
+// recovered by the stale timeout instead of blocking the store forever.
+async function acquireStoreLock() {
+  const file = lockFile()
+  const started = Date.now()
+  mkdirSync(dirname(file), { recursive: true })
+  for (;;) {
+    try {
+      const fd = openSync(file, 'wx', 0o600)
+      try {
+        writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now() }) + '\n')
+      } finally {
+        closeSync(fd)
+      }
+      return file
+    } catch (error) {
+      if (!error || error.code !== 'EEXIST') throw error
+      let stale = false
+      try {
+        const parsed = JSON.parse(readFileSync(file, 'utf8'))
+        const at = Number(parsed && parsed.at)
+        stale = Number.isFinite(at) && Date.now() - at > LOCK_STALE_MS
+      } catch {
+        // An unreadable lock is treated as stale: the writer either crashed
+        // between create and write, or left a malformed file behind.
+        stale = true
+      }
+      if (stale) {
+        try {
+          unlinkSync(file)
+        } catch {
+          /* another process may have removed it first */
+        }
+        continue
+      }
+      if (Date.now() - started >= LOCK_TIMEOUT_MS) {
+        throw new StoreError('store_busy', 'store 正被另一个进程写入，请稍后重试', 409)
+      }
+      await sleep(LOCK_RETRY_MS)
+    }
+  }
+}
+
+function releaseStoreLock(file) {
+  try {
+    unlinkSync(file)
+  } catch {
+    /* best effort */
+  }
+}
 
 export function lastStoreError() {
   return lastLoadError
@@ -1186,23 +1252,30 @@ export function saveStoreSync(store) {
 
 export function mutate(worker, meta = {}) {
   const run = async () => {
-    const base = loadStore()
-    const draft = clone(base)
-    const value = await worker(draft)
-    if (value && value.store === false) return value
-    draft.revision = (Number.isInteger(base.revision) ? base.revision : 0) + 1
-    draft.updatedAt = nowIso()
-    pruneHistory(draft)
-    pruneRuns(draft)
-    saveStoreSync(draft)
-    const event = {
-      revision: draft.revision,
-      domains: Array.isArray(meta.domains) ? meta.domains : [],
-      projectId: meta.projectId || null,
-      at: draft.updatedAt,
+    const lock = await acquireStoreLock()
+    try {
+      // Re-read after the lock: another process may have written since this
+      // process last loaded the store.
+      const base = loadStore({ reload: true })
+      const draft = clone(base)
+      const value = await worker(draft)
+      if (value && value.store === false) return value
+      draft.revision = (Number.isInteger(base.revision) ? base.revision : 0) + 1
+      draft.updatedAt = nowIso()
+      pruneHistory(draft)
+      pruneRuns(draft)
+      saveStoreSync(draft)
+      const event = {
+        revision: draft.revision,
+        domains: Array.isArray(meta.domains) ? meta.domains : [],
+        projectId: meta.projectId || null,
+        at: draft.updatedAt,
+      }
+      emit(event)
+      return value === undefined ? { revision: draft.revision } : value
+    } finally {
+      releaseStoreLock(lock)
     }
-    emit(event)
-    return value === undefined ? { revision: draft.revision } : value
   }
   const next = writeChain.then(run, run)
   writeChain = next.catch(() => undefined)
@@ -1255,6 +1328,7 @@ export function appendHistory(store, entry) {
     id,
     projectId: entry.projectId,
     requestId: entry.requestId || null,
+    callId: str(entry.callId, ''),
     source: entry.source || 'panel',
     sessionId: entry.sessionId || '',
     createdAt: entry.createdAt || nowIso(),

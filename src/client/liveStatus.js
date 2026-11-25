@@ -32,6 +32,7 @@ export function phaseTone(node) {
   if (node && (node.phase === 'start' || node.phase === 'running')) return 'running'
   if (node && node.phase === 'queued') return 'queued'
   if (node && (node.phase === 'notrun' || node.phase === 'skipped' || node.phase === 'cancelled')) return 'muted'
+  if (node && node.expectedHttpFailure === true && node.ok !== false) return 'expected'
   if (node && node.ok === false) return 'failed'
   return 'ok'
 }

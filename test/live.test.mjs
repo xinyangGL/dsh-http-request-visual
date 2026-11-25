@@ -37,7 +37,7 @@ test('only agent runs create run nodes and end events map every step phase', () 
 
   ingestLive({ type: 'run.start', runId: 'run_agent', projectId: 'p1', run: { source: 'agent', flowName: 'Agent flow' }, total: 3 })
   ingestLive({ type: 'run.step.start', runId: 'run_agent', projectId: 'p1', step: { index: 0, name: 'Token', method: 'get', url: 'http://127.0.0.1:18080/token' } })
-  ingestLive({ type: 'run.step', runId: 'run_agent', projectId: 'p1', step: { index: 0, name: 'Token', method: 'get', url: 'http://127.0.0.1:18080/token', ok: true, ms: 8, attempts: 2, response: { status: 200 } } })
+  ingestLive({ type: 'run.step', runId: 'run_agent', projectId: 'p1', step: { index: 0, name: 'Token', method: 'get', url: 'http://127.0.0.1:18080/token', ok: true, expectedHttpFailure: true, ms: 8, attempts: 2, response: { status: 404 } } })
   ingestLive({
     type: 'run.end',
     runId: 'run_agent',
@@ -47,7 +47,7 @@ test('only agent runs create run nodes and end events map every step phase', () 
       status: 'passed',
       ms: 25,
       steps: [
-        { index: 0, name: 'Token', method: 'get', url: 'http://127.0.0.1:18080/token', ok: true, ms: 8, response: { status: 200 } },
+        { index: 0, name: 'Token', method: 'get', url: 'http://127.0.0.1:18080/token', ok: true, expectedHttpFailure: true, ms: 8, response: { status: 404 } },
         { index: 1, name: 'Secure', method: 'get', url: 'http://127.0.0.1:18080/secure', queued: true },
         { index: 2, name: 'Cancel', method: 'post', url: 'http://127.0.0.1:18080/cancel', cancelled: true },
       ],
@@ -66,6 +66,27 @@ test('only agent runs create run nodes and end events map every step phase', () 
   assert.equal(run.steps[2].phase, 'cancelled')
   assert.equal(run.steps[0].url, '/token')
   assert.equal(run.steps[0].attempts, 2)
+  assert.equal(run.steps[0].expectedHttpFailure, true)
+  assert.equal(phaseTone(run.steps[0]), 'expected')
+})
+
+test('call ids separate concurrent sends of the same request', () => {
+  ingestLive({ kind: 'request', id: 'r_1', projectId: 'p1', sessionId: 's1', callId: 'c_a', phase: 'start', at: '2026-11-24T10:00:00.000Z' })
+  ingestLive({ kind: 'request', id: 'r_1', projectId: 'p1', sessionId: 's1', callId: 'c_b', phase: 'start', at: '2026-11-24T10:00:00.100Z' })
+  assert.equal(getLiveSnapshot().items.length, 2)
+  ingestLive({ kind: 'request', id: 'r_1', projectId: 'p1', sessionId: 's1', callId: 'c_a', phase: 'end', status: 200, ok: true, historyId: 'h_a', persisted: true, verdict: 'passed', assertions: { passed: 1, total: 1 } })
+  ingestLive({ kind: 'request', id: 'r_1', projectId: 'p1', sessionId: 's1', callId: 'c_b', phase: 'end', status: 404, ok: true, expectedHttpFailure: true, historyId: 'h_b', persisted: true, verdict: 'passed', assertions: { passed: 1, total: 1 } })
+  const items = getLiveSnapshot().items
+  const a = items.find((item) => item.callId === 'c_a')
+  const b = items.find((item) => item.callId === 'c_b')
+  assert.equal(a.status, 200)
+  assert.equal(a.historyId, 'h_a')
+  assert.equal(a.persisted, true)
+  assert.equal(b.status, 404)
+  assert.equal(b.expectedHttpFailure, true)
+  assert.equal(b.verdict, 'passed')
+  assert.equal(phaseTone(b), 'expected')
+  assert.equal(phaseTone(a), 'ok')
 })
 
 test('the same request id in two sessions stays two nodes and clear is scoped', () => {

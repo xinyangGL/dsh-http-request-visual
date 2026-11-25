@@ -26,6 +26,11 @@ function nowIso() {
 }
 
 function requestKey(payload) {
+  // A call id identifies one execution. Concurrent calls that reuse the same
+  // saved request id must stay separate nodes, otherwise their end frames
+  // overwrite each other.
+  const callId = typeof payload.callId === 'string' ? payload.callId : ''
+  if (callId !== '') return 'call\u0000' + callId
   const session = typeof payload.sessionId === 'string' ? payload.sessionId : ''
   const project = typeof payload.projectId === 'string' ? payload.projectId : ''
   return session + '\u0000' + project + '\u0000' + payload.id
@@ -87,6 +92,7 @@ function stepNode(step, ended, at, previous) {
       ? source.attempts
       : (previous && Number.isInteger(previous.attempts) && previous.attempts > 0 ? previous.attempts : 1),
     ok: source.ok === undefined ? null : source.ok,
+    expectedHttpFailure: source.expectedHttpFailure === true,
     phase: stepPhase(source, ended),
     error: errorText(source.error),
     assertions: assertionSummary,
@@ -226,6 +232,12 @@ export function ingestLive(payload) {
     code: payload.code || null,
     error: payload.error || null,
     assertions: payload.assertions !== null && typeof payload.assertions === 'object' ? payload.assertions : null,
+    callId: payload.callId || (previous && previous.callId) || '',
+    historyId: payload.historyId || (previous && previous.historyId) || '',
+    persisted: payload.persisted === true ? true : (payload.persisted === false ? false : (previous ? previous.persisted : null)),
+    expectedHttpFailure: payload.expectedHttpFailure === true,
+    verdict: payload.verdict || (payload.ok === true ? 'passed' : (payload.ok === false ? 'failed' : null)),
+    message: payload.message || (previous && previous.message) || '',
     at,
     startedAt: previous && previous.startedAt ? previous.startedAt : at,
   }
@@ -262,6 +274,7 @@ function ingestRunEvent(payload) {
       total: typeof payload.total === 'number' ? payload.total : (runPayload && Array.isArray(runPayload.steps) ? runPayload.steps.length : 0),
       steps: [],
       error: '',
+      persisted: null,
       at,
       startedAt: (runPayload && runPayload.startedAt) || at,
     }
@@ -290,6 +303,7 @@ function ingestRunEvent(payload) {
     run.finishedAt = (runPayload && runPayload.finishedAt) || at
     if (runPayload && runPayload.ms !== undefined) run.ms = runPayload.ms
     run.error = errorText(runPayload && runPayload.error)
+    run.persisted = payload.persisted === true ? true : (payload.persisted === false ? false : null)
     if (runPayload && Array.isArray(runPayload.steps)) {
       for (const step of runPayload.steps) {
         if (!Number.isInteger(step.index)) continue

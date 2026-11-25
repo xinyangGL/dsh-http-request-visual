@@ -21,9 +21,13 @@ Agent 用 curl 调接口，结果只留在对话里：看不到请求长什么�
 
 ### 右侧栏：agent 调用的实时证据
 
-![实时接口面板](marketplace-live-090.png)
+![实时接口面板](marketplace-live-010.png)
 
-0.9.0 的面板把「正在发生什么」放在最上面：标题栏的 live pill 显示连接中/实时连接/重连/轮询/离线；有调用时「当前」条显示第几步、方法、名称和逐秒耗时。成功请求为绿色，失败请求为红色并直接显示原因（例如 `connect ECONNREFUSED 127.0.0.1:18099`、`断言未通过 (0/1)`）。面板默认只看当前会话，也可以切到「全部会话」核对子智能体的调用；「清空」会同时清理宿主内存里的实时事件，并在 8 秒内可撤销。
+0.10.0 的面板把「正在发生什么」和「结果是否可信」放在一起：标题栏的 live pill 始终显示连接中/实时连接/重连/轮询/离线；有调用时「当前」条显示第几步、方法、名称和逐秒耗时。成功请求为绿色，失败请求为红色并直接显示原因（例如 `connect ECONNREFUSED 127.0.0.1:18099`、`断言未通过 (0/1)`）。预期内的 4xx（例如用 404 断言「不存在」）显示 amber「预期 404 · 断言通过」，不再和真正的失败混在一起。直连请求节点带短 `callId` 与 `historyId`，可以和工具返回、历史条目对上同一次调用；流程运行在写入失败时标「未落库」；断言显示通过数/总数，失败原因最多两行并可复制；历史写入失败会标「未落库」，不再假装已保存。面板默认只看当前会话，也可以切到「全部会话」核对子智能体的调用；「清空」会同时清理宿主内存里的实时事件，并在 8 秒内可撤销。
+
+![当前调用条：正在跑的慢接口](marketplace-live-010-active.png)
+
+「当前」条显示正在执行的步骤和逐秒耗时；上例是一个 6 秒慢接口，完成后节点记录 6.00 s。
 
 ![右侧栏在 DSH 会话中的位置](marketplace-live.png)
 
@@ -67,16 +71,17 @@ Agent 用 curl 调接口，结果只留在对话里：看不到请求长什么�
 在 DSH 插件市场安装「接口台」，或：
 
 ```bash
-dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.9.0.tgz
+dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.10.0.tgz
 ```
 
-安装后重启 DSH。插件页面在左侧「接口台」，实时面板在会话右侧栏，也会在 agent 调用时自动打开。0.8.1 起，首次在新工作区调用 `http_visual_context` 会自动登记项目。0.8.2 起，断言失败会同时反映在工具返回值（`ok=false` / `assertion_failed`）与右侧栏红色节点；环境 secret 读取打码，敏感响应头仍可用于流程变量。0.9.0 起，流程跨步骤共享 Cookie，步骤可设超时/重试/TLS/重定向；`send` 只返回一份结果，`flow` 默认不返回正文；右侧栏显示连接状态、当前调用耗时，清空后可撤销。
+安装后重启 DSH。插件页面在左侧「接口台」，实时面板在会话右侧栏，也会在 agent 调用时自动打开。0.8.1 起，首次在新工作区调用 `http_visual_context` 会自动登记项目。0.8.2 起，断言失败会同时反映在工具返回值（`ok=false` / `assertion_failed`）与右侧栏红色节点；环境 secret 读取打码，敏感响应头仍可用于流程变量。0.9.0 起，流程跨步骤共享 Cookie，步骤可设超时/重试/TLS/重定向；`send` 只返回一份结果，`flow` 默认不返回正文；右侧栏显示连接状态、当前调用耗时，清空后可撤销。0.10.0 起，工具返回与历史都带 `callId`/`historyId`，`verdict` 与 HTTP 状态分开：断言 404 的用例算通过并显示 amber「预期 4xx · 断言通过」；`send` 支持对象 body；写路由要求插件请求头且默认只接受本机 Host。
 
 ## 安全与隐私
 
 - **网络默认只允许回环**：127.0.0.0/8、localhost、::1 可直接访问，方便本地联调。
 - **默认拒绝内网与元数据地址**：RFC1918、169.254.169.254、CGNAT、IPv6 ULA/link-local 以及 IPv4 映射的 IPv6（如 `::ffff:169.254.169.254`）默认返回 `private_network_blocked`。确需访问时宿主需设置 `DSH_HTTP_VISUAL_ALLOW_PRIVATE_NETWORK=1`，请求再显式传 `allowPrivateNetwork: true`；仅传 true 而宿主未开时仍只允许回环，设为 `false` 连回环也会拒绝。策略解析出的地址固定用于连接以防 DNS 重绑定，重定向的每一跳都会重新校验。
 - **实时面板只发元数据**：方法、脱敏后的 URL、状态码、耗时、断言通过数/总数和失败原因；不发送请求/响应正文。URL query 中疑似密钥的值会脱敏。
+- **写接口只对本机开放**：POST/PATCH/DELETE 需要 `x-dsh-http-visual: 1` 请求头，Host 默认只接受 `127.0.0.1` / `localhost` / `::1`；局域网访问需宿主显式设置 `DSH_HTTP_VISUAL_ALLOWED_HOSTS`。
 - **数据留在本机**：项目、历史、报告和流程运行都写入本机 DSH profile 的数据目录，不上传云端。
 - **不替代鉴权**：环境变量和 secret 变量由本机保存；插件不会替你刷新 OAuth token。
 
@@ -92,4 +97,4 @@ dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.9.0
 
 ---
 
-版本 0.9.0 · 测试 96 项 · 客户端 bundle 224964 bytes
+版本 0.10.0 · 测试 102 项 · 客户端 bundle 231553 bytes

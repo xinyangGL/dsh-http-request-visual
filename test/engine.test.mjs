@@ -163,6 +163,32 @@ test('failing assertion reports expected and actual', async () => {
   assert.equal(failed.expected, 'nope')
 })
 
+test('verdicts separate expected http failures from failed assertions', async () => {
+  const expected = await send({
+    url: base + '/notfound',
+    assertions: [{ type: 'status', op: 'eq', expected: '404' }],
+  })
+  assert.equal(expected.httpOk, false)
+  assert.equal(expected.verdict, 'passed')
+  assert.equal(expected.ok, true)
+  assert.equal(expected.expectedHttpFailure, true)
+  assert.equal(expected.code, null)
+
+  const failed = await send({
+    url: base + '/notfound',
+    assertions: [{ type: 'status', op: 'eq', expected: '200' }],
+  })
+  assert.equal(failed.verdict, 'failed')
+  assert.equal(failed.ok, false)
+  assert.equal(failed.code, 'assertion_failed')
+  assert.equal(failed.expectedHttpFailure, false)
+
+  const plain = await send({ url: base + '/notfound' })
+  assert.equal(plain.verdict, 'failed')
+  assert.equal(plain.code, 'http_error')
+  assert.equal(plain.ok, false)
+})
+
 test('missing variables fail fast without touching the network', async () => {
   const before = stats.json
   const result = await engine.executeRequest({

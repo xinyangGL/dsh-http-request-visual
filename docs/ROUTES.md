@@ -5,6 +5,8 @@
 ## 通用约定
 
 - 同源校验：`origin` 缺失放行；`origin` 的 host 必须等于 `Host`；`sec-fetch-site: cross-site` 一律 403。
+- Host 白名单：默认只接受 `127.0.0.1`、`localhost`、`::1`；`DSH_HTTP_VISUAL_ALLOWED_HOSTS` 可追加局域网主机名。
+- 写保护：POST/PATCH/DELETE 必须带 `x-dsh-http-visual: 1`，否则 403 `write_header_required`；Host 不在白名单返回 403 `host_not_allowed`。
 - 请求体上限 8MB，JSON。
 - 成功：`{ ok: true, ... }`；失败：`{ ok: false, error, code, details? }`。
 - 无 CORS 头；无整包 PUT。
@@ -13,12 +15,12 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | /health | `{ ok, name, version, clientBuilt, stats }` |
+| GET | /health | `{ ok, name, version, clientBuilt, stats }`；`stats.store` 只含 `bytes/projects/history`，不暴露路径 |
 | GET | /bootstrap?cwd= | 启动数据：项目列表、按 cwd 提议/创建的项目、store、历史、健康状态 |
 | GET | /state?since= | `since` 等于当前 revision 时 304，否则返回 store + revision |
 | GET | /events | SSE；连接时先发 `event: state`、`event: runs`（当前活动运行摘要）与 `event: live`（实时活动快照），随后推送 `state` / `run`（`run.start` / `run.step.start` / `run.step` / `run.cancel` / `run.end`）/ `live`，15s 心跳；最多 20 连接 |
 | GET/DELETE | /live?projectId=&sessionId= | 右侧栏实时活动快照（最近 80 条，总量上限 120，可按项目/会话过滤；含 agent 直连请求与流程运行）；DELETE 清空匹配事件并返回剩余数，可在下一次清空前撤销；只含展示元数据，URL 已脱敏，重启也会清空 |
-| POST | /live/undo | 恢复最近一次 `DELETE /live` 移除的内存事件（不重复回放），返回 `{ restored, remaining }` |
+| POST | /live/undo?projectId=&sessionId= | 恢复最近一次 `DELETE /live` 移除的内存事件（不重复回放），返回 `{ restored, remaining }`；范围与上次清空不一致返回 `scopeMismatch:true` 且不恢复 |
 | GET/POST | /projects | 列表 / 创建（`cwd`、`name`；同路径幂等） |
 | PATCH/DELETE | /projects/:id | 改名 / 删除（DELETE 需 `?confirm=1`） |
 | GET/POST | /collections | 集合列表 / 创建 |
@@ -49,8 +51,8 @@
 | GET | /runs/:id | 单次运行：先返回活动快照，否则返回持久化记录（`live` 标记） |
 | GET | /runs?projectId=&flowId=&suiteId=&targetKind=&status=&limit= | 运行摘要列表（默认 20）；可用 `flowId` 拉取当前流程最近 20 次运行，在运行面板的历史中载入快照 |
 | GET | /runs/:id/report?format=json | JSON 报告（schemaVersion 1）：运行、项目、步骤（含 `rowId`/`rowName`）、断言、提取、变量，以及 `baseline` / `comparison` / `flake` |
-| POST | /send | 发送；body 同 `http_visual_send` |
-| GET/DELETE | /history?projectId= | 历史列表 / 清空 |
+| POST | /send | 发送；body 同 `http_visual_send`，响应含 `callId`、`historyId`、`verdict` |
+| GET/DELETE | /history?projectId= 或 project= | 历史列表 / 清空；`project` 接受工作区路径，服务端解析为项目 |
 | POST | /history/:id/promote | 历史转请求，可传 `name` |
 | POST | /curl | 解析 cURL 为请求模板 |
 | POST | /curl/export | 请求模板导出 cURL 命令 |
@@ -64,9 +66,9 @@
 | 202 | 运行已接受（启动或取消） |
 | 304 | `/state` 的 revision 未变 |
 | 400 | 参数非法（invalid_request / invalid_url / invalid_curl） |
-| 403 | 跨源（cross_origin） |
+| 403 | 跨源（cross_origin）、Host 不在白名单（host_not_allowed）、写请求缺插件头（write_header_required） |
 | 404 | 未知路由或实体不存在（含 `flow_not_found`、`case_not_found`、`suite_not_found`、`run_not_found`） |
 | 405 | 方法不允许 |
-| 409 | 重名（duplicate_name）、重复 key（duplicate_key）、版本冲突（revision_conflict）、流程版本冲突（flow_rev_conflict）、流程已在运行（run_in_progress）、运行未在跑（run_not_running） |
+| 409 | 重名（duplicate_name）、重复 key（duplicate_key）、版本冲突（revision_conflict）、流程版本冲突（flow_rev_conflict）、流程已在运行（run_in_progress）、运行未在跑（run_not_running）、store 锁等待超时（store_busy） |
 | 413 | 请求体过大 |
 | 500 | 未预期错误（internal） |

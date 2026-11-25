@@ -21,6 +21,7 @@ function statusText(node) {
   if (node.kind === 'run') return t(phaseKey(node))
   if (node.status !== null && node.status !== undefined) {
     const code = String(node.status)
+    if (node.expectedHttpFailure === true) return code + ' · ' + t('liveExpected')
     return phaseTone(node) === 'failed' ? code + ' · ' + t('liveFailed') : code
   }
   return t(phaseKey(node))
@@ -40,6 +41,88 @@ function shortSession(sessionId) {
   return value.slice(0, 6) + '…' + value.slice(-4)
 }
 
+function shortId(value) {
+  const text = typeof value === 'string' ? value : ''
+  if (text.length <= 14) return text
+  return text.slice(0, 8) + '…' + text.slice(-4)
+}
+
+function clockText(value) {
+  const at = Date.parse(typeof value === 'string' ? value : '')
+  if (!Number.isFinite(at)) return ''
+  const date = new Date(at)
+  const pad = (n) => String(n).padStart(2, '0')
+  return pad(date.getHours()) + ':' + pad(date.getMinutes()) + ':' + pad(date.getSeconds())
+}
+
+function assertionOf(node) {
+  const value = node && node.assertions
+  if (value === null || typeof value !== 'object') return null
+  if (!Number.isFinite(value.total) || value.total <= 0) return null
+  return { passed: Number.isFinite(value.passed) ? value.passed : 0, total: value.total }
+}
+
+function CopyButton(props) {
+  const [copied, setCopied] = useState(false)
+  const timerRef = useRef(null)
+  useEffect(() => () => {
+    if (timerRef.current !== null) clearTimeout(timerRef.current)
+  }, [])
+  const onCopy = async () => {
+    try {
+      if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') return
+      await navigator.clipboard.writeText(props.value)
+      setCopied(true)
+      if (timerRef.current !== null) clearTimeout(timerRef.current)
+      timerRef.current = setTimeout(() => setCopied(false), 1200)
+    } catch {
+      /* clipboard access can be denied inside a sandboxed pane */
+    }
+  }
+  return h('button', {
+    type: 'button',
+    className: 'hv-live-copy',
+    title: copied ? t('liveCopied') : (props.label || t('liveCopyCall')),
+    'aria-label': props.label || t('liveCopyCall'),
+    onClick: onCopy,
+  }, h(Icon, { name: copied ? 'check' : 'copy', size: 11 }))
+}
+
+function Evidence(props) {
+  const node = props.node || {}
+  const callId = typeof node.callId === 'string' ? node.callId : ''
+  const historyId = typeof node.historyId === 'string' ? node.historyId : ''
+  if (callId === '' && historyId === '' && node.persisted !== false) return null
+  return h('div', { className: 'hv-live-evidence' },
+    callId === '' ? null : h('span', { className: 'hv-live-ev', title: 'callId ' + callId },
+      h('span', { className: 'hv-live-ev-label' }, 'call'), h('code', null, shortId(callId))),
+    callId === '' ? null : h(CopyButton, { value: callId }),
+    historyId === '' ? null : h('span', { className: 'hv-live-ev', title: 'historyId ' + historyId },
+      h('span', { className: 'hv-live-ev-label' }, 'history'), h('code', null, shortId(historyId))),
+    historyId === '' ? null : h(CopyButton, { value: historyId }),
+    node.persisted === false ? h('span', { className: 'hv-live-notpersisted', title: t('liveNotPersisted') }, t('liveNotPersisted')) : null,
+  )
+}
+
+function AssertionBadge(props) {
+  const value = assertionOf(props.node)
+  if (value === null) return null
+  const bad = value.passed < value.total
+  return h('span', {
+    className: 'hv-live-assert' + (bad ? ' is-bad' : ''),
+    title: t('liveAssertions', { passed: value.passed, total: value.total }),
+  }, String(value.passed) + '/' + String(value.total))
+}
+
+function ErrorLine(props) {
+  const text = typeof props.text === 'string' ? props.text : ''
+  if (text === '') return null
+  return h('div', { className: 'hv-live-error' + (props.className ? ' ' + props.className : '') },
+    h('span', { className: 'hv-live-error-text', title: text }, text),
+    h(CopyButton, { value: text, label: t('liveCopyError') }),
+  )
+}
+
 function Method(props) {
   return h('span', { className: 'hv-live-method method-' + String(props.method || 'get').toLowerCase() }, props.method || 'GET')
 }
@@ -57,11 +140,14 @@ function StepRow(props) {
     h('span', { className: 'hv-live-step-body' },
       h('span', { className: 'hv-live-step-name', title: step.name }, step.name || t('liveStep', { n: step.index + 1 })),
       step.url ? h('span', { className: 'hv-live-url', title: step.url }, step.url) : null,
+      h(AssertionBadge, { node: step }),
     ),
     h(Status, { node: step }),
-    step.ms !== null && step.ms !== undefined ? h('span', { className: 'hv-live-ms' }, formatMs(step.ms)) : null,
-    step.attempts > 1 ? h('span', { className: 'hv-live-attempts', title: t('liveRetried', { n: step.attempts }) }, 'x' + String(step.attempts)) : null,
-    step.error ? h('span', { className: 'hv-live-step-error', title: step.error }, step.error) : null,
+    h('span', { className: 'hv-live-step-meta' },
+      step.ms !== null && step.ms !== undefined ? h('span', { className: 'hv-live-ms' }, formatMs(step.ms)) : null,
+      step.attempts > 1 ? h('span', { className: 'hv-live-attempts', title: t('liveRetried', { n: step.attempts }) }, 'x' + String(step.attempts)) : null,
+    ),
+    h(ErrorLine, { text: step.error, className: 'hv-live-step-error' }),
   )
 }
 
@@ -86,10 +172,12 @@ function RunRow(props) {
         h('span', { className: 'hv-live-run-icon' }, h(Icon, { name: 'layers', size: 12 })),
         h('span', { className: 'hv-live-run-name', title: run.name }, run.name || t('liveRun')),
         progress ? h('span', { className: 'hv-live-run-progress' }, progress) : null,
+        run.startedAt ? h('span', { className: 'hv-live-clock', title: run.startedAt }, clockText(run.startedAt)) : null,
         h(Status, { node: run }),
         run.ms !== null && run.ms !== undefined ? h('span', { className: 'hv-live-ms' }, formatMs(run.ms)) : null,
       ),
-      run.error ? h('div', { className: 'hv-live-error', title: run.error }, run.error) : null,
+      h(Evidence, { node: run }),
+      h(ErrorLine, { text: run.error }),
       !open ? null : (steps.length === 0
         ? h('div', { className: 'hv-live-run-empty' }, t('liveNoSteps'))
         : h('ol', { className: 'hv-live-steps' }, steps.map((step) => h(StepRow, { key: 'step-' + String(step.index), step })))),
@@ -112,17 +200,19 @@ function RequestRow(props) {
       h('div', { className: 'hv-live-request-top' },
         h(Method, { method: node.method }),
         h('span', { className: 'hv-live-name', title: node.name }, node.name || 'HTTP'),
-        h('span', { className: 'hv-live-at' }, relativeTime(node.startedAt || node.at)),
+        h('span', { className: 'hv-live-at', title: node.startedAt || node.at || '' }, relativeTime(node.startedAt || node.at) + (clockText(node.startedAt || node.at) === '' ? '' : ' · ' + clockText(node.startedAt || node.at))),
       ),
       identity,
+      h(Evidence, { node }),
       h('div', { className: 'hv-live-request-bottom' },
         node.url ? h('span', { className: 'hv-live-url', title: node.url }, node.url) : h('span', { className: 'hv-live-url hv-live-url-empty' }, '—'),
         h('span', { className: 'hv-live-meta-right' },
+          h(AssertionBadge, { node }),
           h('span', { className: 'hv-live-ms' }, elapsedText(node, props.now || Date.now())),
           h(Status, { node }),
         ),
       ),
-      node.error ? h('div', { className: 'hv-live-error', title: node.error }, node.error) : null,
+      h(ErrorLine, { text: node.error }),
     ),
   )
 }
@@ -173,8 +263,12 @@ export function LiveSidebar(props) {
   const activeIndex = activeRun !== null && activeStep !== null ? activeRun.steps.indexOf(activeStep) : -1
   const connection = snapshot.connection || { state: 'idle' }
   const connectionState = CONNECTION_LABEL[connection.state] ? connection.state : 'idle'
-  const connectionLabel = t(CONNECTION_LABEL[connectionState])
-  const pillClass = running ? 'is-running' : (connectionState === 'offline' || connectionState === 'reconnecting' ? 'is-warn' : (connectionState === 'live' ? 'is-live' : ''))
+  const lastEventAt = typeof snapshot.lastEventAt === 'string' ? snapshot.lastEventAt : ''
+  // A run that stops emitting while the stream stays open must not look
+  // healthy forever: after 15s the connection is still live, the run is not.
+  const stale = running && connectionState === 'live' && lastEventAt !== '' && Number.isFinite(Date.parse(lastEventAt)) && now - Date.parse(lastEventAt) > 15000
+  const connectionLabel = t(stale ? 'liveStale' : CONNECTION_LABEL[connectionState])
+  const pillClass = stale || connectionState === 'offline' || connectionState === 'reconnecting' ? 'is-warn' : (connectionState === 'live' ? 'is-live' : '')
 
   const clearUndo = () => {
     if (undoTimerRef.current !== null) {
@@ -208,7 +302,7 @@ export function LiveSidebar(props) {
     if (undo === null) return
     setClearError('')
     try {
-      await api.undoClearLive()
+      await api.undoClearLive({ projectId: getLiveProjectId(), sessionId: allSessions ? '' : sessionId })
       restoreLive(undo.items)
       clearUndo()
       setUndo(null)
@@ -231,11 +325,12 @@ export function LiveSidebar(props) {
     }, allSessions ? t('liveAllSessions') : t('liveThisSession')),
     h('span', {
       className: 'hv-live-live ' + pillClass,
-      title: t('liveConnectionHint', { state: connectionLabel }),
+      title: stale ? t('liveStaleHint') : t('liveConnectionHint', { state: connectionLabel }),
     },
       h('span', { className: 'hv-live-dot' }),
-      running ? t('liveRunning') : connectionLabel,
+      connectionLabel,
     ),
+    running ? h('span', { className: 'hv-live-running' }, t('liveRunning')) : null,
     h('span', { className: 'hv-live-actions' },
       h('span', { className: 'hv-live-count' }, t('liveNodeCount', { n: items.length })),
       h('button', {
@@ -271,7 +366,7 @@ export function LiveSidebar(props) {
     others > 0 ? h('button', { type: 'button', className: 'hv-live-empty-action', onClick: () => setScope('all') }, t('liveSeeAll', { n: others })) : null,
     connectionState === 'offline' || connectionState === 'reconnecting'
       ? h('div', { className: 'hv-live-empty-warn' }, t('liveOfflineHint'))
-      : null,
+      : (stale ? h('div', { className: 'hv-live-empty-warn' }, t('liveStaleHint')) : null),
   )
 
   const feed = h('div', { className: 'hv-live-feed' },
@@ -297,7 +392,7 @@ export function LiveSidebar(props) {
     ),
     h('div', { className: 'hv-live-footer' },
       h('span', { className: 'hv-live-footer-note' }, t('liveFooterNote')),
-      snapshot.lastEventAt ? h('span', { className: 'hv-live-last' }, t('liveLastActivity', { at: relativeTime(snapshot.lastEventAt) })) : null,
+      lastEventAt ? h('span', { className: 'hv-live-last', title: lastEventAt }, t('liveLastActivity', { at: relativeTime(lastEventAt) }) + (clockText(lastEventAt) === '' ? '' : ' · ' + clockText(lastEventAt))) : null,
     ),
     clearError ? h('div', { className: 'hv-live-clear-error' }, clearError) : null,
   )

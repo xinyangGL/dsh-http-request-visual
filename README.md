@@ -6,7 +6,7 @@ DeepSeek Harness 的可视化 HTTP 接口测试台。把「每轮对话里重写
 
 ## 界面
 
-![实时接口：当前调用与失败原因](docs/marketplace-live-090.png)
+![实时接口：预期 404、失败断言与 6 秒慢请求](docs/marketplace-live-010.png)
 
 ![请求工作区](docs/marketplace-requests.png)
 
@@ -20,10 +20,10 @@ dsh plugin --profile desktop add link:C:/workspace/dsh-http-request-visual
 
 # 或发布包（tarball 使用绝对路径，命令在 profile 目录执行）
 npm pack
-dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.9.0.tgz
+dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.10.0.tgz
 ```
 
-安装后重启 DeepSeek Harness，侧边栏出现「接口台」。要求 DSH >= 0.2.2-rc.5；当前按已安装桌面版 DSH 0.2.2-rc.5 验证。0.6.0 起，agent 调用接口台工具时还会自动展开 DSH 原生右侧栏的「实时接口」页签；0.6.1 起面板跟随 DSH 深浅主题，清空入口在标题栏。0.7.0 起移除 React Flow 业务图画布，流程编辑、运行时间线与运行历史保留。0.8.0 起会话标题栏有常驻「实时接口」入口，面板可在「本会话 / 全部会话」间切换；agent 保存流程时步骤可直接传内联 request，运行过程也会实时出现在面板。0.8.1 起，首次在新工作区调用 `http_visual_context` 会自动登记项目，插件页会优先选中 agent 最近使用的项目。0.8.2 起，`send` 在断言失败时返回 `ok=false` 与 `assertion_failed`；环境 secret 读取打码；流程可从已打码的敏感响应头提取变量；跨源重定向会剥离认证、Cookie 与 Host；每个会话只在首次 agent 调用时自动展开右侧栏。0.9.0 起，右侧栏顶部显示实时通道状态（连接中/实时连接/重连/轮询），有调用时出现「当前」条显示方法、名称与秒级耗时，清空后 8 秒内可撤销；流程跨步骤共享 Cookie，步骤可设超时、TLS、重定向与固定次数重试；JSON 路径支持 `*` 与递归 `..`，`send` 只返回一份结果，`flow` 默认不返回请求/响应正文。
+安装后重启 DeepSeek Harness，侧边栏出现「接口台」。要求 DSH >= 0.2.2-rc.5；当前按已安装桌面版 DSH 0.2.2-rc.5 验证。0.6.0 起，agent 调用接口台工具时还会自动展开 DSH 原生右侧栏的「实时接口」页签；0.6.1 起面板跟随 DSH 深浅主题，清空入口在标题栏。0.7.0 起移除 React Flow 业务图画布，流程编辑、运行时间线与运行历史保留。0.8.0 起会话标题栏有常驻「实时接口」入口，面板可在「本会话 / 全部会话」间切换；agent 保存流程时步骤可直接传内联 request，运行过程也会实时出现在面板。0.8.1 起，首次在新工作区调用 `http_visual_context` 会自动登记项目，插件页会优先选中 agent 最近使用的项目。0.8.2 起，`send` 在断言失败时返回 `ok=false` 与 `assertion_failed`；环境 secret 读取打码；流程可从已打码的敏感响应头提取变量；跨源重定向会剥离认证、Cookie 与 Host；每个会话只在首次 agent 调用时自动展开右侧栏。0.9.0 起，右侧栏顶部显示实时通道状态（连接中/实时连接/重连/轮询），有调用时出现「当前」条显示方法、名称与秒级耗时，清空后 8 秒内可撤销；流程跨步骤共享 Cookie，步骤可设超时、TLS、重定向与固定次数重试；JSON 路径支持 `*` 与递归 `..`，`send` 只返回一份结果，`flow` 默认不返回请求/响应正文。0.10.0 起，每次发送都有可核对的 `callId` 与 `historyId`，live 事件在历史落库成功后才发布并带 `persisted` 标记；面板显示断言通过数、绝对时间与「未落库」，预期内的 4xx 标为 amber；`send` 支持对象 body；写操作要求插件请求头并默认只接受本机 Host；store 增加跨进程锁。
 
 如果安装后侧边栏没有出现，检查 `~/.dsh/profiles/desktop/package.json` 的依赖与 `dsh.profile.bundles` 是否包含 `dsh-http-request-visual`，然后重启应用。
 
@@ -74,6 +74,7 @@ dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.9.0
 3. 只有展示元数据：不保存请求/响应正文、请求头或密钥；URL query 中的 `token`、`key`、`password` 等在进入 feed 前已脱敏。
 4. 面板默认只看当前 DSH 会话，标题栏可切到「全部会话」查看其他会话（含子智能体）的调用；「清空」按当前范围调用宿主 `DELETE /live`，不会误删别的会话。事件只保存在内存（最近 120 条），宿主重启即清空。
 5. 0.9.0 起标题栏的 live pill 会区分连接中、实时连接、重连、轮询与离线；有活动时下方出现「当前」条，显示正在跑的方法、名称与逐秒耗时；清空后 8 秒内可点「撤销」恢复宿主内存里的事件。
+6. 0.10.0 起，直连请求节点带短 `callId` 与 `historyId`，可据此在历史里找到同一次调用；流程运行在写入失败时标「未落库」。断言显示通过数/总数，失败原因最多两行并可复制；历史写入失败时节点标为「未落库」。预期内的 4xx（如用 404 断言「不存在」）显示 amber「预期 4xx · 断言通过」，不再一律标红。
 
 ## 空间与流程
 
@@ -101,21 +102,21 @@ dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.9.0
 - **记忆建议**：扫描缺少稳定 key/tags 的请求、用例与套件，给出基于方法/路径/名称的候选，逐条人工确认后应用；不自动改数据。
 - **流程运行时间线**：每次运行持久化每步入参/出参/断言/提取与错误，运行中实时追加；结束后可在「运行历史」载入最近 20 次快照回看，不重跑请求。
 - **互操作**：cURL 导入/导出（保留 `{{var}}`）、Postman v2.1 collection 导入。
-- **右侧栏实时接口**：DSH 原生 sidebar 伴随面板，agent 调用接口台工具时自动展开；请求与运行步骤实时出现，标题栏显示连接状态与「当前」调用耗时，可切全部会话、清空后撤销，只含元数据并在进入 feed 前脱敏，按会话隔离、不持久化。
+- **右侧栏实时接口**：DSH 原生 sidebar 伴随面板，agent 调用接口台工具时自动展开；请求与运行步骤实时出现，标题栏显示连接状态与「当前」调用耗时；直连请求带 `callId`/`historyId`，流程运行在未落库时明确标记，并显示断言计数，预期 4xx 用 amber 标为「预期 4xx · 断言通过」，未落库的调用明确标记；可切全部会话、清空后撤销，只含元数据并在进入 feed 前脱敏，按会话隔离、不持久化。
 - **零遥测**：除你显式发送的请求外，不向外发任何数据。
 
 ## Agent 工具
 
 | 工具 | 作用 |
 |---|---|
-| `http_visual_send` | 发送请求（临时 URL 或已保存 requestId），返回单一 `result`（状态、头、正文与断言结果；正文上限 20000）；自动进入历史。 |
+| `http_visual_send` | 发送请求（临时 URL 或已保存 requestId），返回单一 `result`（状态、头、正文与断言结果；正文上限 20000）以及 `callId`、`historyId`、`verdict`；自动进入历史。 |
 | `http_visual_save` | 保存请求，支持 key / tags / status / notes 与 create / update / upsert；同名或同 key 冲突返回 409。 |
 | `http_visual_list` | 列出已保存请求，可按 tag / status / stale 过滤，默认只返回决策所需字段。 |
 | `http_visual_flow` | 列出 / 保存 / 运行流程；`verbosity` 默认 summary 不返回正文，运行返回逐步结果、提取变量与失败原因（0.3 起新资产优先用例/套件）。 |
 | `http_visual_context` | 读取项目记忆摘要：资产计数、tag、最近变更/失败、待验证与建议（≤2KB）。 |
 | `http_visual_test` | 运行 / 列出 / 报告用例与套件；默认 summary 只回计数和首个失败，报告为 JSON。 |
 
-典型用法：agent 先 `http_visual_context` 读项目记忆与命名约定，`http_visual_list` 找已有接口；没有就 `http_visual_send` 调通；值得复跑时 `http_visual_save`。单接口回归写成用例，多个用例组成套件，用 `http_visual_test` 运行或取 JSON 报告。项目由调用会话的工作区自动决定，无需传 `project`。
+典型用法：agent 先 `http_visual_context` 读项目记忆与命名约定，`http_visual_list` 找已有接口；没有就 `http_visual_send` 调通；值得复跑时 `http_visual_save`，多步骤链路用 `http_visual_flow` 保存并运行。用例与套件在界面里创建，agent 用 `http_visual_test` 运行已有资产或取 JSON 报告（六个工具不写用例/套件）。项目由调用会话的工作区自动决定，无需传 `project`。
 
 断言示例：
 
@@ -134,7 +135,8 @@ dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.9.0
 
 - 数据文件：`~/.dsh/http-request-visual/store.json`（可用 `DSH_HOME` 或 `DSH_HTTP_VISUAL_DIR` 覆盖），权限 0600。
 - 历史保存请求模板（`{{var}}` 不展开）与响应样本（每项目最多 200 条，正文样本 4KB）。
-- 流程、用例、套件与运行记录同样落库；schema v4→v5 升级会先备份 `store.json.v4.bak`。每次运行最多保留 500 条步骤样本，响应样本 4KB，secret 步骤变量、行变量与敏感提取值在读取时打码。
+- 流程、用例、套件与运行记录同样落库；schema v4→v5 升级会先备份 `store.json.v4.bak`。每次运行最多保留 500 条步骤样本，响应样本 4KB，secret 步骤变量、行变量与敏感提取值在读取时打码。历史条目带 `callId`，可与右侧栏/工具返回对齐。
+- store 写入使用跨进程锁 `store.json.lock`（50ms 重试、5s 超时、30s stale），CLI 与宿主不会互相覆盖；每次写入仍整份原子落盘。
 - `authorization`、`cookie`、`x-api-key` 等敏感头在落库前替换为 `***`。
 - 卸载：删除依赖并移除 `bundle` 条目，重启；数据目录可手动删除，插件不会自动清除。
 
@@ -142,7 +144,7 @@ dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.9.0
 
 这是一个能访问任意 URL 的工具，请像对待 curl 一样对待它：
 
-- 路由仅监听本机 DSH Web 服务，并校验同源；无跨站写入口。
+- 路由仅监听本机 DSH Web 服务，并校验同源；写操作（POST/PATCH/DELETE）要求 `x-dsh-http-visual: 1`，且默认只接受 `127.0.0.1` / `localhost` / `::1` 的 Host，局域网访问需宿主设置 `DSH_HTTP_VISUAL_ALLOWED_HOSTS`。
 - 默认网络策略只放行回环地址（`127.0.0.0/8`、`localhost`、`::1`），本地开发可直接用；RFC1918、`169.254.169.254` 等链路本地/元数据地址、CGNAT、IPv6 ULA 以及 IPv4 映射的 IPv6 默认拒绝。确需访问内网时，宿主需设置 `DSH_HTTP_VISUAL_ALLOW_PRIVATE_NETWORK=1`，请求再显式传 `allowPrivateNetwork: true` 才放行；仅传 `true` 而宿主未开时仍只允许回环，`false` 则连回环也拒绝。策略解析出的地址会被固定用于连接，避免 DNS 重绑定；重定向的每一跳都会重新校验，避免公网 URL 302 到内网。
 - secret 变量不会出现在 GET 状态、工具结构化输出、历史或导出中。
 - 不执行导入的 Postman/curl 脚本；遇到脚本只告警。
@@ -155,7 +157,7 @@ npm run build        # src/client/*.jsx -> client.js
 npm test             # node:test 单测与 smoke
 ```
 
-Host 半在 `src/host/`，纯 node: 内置模块，无运行时依赖。客户端产物 `client.js` 入库，安装时无需构建；唯一构建依赖是 esbuild；当前 `client.js` 约 225KB。
+Host 半在 `src/host/`，纯 node: 内置模块，无运行时依赖。客户端产物 `client.js` 入库，安装时无需构建；唯一构建依赖是 esbuild；当前 `client.js` 约 226KB。
 
 ## 文档
 

@@ -86,6 +86,22 @@ function methodNotAllowed(res, allow) {
   writeJson(res, 405, { ok: false, error: 'method not allowed', code: 'method_not_allowed' }, { allow })
 }
 
+function allowedHost(req) {
+  const raw = String(req.headers.host || '').toLowerCase()
+  if (raw === '') return false
+  const host = raw.startsWith('[') ? raw.slice(1, raw.indexOf(']')) : raw.split(':')[0]
+  const allowed = new Set(['127.0.0.1', 'localhost', '::1'])
+  for (const item of String(process.env.DSH_HTTP_VISUAL_ALLOWED_HOSTS || '').split(',')) {
+    const value = item.trim().toLowerCase()
+    if (value !== '') allowed.add(value)
+  }
+  return allowed.has(host)
+}
+
+function hasWriteHeader(req) {
+  return req.headers['x-dsh-http-visual'] === '1'
+}
+
 function sameOrigin(req) {
   if (req.headers['sec-fetch-site'] === 'cross-site') return false
   const origin = req.headers.origin
@@ -227,9 +243,20 @@ export function createHandler(options = {}) {
         writeJson(res, 403, { ok: false, error: 'forbidden: cross-origin', code: 'cross_origin' })
         return
       }
+      // DNS rebinding makes Origin/Host checks insufficient on their own. The
+      // Host header must name loopback (or an explicitly allowed host), and
+      // state-changing requests must carry the plugin's own header.
+      if (!allowedHost(req)) {
+        writeJson(res, 403, { ok: false, error: 'forbidden: host not allowed', code: 'host_not_allowed' })
+        return
+      }
       const suffix = suffixOf(req.url)
       const query = queryOf(req.url)
       const method = String(req.method || 'GET').toUpperCase()
+      if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS' && !hasWriteHeader(req)) {
+        writeJson(res, 403, { ok: false, error: 'missing x-dsh-http-visual: 1', code: 'write_header_required' })
+        return
+      }
 
       if (suffix === '/health' && method === 'GET') {
         const store = loadStore()
@@ -240,7 +267,7 @@ export function createHandler(options = {}) {
           version: options.version || VERSION,
           revision: store.revision,
           uptime: Math.round(process.uptime()),
-          store: { path: stats.path, bytes: stats.bytes, projects: stats.projects, history: stats.history },
+          store: { bytes: stats.bytes, projects: stats.projects, history: stats.history },
           clientBuilt: existsSync(CLIENT_FILE),
         })
         return
@@ -254,7 +281,8 @@ export function createHandler(options = {}) {
 
       if (suffix === '/state' && method === 'GET') {
         const store = loadStore()
-        const since = Number(query.get('since'))
+        const sinceRaw = query.get('since')
+        const since = sinceRaw === null || sinceRaw === '' ? NaN : Number(sinceRaw)
         if (Number.isInteger(since) && since === store.revision) {
           res.writeHead(304, { 'cache-control': 'no-store' })
           res.end()
@@ -277,8 +305,8 @@ export function createHandler(options = {}) {
       }
 
       if (suffix === '/live/undo' && method === 'POST') {
-        const result = undoClearLive()
-        writeJson(res, 200, { ok: true, ...result, ...liveSnapshot('') })
+        const result = undoClearLive({ projectId: query.get('projectId') || '', sessionId: query.get('sessionId') || '' })
+        writeJson(res, 200, { ok: true, ...result, ...liveSnapshot(query.get('projectId') || '') })
         return
       }
 
@@ -514,6 +542,7 @@ export function createHandler(options = {}) {
         writeJson(res, 200, {
           ok: out.result.ok,
           result: out.result,
+          callId: out.callId,
           historyId: out.historyId,
           project: out.project,
           revision: out.revision,

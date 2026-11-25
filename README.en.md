@@ -4,7 +4,7 @@ Visual HTTP request testing for DeepSeek Harness. Requests get names, spaces fol
 
 ## Screenshots
 
-![Live requests: agent execution evidence](docs/marketplace-live.png)
+![Live requests: expected 404, failed assertion and a slow call](docs/marketplace-live-010.png)
 
 ![Request workbench](docs/marketplace-requests.png)
 
@@ -18,10 +18,10 @@ dsh plugin --profile desktop add link:C:/workspace/dsh-http-request-visual
 
 # or from a packed tarball (use an absolute path; the command runs in the profile directory)
 npm pack
-dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.9.0.tgz
+dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.10.0.tgz
 ```
 
-Restart the web UI, then open **API Bench** in the sidebar. Requires DSH >= 0.2.2-rc.5; verified against the installed desktop 0.2.2-rc.5. Since 0.6.0, agent tool calls also expand the native DSH right sidebar and open its **Live requests** tab; since 0.6.1 the panel follows the DSH light/dark theme, and Clear lives in the panel header. Since 0.7.0 the React Flow business-graph canvas is gone; flow editing, run timelines and run history remain. Since 0.8.0 a resident **Live requests** action sits in the session header, the panel switches between this session and all sessions, and agent flow steps can pass an inline request; flow runs also stream into the panel. Since 0.8.1 the first `http_visual_context` call registers a new workspace automatically, and the plugin page prefers the project of the latest agent activity. Since 0.8.2 `send` returns `ok=false` with `assertion_failed` when assertions fail, environment secrets are masked on read, flow extraction can use a sensitive response header, cross-origin redirects drop credentials, and the live panel auto-opens only once per session. Since 0.9.0 the live panel shows its connection state and a current-call elapsed bar, clearing the feed is undoable for eight seconds, flow runs share an in-memory cookie jar, flow steps accept timeout/TLS/redirect/retry options, JSON paths support wildcards and recursive descent, `send` returns one compact result, and `flow` defaults to `verbosity=summary` without bodies.
+Restart the web UI, then open **API Bench** in the sidebar. Requires DSH >= 0.2.2-rc.5; verified against the installed desktop 0.2.2-rc.5. Since 0.6.0, agent tool calls also expand the native DSH right sidebar and open its **Live requests** tab; since 0.6.1 the panel follows the DSH light/dark theme, and Clear lives in the panel header. Since 0.7.0 the React Flow business-graph canvas is gone; flow editing, run timelines and run history remain. Since 0.8.0 a resident **Live requests** action sits in the session header, the panel switches between this session and all sessions, and agent flow steps can pass an inline request; flow runs also stream into the panel. Since 0.8.1 the first `http_visual_context` call registers a new workspace automatically, and the plugin page prefers the project of the latest agent activity. Since 0.8.2 `send` returns `ok=false` with `assertion_failed` when assertions fail, environment secrets are masked on read, flow extraction can use a sensitive response header, cross-origin redirects drop credentials, and the live panel auto-opens only once per session. Since 0.9.0 the live panel shows its connection state and a current-call elapsed bar, clearing the feed is undoable for eight seconds, flow runs share an in-memory cookie jar, flow steps accept timeout/TLS/redirect/retry options, JSON paths support wildcards and recursive descent, `send` returns one compact result, and `flow` defaults to `verbosity=summary` without bodies. Since 0.10.0 every send carries a `callId` and `historyId`, live events are published only after the history entry is written (`persisted`), and the panel shows assertion counts, absolute time and an explicit "not recorded" state; expected 4xx responses render as amber instead of red. `send` accepts object bodies, writes require the plugin header and a local Host, and the store uses a cross-process lock.
 
 ## First request
 
@@ -68,6 +68,7 @@ Cases and suites reuse the same run engine and run records as flows; agents can 
 3. Metadata only: request/response bodies, headers and secrets are never stored or shown. Query values named like a token/key/password are redacted before they reach the feed.
 4. The panel defaults to the current DSH session and can switch to **All sessions** to include other sessions and subagents; **Clear** follows that scope and asks the host to delete only those in-memory events via `DELETE /live`. Events live in memory (latest 120) and disappear when the host restarts.
 5. Since 0.9.0 the live pill distinguishes connecting, live, reconnecting, polling and offline; a current-call bar shows the running method, name and elapsed seconds, and Clear can be undone for eight seconds.
+6. Since 0.10.0 each direct-request node carries a short `callId` and `historyId` so the same call can be found in history; flow-run nodes are marked "not recorded" when the write fails. Assertions show passed/total, failures render up to two lines with a copy action, and calls whose history write failed are marked "not recorded". Expected 4xx responses (for example a 404 assertion) render as amber "expected 4xx · assertions passed".
 
 ## Spaces and flows
 
@@ -96,14 +97,14 @@ Flows are not a low-code workflow platform: no conditions, branches or parallel/
 - Memory on requests, cases and suites: `key`, `tags`, `status`, `notes` and `lastVerifiedAt` (written only by passing runs); the project memory summary lists recent changes, failures and stale assets.
 - Memory suggestions: missing stable keys and tags are proposed from method, path and name, then applied one at a time after confirmation; nothing is written automatically.
 - Flow run timeline: every run persists each step's request, response, assertions, extracted values and error; live runs append steps, and **Run history** reopens any of the latest 20 snapshots without resending.
-- **Live requests in the native right sidebar**: agent tool calls expand a companion panel with request and run-step metadata, connection state, a current-call elapsed bar, per-session or all-session scope, undoable clear, redaction before publishing, and no persistence.
+- **Live requests in the native right sidebar**: agent tool calls expand a companion panel with request and run-step metadata, connection state, a current-call elapsed bar, a call id and history id on direct requests, an explicit not-recorded state, and assertion counts, amber expected-4xx results, an explicit not-recorded state, per-session or all-session scope, undoable clear, redaction before publishing, and no persistence.
 - Secrets are masked in every read path; store file is 0600.
 
 ## Agent tools
 
 | Tool | Purpose |
 | --- | --- |
-| `http_visual_send` | Send by `requestId` or inline, record history, return one compact `result` (body capped at 20000 characters) |
+| `http_visual_send` | Send by `requestId` or inline, record history, return one compact `result` (body capped at 20000 characters) plus `callId`, `historyId` and `verdict` |
 | `http_visual_save` | Save a request with key / tags / status / notes and create / update / upsert; duplicate name or key returns 409 |
 | `http_visual_list` | List requests, filter by tag / status / stale; brief fields by default |
 | `http_visual_flow` | List, save or run a flow; `verbosity` defaults to summary without bodies; returns per-step results, extracted variables and failure reasons |
@@ -125,7 +126,7 @@ npm test
 npm run smoke
 ```
 
-Host code lives in `src/host/`, the panel in `src/client/` (bundled to `client.js` by esbuild). The only build dependency is esbuild; the bundle is about 225KB, and installs never build it.
+Host code lives in `src/host/`, the panel in `src/client/` (bundled to `client.js` by esbuild). The only build dependency is esbuild; the bundle is about 226KB, and installs never build it.
 
 ## License
 

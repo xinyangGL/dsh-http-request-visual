@@ -6,7 +6,10 @@ async function request(path, options = {}) {
     method,
     credentials: 'same-origin',
     cache: 'no-store',
-    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+    headers: {
+      'x-dsh-http-visual': '1',
+      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal,
   })
@@ -57,8 +60,8 @@ export const api = {
   clearLive(options = {}) {
     return request('/live' + query({ projectId: options.projectId, sessionId: options.sessionId }), { method: 'DELETE' })
   },
-  undoClearLive() {
-    return request('/live/undo', { method: 'POST' })
+  undoClearLive(options = {}) {
+    return request('/live/undo' + query({ projectId: options.projectId, sessionId: options.sessionId }), { method: 'POST' })
   },
   health() {
     return request('/health')
