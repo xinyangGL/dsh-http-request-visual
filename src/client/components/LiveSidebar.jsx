@@ -1,9 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api.js'
 import { clearLive, getLiveProjectId, getLiveSnapshot, otherSessionCount, restoreLive, subscribeLive, visibleLiveItems } from '../liveStore.js'
 import { phaseKey, phaseTone } from '../liveStatus.js'
 import { formatMs, relativeTime } from '../model.js'
 import { Icon } from './ui.jsx'
+import { LiveDetail } from './LiveDetail.jsx'
 import { t } from '../i18n.js'
 
 const h = React.createElement
@@ -62,13 +63,52 @@ function assertionOf(node) {
   return { passed: Number.isFinite(value.passed) ? value.passed : 0, total: value.total }
 }
 
+function assertionSummary(list) {
+  if (!Array.isArray(list) || list.length === 0) return null
+  let passed = 0
+  for (const row of list) if (row && row.passed !== false) passed += 1
+  return { passed, total: list.length }
+}
+
+function errorMessage(value) {
+  if (value === null || value === undefined) return ''
+  if (typeof value === 'string') return value
+  if (typeof value === 'object') return String(value.message || value.code || '')
+  return String(value)
+}
+
+function historyNode(entry) {
+  const request = entry && entry.request !== null && typeof entry.request === 'object' ? entry.request : {}
+  return {
+    kind: 'request',
+    key: entry.id,
+    id: entry.requestId,
+    method: entry.method,
+    name: request.name || entry.url,
+    url: entry.url,
+    status: entry.status,
+    ms: entry.ms,
+    ok: entry.ok,
+    verdict: entry.verdict,
+    expectedHttpFailure: entry.expectedHttpFailure === true,
+    assertions: assertionSummary(entry.assertions),
+    error: errorMessage(entry.error),
+    callId: entry.callId,
+    historyId: entry.id,
+    at: entry.createdAt,
+    startedAt: entry.createdAt,
+    persisted: true,
+  }
+}
+
 function CopyButton(props) {
   const [copied, setCopied] = useState(false)
   const timerRef = useRef(null)
   useEffect(() => () => {
     if (timerRef.current !== null) clearTimeout(timerRef.current)
   }, [])
-  const onCopy = async () => {
+  const onCopy = async (event) => {
+    if (event && typeof event.stopPropagation === 'function') event.stopPropagation()
     try {
       if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') return
       await navigator.clipboard.writeText(props.value)
@@ -170,7 +210,12 @@ function RunRow(props) {
           onClick: () => setOpen(!open),
         }, h(Icon, { name: open ? 'chevronDown' : 'chevronRight', size: 12 })),
         h('span', { className: 'hv-live-run-icon' }, h(Icon, { name: 'layers', size: 12 })),
-        h('span', { className: 'hv-live-run-name', title: run.name }, run.name || t('liveRun')),
+        h('button', {
+          type: 'button',
+          className: 'hv-live-run-name hv-live-open',
+          title: t('liveDetail'),
+          onClick: props.onOpen,
+        }, run.name || t('liveRun')),
         progress ? h('span', { className: 'hv-live-run-progress' }, progress) : null,
         run.startedAt ? h('span', { className: 'hv-live-clock', title: run.startedAt }, clockText(run.startedAt)) : null,
         h(Status, { node: run }),
@@ -199,7 +244,12 @@ function RequestRow(props) {
     h('div', { className: 'hv-live-request' },
       h('div', { className: 'hv-live-request-top' },
         h(Method, { method: node.method }),
-        h('span', { className: 'hv-live-name', title: node.name }, node.name || 'HTTP'),
+        h('button', {
+          type: 'button',
+          className: 'hv-live-name hv-live-open',
+          title: t('liveDetail'),
+          onClick: props.onOpen,
+        }, node.name || 'HTTP'),
         h('span', { className: 'hv-live-at', title: node.startedAt || node.at || '' }, relativeTime(node.startedAt || node.at) + (clockText(node.startedAt || node.at) === '' ? '' : ' · ' + clockText(node.startedAt || node.at))),
       ),
       identity,
@@ -223,17 +273,27 @@ export function LiveSidebar(props) {
   const [scope, setScope] = useState('session')
   const [now, setNow] = useState(Date.now())
   const [undo, setUndo] = useState(null)
+  const [tab, setTab] = useState('live')
+  const [detail, setDetail] = useState(null)
+  const [history, setHistory] = useState({ loading: false, error: '', entries: [], total: 0, hasMore: false, at: '' })
+  const [historyQuery, setHistoryQuery] = useState('')
+  const [historyFilter, setHistoryFilter] = useState('')
+  const [historyReload, setHistoryReload] = useState(0)
+  const [notice, setNotice] = useState('')
   const undoTimerRef = useRef(null)
+  const noticeTimerRef = useRef(null)
   const bodyRef = useRef(null)
   const stickRef = useRef(true)
   const sessionId = typeof props.sessionId === 'string' ? props.sessionId : ''
+  const projectId = getLiveProjectId()
   const allItems = snapshot.items || []
   const allSessions = scope === 'all'
   // A DSH session owns its right-sidebar pane, and the bridge keeps the active
   // project in the shared store. Legacy ids stay visible on purpose. The scope
   // toggle is the escape hatch for subagent sessions and cross-session evidence.
-  const items = visibleLiveItems(allItems, sessionId, getLiveProjectId(), { allSessions })
-  const others = otherSessionCount(allItems, sessionId, getLiveProjectId())
+  const items = visibleLiveItems(allItems, sessionId, projectId, { allSessions })
+  const others = otherSessionCount(allItems, sessionId, projectId)
+  const closeDetail = useCallback(() => setDetail(null), [])
 
   useEffect(() => {
     const unsubscribe = subscribeLive(() => setSnapshot(getLiveSnapshot()))
@@ -245,6 +305,65 @@ export function LiveSidebar(props) {
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [])
+
+  useEffect(() => {
+    const timer = setTimeout(() => setHistoryFilter(historyQuery.trim()), 300)
+    return () => clearTimeout(timer)
+  }, [historyQuery])
+
+  useEffect(() => {
+    if (tab !== 'history') return undefined
+    let alive = true
+    const filters = {}
+    if (!allSessions && sessionId !== '') filters.sessionId = sessionId
+    if (historyFilter.startsWith('c_')) filters.callId = historyFilter
+    else if (historyFilter.startsWith('r_')) filters.requestId = historyFilter
+    setHistory((previous) => ({ ...previous, loading: true, error: '' }))
+    api.history(projectId, 100, filters).then((data) => {
+      if (!alive) return
+      const entries = data && Array.isArray(data.history) ? data.history : []
+      setHistory({
+        loading: false,
+        error: '',
+        entries,
+        total: data && Number.isFinite(data.total) ? data.total : entries.length,
+        hasMore: Boolean(data && data.hasMore),
+        at: new Date().toISOString(),
+      })
+    }).catch((error) => {
+      if (!alive) return
+      setHistory((previous) => ({ ...previous, loading: false, error: error && error.message ? error.message : t('liveHistoryError') }))
+    })
+    return () => {
+      alive = false
+    }
+  }, [tab, allSessions, sessionId, projectId, historyFilter, historyReload])
+
+  useEffect(() => {
+    const element = bodyRef.current
+    if (element) element.scrollTop = 0
+  }, [tab])
+
+  useEffect(() => () => {
+    if (noticeTimerRef.current !== null) clearTimeout(noticeTimerRef.current)
+  }, [])
+
+  const historyRows = history.entries.filter((entry) => {
+    const query = historyFilter
+    if (query === '' || query.startsWith('c_') || query.startsWith('r_')) return true
+    const request = entry.request !== null && typeof entry.request === 'object' ? entry.request : {}
+    const haystack = [entry.id, entry.callId, entry.requestId, entry.url, request.name]
+    return haystack.some((value) => typeof value === 'string' && value.toLowerCase().includes(query.toLowerCase()))
+  })
+
+  const showNotice = (text) => {
+    setNotice(text)
+    if (noticeTimerRef.current !== null) clearTimeout(noticeTimerRef.current)
+    noticeTimerRef.current = setTimeout(() => {
+      setNotice('')
+      noticeTimerRef.current = null
+    }, 4000)
+  }
 
   useEffect(() => {
     const element = bodyRef.current
@@ -311,10 +430,57 @@ export function LiveSidebar(props) {
     }
   }
 
+  const onExport = async () => {
+    try {
+      const data = await api.evidence(projectId, allSessions ? '' : sessionId, 500)
+      if (typeof document === 'undefined' || typeof Blob === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+        showNotice(t('liveExportFailed'))
+        return
+      }
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      const safe = (value) => String(value || 'all').replace(/[^a-zA-Z0-9._-]+/g, '-').slice(0, 60)
+      link.href = url
+      link.download = 'api-console-evidence-' + safe(projectId) + '-' + safe(allSessions ? 'all' : sessionId) + '.json'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 2000)
+      const count = (data && data.counts && Number(data.counts.history) || 0) + (data && data.counts && Number(data.counts.runs) || 0)
+      showNotice(t('liveExported', { n: count }))
+    } catch {
+      showNotice(t('liveExportFailed'))
+    }
+  }
+
+  const onRefresh = () => setHistoryReload((value) => value + 1)
+
+  const switchTab = (next) => {
+    setTab(next)
+    setDetail(null)
+    setNotice('')
+  }
+
   const header = h('div', { className: 'hv-live-bar' },
-    h('span', { className: 'hv-live-brand' },
+    h('span', { className: 'hv-live-brand', title: t('liveActivity') },
       h('span', { className: 'hv-live-brand-icon' }, h(Icon, { name: 'layers', size: 12 })),
-      h('span', null, t('liveActivity')),
+      h('span', { className: 'hv-live-tabs', role: 'tablist' },
+        h('button', {
+          type: 'button',
+          role: 'tab',
+          'aria-selected': tab === 'live',
+          className: 'hv-live-tab' + (tab === 'live' ? ' is-active' : ''),
+          onClick: () => switchTab('live'),
+        }, t('liveTabLive')),
+        h('button', {
+          type: 'button',
+          role: 'tab',
+          'aria-selected': tab === 'history',
+          className: 'hv-live-tab' + (tab === 'history' ? ' is-active' : ''),
+          onClick: () => switchTab('history'),
+        }, t('liveTabHistory')),
+      ),
     ),
     h('button', {
       type: 'button',
@@ -323,24 +489,43 @@ export function LiveSidebar(props) {
       'aria-pressed': allSessions,
       onClick: () => setScope(allSessions ? 'session' : 'all'),
     }, allSessions ? t('liveAllSessions') : t('liveThisSession')),
-    h('span', {
+    tab !== 'live' ? null : h('span', {
       className: 'hv-live-live ' + pillClass,
       title: stale ? t('liveStaleHint') : t('liveConnectionHint', { state: connectionLabel }),
     },
       h('span', { className: 'hv-live-dot' }),
       connectionLabel,
     ),
-    running ? h('span', { className: 'hv-live-running' }, t('liveRunning')) : null,
+    tab === 'live' && running ? h('span', { className: 'hv-live-running' }, t('liveRunning')) : null,
     h('span', { className: 'hv-live-actions' },
-      h('span', { className: 'hv-live-count' }, t('liveNodeCount', { n: items.length })),
+      h('span', { className: 'hv-live-count' },
+        tab === 'live'
+          ? t('liveNodeCount', { n: items.length })
+          : t('liveHistoryCount', { n: history.total || history.entries.length })),
       h('button', {
         type: 'button',
         className: 'hv-live-icon-btn',
-        title: t('liveClear'),
-        'aria-label': t('liveClear'),
-        disabled: items.length === 0,
-        onClick: onClear,
-      }, h(Icon, { name: 'trash', size: 13 })),
+        title: t('liveExport'),
+        'aria-label': t('liveExport'),
+        onClick: onExport,
+      }, h(Icon, { name: 'download', size: 13 })),
+      tab === 'live'
+        ? h('button', {
+            type: 'button',
+            className: 'hv-live-icon-btn',
+            title: t('liveClear'),
+            'aria-label': t('liveClear'),
+            disabled: items.length === 0,
+            onClick: onClear,
+          }, h(Icon, { name: 'trash', size: 13 }))
+        : h('button', {
+            type: 'button',
+            className: 'hv-live-icon-btn',
+            title: t('liveHistoryRefresh'),
+            'aria-label': t('liveHistoryRefresh'),
+            disabled: history.loading,
+            onClick: onRefresh,
+          }, h(Icon, { name: 'refresh', size: 13 })),
     ),
     props.onCollapse ? h('button', {
       type: 'button',
@@ -351,7 +536,7 @@ export function LiveSidebar(props) {
     }, h(Icon, { name: 'chevronRight', size: 14 })) : null,
   )
 
-  const nowBar = activeNode === null ? null : h('div', { className: 'hv-live-now' },
+  const nowBar = tab !== 'live' || activeNode === null ? null : h('div', { className: 'hv-live-now' },
     h('span', { className: 'hv-live-now-label' }, t('liveNow')),
     activeRun !== null && activeIndex >= 0 ? h('span', { className: 'hv-live-now-step' }, '#' + String(activeIndex + 1) + '/' + String(activeRun.total || activeRun.steps.length)) : null,
     h(Method, { method: activeNode.method }),
@@ -372,8 +557,20 @@ export function LiveSidebar(props) {
   const feed = h('div', { className: 'hv-live-feed' },
     h('div', { className: 'hv-live-section' }, h('span', null, t('liveRecent'))),
     h('ol', { className: 'hv-live-list' }, items.map((item) => {
-      if (item.kind === 'run') return h(RunRow, { key: 'run-' + item.runId, run: item })
-      return h(RequestRow, { key: item.key || 'request-' + item.id, node: item, now, showScope: allSessions })
+      if (item.kind === 'run') {
+        return h(RunRow, {
+          key: 'run-' + item.runId,
+          run: item,
+          onOpen: () => setDetail({ type: 'live', item }),
+        })
+      }
+      return h(RequestRow, {
+        key: item.key || 'request-' + item.id,
+        node: item,
+        now,
+        showScope: allSessions,
+        onOpen: () => setDetail({ type: 'live', item }),
+      })
     })),
     h('div', { className: 'hv-live-end' },
       h('span', { className: 'hv-live-end-dot' }),
@@ -381,19 +578,83 @@ export function LiveSidebar(props) {
     ),
   )
 
+  const historyBar = tab !== 'history' ? null : h('div', { className: 'hv-live-history-bar' },
+    h(Icon, { name: 'search', size: 11 }),
+    h('input', {
+      type: 'search',
+      className: 'hv-live-history-input',
+      value: historyQuery,
+      placeholder: t('liveHistoryFilter'),
+      'aria-label': t('liveHistoryFilter'),
+      onChange: (event) => setHistoryQuery(event.target.value),
+    }),
+    history.loading ? h('span', { className: 'hv-live-history-state' }, t('liveHistoryLoading')) : null,
+    !history.loading && history.hasMore
+      ? h('span', { className: 'hv-live-history-state', title: t('liveHistoryMore', { n: historyRows.length, total: history.total }) }, t('liveHistoryMore', { n: historyRows.length, total: history.total }))
+      : null,
+  )
+
+  const historyEmpty = h('div', { className: 'hv-live-empty' },
+    h('span', { className: 'hv-live-empty-icon' }, h(Icon, { name: 'history', size: 18 })),
+    h('div', { className: 'hv-live-empty-title' }, history.error ? t('liveHistoryError') : t('liveHistoryEmpty')),
+    h('div', { className: 'hv-live-empty-hint' }, history.error || t('liveHistoryEmptyHint')),
+    history.error ? h('button', { type: 'button', className: 'hv-live-empty-action', onClick: onRefresh }, t('liveHistoryRefresh')) : null,
+  )
+
+  const historyNoMatch = h('div', { className: 'hv-live-empty' },
+    h('span', { className: 'hv-live-empty-icon' }, h(Icon, { name: 'search', size: 18 })),
+    h('div', { className: 'hv-live-empty-title' }, t('liveHistoryNoMatch')),
+    h('div', { className: 'hv-live-empty-hint' }, t('liveHistoryNoMatchHint')),
+    h('button', { type: 'button', className: 'hv-live-empty-action', onClick: () => setHistoryQuery('') }, t('liveHistoryClearFilter')),
+  )
+
+  const historyFeed = h('div', { className: 'hv-live-feed' },
+    h('div', { className: 'hv-live-section' }, h('span', null, t('liveHistoryRecent'))),
+    history.error ? h('div', { className: 'hv-live-history-error' },
+      h('span', null, history.error),
+      h('button', { type: 'button', className: 'hv-live-empty-action', onClick: onRefresh }, t('liveHistoryRefresh')),
+    ) : null,
+    h('ol', { className: 'hv-live-list' }, historyRows.map((entry) => h(RequestRow, {
+      key: entry.id,
+      node: historyNode(entry),
+      now,
+      showScope: allSessions,
+      onOpen: () => setDetail({ type: 'history', item: entry }),
+    }))),
+    h('div', { className: 'hv-live-end' },
+      h('span', { className: 'hv-live-end-dot' }),
+      h('span', null, history.hasMore ? t('liveHistoryMore', { n: historyRows.length, total: history.total }) : t('liveHistoryEnd')),
+    ),
+  )
+
+  const historyBody = history.loading && history.entries.length === 0
+    ? h('div', { className: 'hv-live-empty' },
+        h('span', { className: 'hv-live-empty-icon' }, h(Icon, { name: 'history', size: 18 })),
+        h('div', { className: 'hv-live-empty-title' }, t('liveHistoryLoading')),
+      )
+    : (history.entries.length === 0
+        ? historyEmpty
+        : (historyRows.length === 0 ? historyNoMatch : historyFeed))
+
   return h('section', { className: 'hv-live' },
     header,
+    historyBar,
     nowBar,
-    h('div', { className: 'hv-live-body', ref: bodyRef, onScroll: onBodyScroll }, items.length === 0 ? empty : feed),
-    h('div', { className: 'hv-live-sr', role: 'status', 'aria-live': 'polite' }, activeNode === null ? '' : t('liveNowAnnounce', { name: activeNode.name || activeNode.url || '' })),
-    undo === null ? null : h('div', { className: 'hv-live-undo' },
+    h('div', { className: 'hv-live-body', ref: bodyRef, onScroll: onBodyScroll },
+      tab === 'live' ? (items.length === 0 ? empty : feed) : historyBody),
+    tab !== 'live' ? null : h('div', { className: 'hv-live-sr', role: 'status', 'aria-live': 'polite' }, activeNode === null ? '' : t('liveNowAnnounce', { name: activeNode.name || activeNode.url || '' })),
+    tab !== 'live' || undo === null ? null : h('div', { className: 'hv-live-undo' },
       h('span', { className: 'hv-live-undo-text' }, t('liveClearedCount', { n: undo.items.length })),
       h('button', { type: 'button', className: 'hv-live-undo-btn', onClick: onUndo }, t('liveUndo')),
     ),
     h('div', { className: 'hv-live-footer' },
       h('span', { className: 'hv-live-footer-note' }, t('liveFooterNote')),
-      lastEventAt ? h('span', { className: 'hv-live-last', title: lastEventAt }, t('liveLastActivity', { at: relativeTime(lastEventAt) }) + (clockText(lastEventAt) === '' ? '' : ' · ' + clockText(lastEventAt))) : null,
+      tab === 'live'
+        ? (lastEventAt ? h('span', { className: 'hv-live-last', title: lastEventAt }, t('liveLastActivity', { at: relativeTime(lastEventAt) }) + (clockText(lastEventAt) === '' ? '' : ' · ' + clockText(lastEventAt))) : null)
+        : (history.at ? h('span', { className: 'hv-live-last', title: history.at }, t('liveHistoryLoaded', { at: clockText(history.at) })) : null),
     ),
-    clearError ? h('div', { className: 'hv-live-clear-error' }, clearError) : null,
+    tab !== 'live' || clearError === '' ? null : h('div', { className: 'hv-live-clear-error' }, clearError),
+    notice ? h('div', { className: 'hv-live-notice', role: 'status' }, notice) : null,
+    detail === null ? null : h(LiveDetail, { detail, onClose: closeDetail }),
   )
 }

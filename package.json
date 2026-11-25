@@ -1,6 +1,6 @@
 {
   "name": "dsh-http-request-visual",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Visual HTTP API testing workbench for DeepSeek Harness: spaces, environments, named requests, assertions, replayable flows, case data rows, memory suggestions, a headless suite runner with JSON/JUnit/HTML reports, a native right-sidebar live activity panel for agent calls, and six agent-callable tools.",
   "type": "module",
   "license": "MIT",
@@ -52,7 +52,7 @@
   },
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test test/store.test.mjs test/engine.test.mjs test/routes.test.mjs test/client.test.mjs test/flow.test.mjs test/tools.test.mjs test/cli.test.mjs test/report.test.mjs test/live.test.mjs test/live-bridge.test.mjs",
+    "test": "node --test test/store.test.mjs test/engine.test.mjs test/routes.test.mjs test/client.test.mjs test/flow.test.mjs test/tools.test.mjs test/cli.test.mjs test/report.test.mjs test/live.test.mjs test/live-bridge.test.mjs test/sse.test.mjs test/event-stream.test.mjs",
     "smoke": "node test/smoke.mjs"
   },
   "keywords": [

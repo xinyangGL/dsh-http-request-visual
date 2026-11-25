@@ -15,10 +15,10 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | /health | `{ ok, name, version, clientBuilt, stats }`；`stats.store` 只含 `bytes/projects/history`，不暴露路径 |
+| GET | /health | `{ ok, name, version, clientBuilt, stats, sse }`；`stats.store` 只含 `bytes/projects/history`，不暴露路径；`sse` 是当前 SSE 连接数 |
 | GET | /bootstrap?cwd= | 启动数据：项目列表、按 cwd 提议/创建的项目、store、历史、健康状态 |
 | GET | /state?since= | `since` 等于当前 revision 时 304，否则返回 store + revision |
-| GET | /events | SSE；连接时先发 `event: state`、`event: runs`（当前活动运行摘要）与 `event: live`（实时活动快照），随后推送 `state` / `run`（`run.start` / `run.step.start` / `run.step` / `run.cancel` / `run.end`）/ `live`，15s 心跳；最多 20 连接 |
+| GET | /events | SSE；连接时先发 `event: state`、`event: runs`（当前活动运行摘要）与 `event: live`（实时活动快照），随后推送 `state` / `run`（`run.start` / `run.step.start` / `run.step` / `run.cancel` / `run.end`）/ `live`，15s 心跳；最多 20 连接。全页与右侧栏共用一条连接；每连接有 64KB 有界队列，消费者落后时断开而不是无限占用内存 |
 | GET/DELETE | /live?projectId=&sessionId= | 右侧栏实时活动快照（最近 80 条，总量上限 120，可按项目/会话过滤；含 agent 直连请求与流程运行）；DELETE 清空匹配事件并返回剩余数，可在下一次清空前撤销；只含展示元数据，URL 已脱敏，重启也会清空 |
 | POST | /live/undo?projectId=&sessionId= | 恢复最近一次 `DELETE /live` 移除的内存事件（不重复回放），返回 `{ restored, remaining }`；范围与上次清空不一致返回 `scopeMismatch:true` 且不恢复 |
 | GET/POST | /projects | 列表 / 创建（`cwd`、`name`；同路径幂等） |
@@ -52,7 +52,8 @@
 | GET | /runs?projectId=&flowId=&suiteId=&targetKind=&status=&limit= | 运行摘要列表（默认 20）；可用 `flowId` 拉取当前流程最近 20 次运行，在运行面板的历史中载入快照 |
 | GET | /runs/:id/report?format=json | JSON 报告（schemaVersion 1）：运行、项目、步骤（含 `rowId`/`rowName`）、断言、提取、变量，以及 `baseline` / `comparison` / `flake` |
 | POST | /send | 发送；body 同 `http_visual_send`，响应含 `callId`、`historyId`、`verdict` |
-| GET/DELETE | /history?projectId= 或 project= | 历史列表 / 清空；`project` 接受工作区路径，服务端解析为项目 |
+| GET/DELETE | /history?projectId= 或 project= | 历史列表 / 清空；`project` 接受工作区路径，服务端解析为项目。GET 支持 `limit`（1–1000）、`sessionId`、`callId`、`requestId`、`source`、`ok`（true/false）与 `since`（ISO）；返回 `{ total, hasMore, history }` |
+| GET | /evidence?projectId=&sessionId=&limit= | 证据包：`{ version, exportedAt, project, sessionId, counts, history, runs }`，`limit` 1–500，`cache-control: no-store`；URL/头/认证打码 |
 | POST | /history/:id/promote | 历史转请求，可传 `name` |
 | POST | /curl | 解析 cURL 为请求模板 |
 | POST | /curl/export | 请求模板导出 cURL 命令 |
@@ -70,5 +71,5 @@
 | 404 | 未知路由或实体不存在（含 `flow_not_found`、`case_not_found`、`suite_not_found`、`run_not_found`） |
 | 405 | 方法不允许 |
 | 409 | 重名（duplicate_name）、重复 key（duplicate_key）、版本冲突（revision_conflict）、流程版本冲突（flow_rev_conflict）、流程已在运行（run_in_progress）、运行未在跑（run_not_running）、store 锁等待超时（store_busy） |
-| 413 | 请求体过大 |
+| 413 | 请求体过大；store 超过 16MB 硬上限（store_too_large） |
 | 500 | 未预期错误（internal） |

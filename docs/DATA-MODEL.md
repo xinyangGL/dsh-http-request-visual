@@ -8,7 +8,7 @@
 | 测试/隔离 | `DSH_HTTP_VISUAL_DIR` 指向目录 |
 | v1 旧数据 | `$DSH_HOME/postman-desktop/store.json`，只在目标文件不存在时迁移 |
 
-写入流程：`tmp → fsync → rename`，权限 0600；解析失败时把原文件改名为 `store.json.corrupt-<时间戳>`，以空库启动并在 UI 顶部提示。0.10.0 起写操作先在 `store.json.lock` 上取跨进程锁（`open(...,"wx")`，50ms 重试、5s 超时、30s stale），锁内重新读盘再写，CLI 与宿主不会互相覆盖；锁被占用超过 5s 返回 409 `store_busy`。
+写入流程：`tmp → fsync → rename`，权限 0600；解析失败时把原文件改名为 `store.json.corrupt-<时间戳>`，以空库启动并在 UI 顶部提示。0.10.0 起写操作先在 `store.json.lock` 上取跨进程锁（`open(...,"wx")`，50ms 重试、5s 超时、30s stale），锁内重新读盘再写，CLI 与宿主不会互相覆盖；锁被占用超过 5s 返回 409 `store_busy`。0.11.0 起写入改为异步原子落盘；每次写前执行 8MB 软上限裁剪：先删最旧历史直到至少保留 50 条，再删最旧运行直到至少保留 20 条；裁剪后仍超过 16MB 返回 413 `store_too_large`。
 
 ## 顶层结构（schemaVersion 5）
 
@@ -50,7 +50,7 @@
 - 只保留展示元数据：不保存请求/响应正文、请求头、认证信息或变量明文；URL query 在发布前经过 `redactUrl`。
 - `GET /live` 返回 agent 直连请求与 agent 流程运行的内存快照；`DELETE /live` 可按项目/会话清空这份内存 feed，被清空的事件保留在宿主侧，`POST /live/undo` 可在下一次清空前恢复（按 `seq` 去重）；undo 必须带与清空相同的 `projectId`/`sessionId`，范围不一致返回 `scopeMismatch:true` 且不恢复。流程/套件运行同时由 `/events` 的 `run` 帧实时推送，事件流本身不落库；`run` 帧里的断言只保留通过数/总数，不携带响应正文。
 - live request 总量上限 120 条，快照返回最近 80 条；客户端默认按 session 过滤，可切到全部会话，旧事件没有 sessionId 时保持可见；`projectId` 同时过滤快照与 SSE，避免跨项目串数据。
-- 这是有意的临时数据：宿主重启或插件重载即清空，不提供历史查询接口。
+- 这是有意的临时数据：宿主重启或插件重载即清空。需要回看已落库的调用时，右侧栏「历史」页签读取 `GET /history`（可按 sessionId/callId/requestId/source/ok/since 过滤），或用 `GET /evidence` 导出当前项目/会话的证据包。
 
 ## Project
 
@@ -117,6 +117,20 @@
 - `callId` 与 live 事件、`http_visual_send` 返回一致，可用于把一次调用在历史与右侧栏之间对齐；`ok` 跟随测试结论（有断言时看断言），不是单纯的 HTTP 状态。
 - 响应样本正文最多 4KB，二进制以 base64 存 4KB。
 - 历史里的请求是**模板**（变量未替换、敏感头已打码），用于回填编辑，不复用密钥。
+- `GET /history` 支持 `projectId`/`project`、`limit`（1–1000）、`sessionId`、`callId`、`requestId`、`source`、`ok`（true/false）与 `since`（ISO 时间）；返回 `{ total, hasMore, history }`，`hasMore` 表示过滤后还有超出 `limit` 的条目。
+- `publicHistory` 对顶层 `url`、`request.url`、请求头、认证与响应头打码，正文样本保留。
+
+## Evidence
+
+`GET /evidence?projectId=&sessionId=&limit=` 把当前项目/会话的证据打成一个 JSON 包，供右侧栏「导出」与外部归档使用：
+
+```json
+{ "ok": true, "version": 1, "exportedAt": "...", "project": { "id": "p_...", "name": "..." }, "sessionId": "s-...", "counts": { "history": 12, "runs": 3 }, "history": [], "runs": [] }
+```
+
+- `history` 是 `publicHistory` 投影，`runs` 是 `publicRunSummary` 投影；两者都按时间倒序并受 `limit`（1–500）限制。
+- 响应带 `cache-control: no-store`；导出内容同样经过 URL/头/认证打码，不包含 secret 变量明文。
+- `projectId` 可传工作区路径（`project` 别名同义），未知项目返回空集合而不是 404。
 
 ## Flow
 

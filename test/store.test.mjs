@@ -12,6 +12,37 @@ mkdirSync(process.env.DSH_HTTP_VISUAL_DIR, { recursive: true })
 const store = await import('../src/host/store.js')
 const service = await import('../src/host/service.js')
 
+test('store trimming removes the oldest evidence and keeps a floor', () => {
+  const history = []
+  for (let i = 0; i < 60; i += 1) {
+    history.push({
+      id: 'h_' + String(i).padStart(4, '0'),
+      createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString(),
+      response: { bodyText: 'y'.repeat(500) },
+    })
+  }
+  const historyTrim = store.trimStoreForSize({ projects: [], history, flowRuns: [] }, 10000)
+  assert.equal(historyTrim.removedHistory, 10)
+  assert.equal(historyTrim.store.history.length, 50)
+  assert.equal(historyTrim.overLimit, true)
+  assert.equal(historyTrim.store.history[0].id, 'h_0010')
+
+  const runs = []
+  for (let i = 0; i < 100; i += 1) {
+    runs.push({
+      id: 'run-' + String(i).padStart(3, '0'),
+      startedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString(),
+      payload: 'x'.repeat(500),
+    })
+  }
+  const runTrim = store.trimStoreForSize({ projects: [], history: [], flowRuns: runs }, 30000)
+  assert.ok(runTrim.removedRuns > 0)
+  assert.ok(runTrim.store.flowRuns.length >= 20)
+  assert.equal(runTrim.overLimit, false)
+  assert.ok(runTrim.bytes <= 30000)
+  assert.equal(runTrim.store.flowRuns.at(-1).id, 'run-099')
+})
+
 test('empty store starts at revision 0 with current schema', () => {
   store.resetStoreForTests()
   const current = store.loadStore()

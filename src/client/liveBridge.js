@@ -3,6 +3,7 @@
 // companion tab before the plugin main panel is ever visited.
 
 import { api } from './api.js'
+import { getStreamStatus, subscribeEvents, subscribeStreamStatus } from './eventStream.js'
 import { ingestLive, setLiveConnection, setLiveProject } from './liveStore.js'
 
 // The full page owns a topbar entry, while the bridge owns the actual DSH
@@ -85,8 +86,8 @@ export function startLiveBridge(injected, kind) {
   const right = injected && (injected.sidebarRight || (typeof injected.get === 'function' ? injected.get('sidebarRight') : null))
   if (!right || typeof right.openTab !== 'function') return () => {}
   let closed = false
-  let source = null
   let pollTimer = null
+  let pollDelayTimer = null
   let projectId = ''
   let unsubscribeMounted = null
   let retryTimer = null
@@ -238,14 +239,25 @@ export function startLiveBridge(injected, kind) {
     try {
       return api.live(projectId).then((data) => {
         if (closed) return
-        if (source === null) setLiveConnection('polling')
+        if (getStreamStatus().state !== 'live') setLiveConnection('polling')
         if (data && Array.isArray(data.events) && data.events.length > 0) onLive({ events: data.events })
       }).catch(() => {
-        if (!closed && source === null) setLiveConnection('offline')
+        if (!closed && getStreamStatus().state !== 'live') setLiveConnection('offline')
       })
     } catch {
-      if (!closed && source === null) setLiveConnection('offline')
+      if (!closed && getStreamStatus().state !== 'live') setLiveConnection('offline')
       return Promise.resolve()
+    }
+  }
+
+  function stopPolling() {
+    if (pollTimer !== null) {
+      clearInterval(pollTimer)
+      pollTimer = null
+    }
+    if (pollDelayTimer !== null) {
+      clearTimeout(pollDelayTimer)
+      pollDelayTimer = null
     }
   }
 
@@ -275,33 +287,37 @@ export function startLiveBridge(injected, kind) {
     }
   }
 
-  if (typeof EventSource !== 'undefined') {
-    setLiveConnection('connecting')
-    try {
-      source = new EventSource(api.eventsUrl())
-      source.addEventListener('live', (event) => onLive(parseEvent(event)))
-      source.addEventListener('run', (event) => onRun(parseEvent(event)))
-      source.onopen = () => {
-        if (closed) return
-        setLiveConnection('live')
-        // Reconnected after a drop: fill the gap with the tiny host snapshot.
-        fetchLiveSnapshot()
-      }
-      source.onerror = () => {
-        if (closed) return
-        const closedSource = typeof EventSource !== 'undefined' && source.readyState === EventSource.CLOSED
-        setLiveConnection(closedSource ? 'offline' : 'reconnecting')
-        if (closedSource) {
-          try { source.close() } catch { /* already closed */ }
-          source = null
-          startPolling()
-        }
-      }
-    } catch {
-      source = null
+  function onStatus(next) {
+    if (closed) return
+    if (next.state === 'live') {
+      setLiveConnection('live')
+      stopPolling()
+      // Reconnected after a drop: fill the gap with the tiny host snapshot.
+      fetchLiveSnapshot()
+      return
     }
+    if (next.state === 'offline') {
+      setLiveConnection('offline')
+      startPolling()
+      return
+    }
+    if (next.state === 'reconnecting') {
+      setLiveConnection('reconnecting')
+      if (pollDelayTimer === null) {
+        pollDelayTimer = setTimeout(() => {
+          pollDelayTimer = null
+          if (!closed && getStreamStatus().state !== 'live') startPolling()
+        }, 5000)
+        if (typeof pollDelayTimer.unref === 'function') pollDelayTimer.unref()
+      }
+      return
+    }
+    setLiveConnection(next.state)
   }
-  if (source === null) startPolling()
+
+  const unsubscribeLive = subscribeEvents('live', onLive)
+  const unsubscribeRun = subscribeEvents('run', onRun)
+  const unsubscribeStatus = subscribeStreamStatus(onStatus)
 
   // The SSE stream only carries new events; pull the small recent snapshot so a
   // page reload can still show an agent call that started moments ago.
@@ -313,18 +329,10 @@ export function startLiveBridge(injected, kind) {
     pendingOpen = false
     clearRetry()
     clearMounted()
-    if (pollTimer !== null) {
-      clearInterval(pollTimer)
-      pollTimer = null
-    }
+    stopPolling()
+    unsubscribeLive()
+    unsubscribeRun()
+    unsubscribeStatus()
     unregisterPanel()
-    if (source !== null) {
-      try {
-        source.close()
-      } catch {
-        /* already closed */
-      }
-      source = null
-    }
   }
 }

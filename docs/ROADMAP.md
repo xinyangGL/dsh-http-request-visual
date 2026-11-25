@@ -1,6 +1,15 @@
 # 路线图
 
-## 0.10.0（待发布）
+## 0.11.0（已发布）
+
+- [x] 右侧栏新增「历史」页签：按会话、`callId`、`requestId` 筛选，`GET /history` 返回 `total`/`hasMore`
+- [x] 证据详情抽屉：请求/响应头与正文、断言 expected/actual、错误与证据 id；实时节点只展示元数据
+- [x] `GET /evidence` 按项目/会话导出 JSON，面板一键下载；投影打码包含顶层 URL
+- [x] 全页与右侧栏共用一条 EventSource，按事件类型 fan-out，1s→10s 指数退避；宿主 SSE 写入 64KB 有界队列并在溢出时断开
+- [x] store 改为异步原子写；8MB 软上限裁最旧历史（至少 50）与运行（至少 20），16MB 硬上限返回 413 `store_too_large`
+- [x] 110 用例、0.11.0 文档与发布包
+
+## 0.10.0（已发布）
 
 - [x] 证据身份：每次发送生成 `callId`，历史、live、工具返回三处一致；历史写入成功后才发布 end 并带 `historyId`/`persisted`，失败发 `history_write_failed` 且面板标「未落库」
 - [x] 测试结论与 HTTP 结果分离：`httpOk` / `verdict` / `expectedHttpFailure`；有断言时以断言为准，预期 4xx 面板显示 amber

@@ -18,6 +18,7 @@ import {
   statSync,
   unlinkSync,
   writeSync,
+  promises as fsp,
 } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
@@ -41,6 +42,10 @@ import {
 export const SCHEMA_VERSION = 5
 export const HISTORY_LIMIT = 200
 export const RESPONSE_SAMPLE_BYTES = 4096
+export const MAX_STORE_BYTES = 8 * 1024 * 1024
+export const HARD_STORE_BYTES = 16 * 1024 * 1024
+const MIN_HISTORY = 50
+const MIN_RUNS = 20
 
 export class StoreError extends Error {
   constructor(code, message, status = 400, details = null) {
@@ -582,7 +587,7 @@ export function publicHistory(entry) {
         headers: redactHeaders(entry.response.headers),
       }
     : entry.response
-  return { ...entry, request, response }
+  return { ...entry, url: redactUrl(entry.url), request, response }
 }
 
 export function publicFlow(flow) {
@@ -839,6 +844,8 @@ function normalizeStore(input) {
       ms: typeof item.ms === 'number' ? item.ms : 0,
       size: typeof item.size === 'number' ? item.size : 0,
       ok: item.ok === true,
+      verdict: ['passed', 'failed'].includes(item.verdict) ? item.verdict : (item.ok === true ? 'passed' : 'failed'),
+      expectedHttpFailure: item.expectedHttpFailure === true,
       error: item.error === undefined ? null : item.error,
       request: isObject(item.request) ? normalizeRequest({ ...item.request, projectId: item.projectId }) : null,
       response: isObject(item.response) ? item.response : null,
@@ -1090,7 +1097,7 @@ function readStoreFile(file) {
   throw new Error('unsupported store schemaVersion: ' + String(parsed.schemaVersion))
 }
 
-function writeAtomic(file, text) {
+function writeAtomicSync(file, text) {
   mkdirSync(dirname(file), { recursive: true })
   const tmp = file + '.tmp-' + process.pid + '-' + Date.now()
   const fd = openSync(tmp, 'w', 0o600)
@@ -1105,6 +1112,29 @@ function writeAtomic(file, text) {
     chmodBestEffort(file)
   } catch {
     /* best effort */
+  }
+}
+
+async function writeAtomic(file, text) {
+  mkdirSync(dirname(file), { recursive: true })
+  const tmp = file + '.tmp-' + process.pid + '-' + Date.now()
+  try {
+    const handle = await fsp.open(tmp, 'w', 0o600)
+    try {
+      await handle.writeFile(text, 'utf8')
+      await handle.sync()
+    } finally {
+      await handle.close()
+    }
+    await fsp.rename(tmp, file)
+    chmodBestEffort(file)
+  } catch (error) {
+    try {
+      unlinkSync(tmp)
+    } catch {
+      /* the temporary file may already be gone */
+    }
+    throw error
   }
 }
 
@@ -1226,7 +1256,7 @@ export function loadStore(options = {}) {
           noteNotice({ code: 'legacy_backup_failed', message: '无法备份 v1 store' })
         }
         cache = result.store
-        persist(cache)
+        persistSync(cache)
         noteNotice({ code: 'migrated_v1', message: '已从发包台 v1 导入数据' })
         return cache
       }
@@ -1239,15 +1269,55 @@ export function loadStore(options = {}) {
   return cache
 }
 
-function persist(store) {
-  writeAtomic(storeFile(), JSON.stringify(store, null, 2) + '\n')
+async function persist(store) {
+  await writeAtomic(storeFile(), JSON.stringify(store, null, 2) + '\n')
+}
+
+function persistSync(store) {
+  writeAtomicSync(storeFile(), JSON.stringify(store, null, 2) + '\n')
+}
+
+export async function saveStore(store) {
+  store.updatedAt = nowIso()
+  await persist(store)
+  cache = store
+  return store
 }
 
 export function saveStoreSync(store) {
   store.updatedAt = nowIso()
-  persist(store)
+  persistSync(store)
   cache = store
   return store
+}
+
+// The store is a single JSON document. A soft cap keeps writes bounded; the
+// oldest evidence is trimmed first, but a minimum is retained so the panel
+// never becomes empty. A hard cap rejects the write instead of growing forever.
+export function trimStoreForSize(store, maxBytes = MAX_STORE_BYTES) {
+  const size = () => Buffer.byteLength(JSON.stringify(store), 'utf8')
+  let removedHistory = 0
+  let removedRuns = 0
+  const oldestHistory = () => store.history
+    .slice()
+    .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))[0]
+  const oldestRun = () => store.flowRuns
+    .slice()
+    .sort((a, b) => String(a.startedAt || a.createdAt || '').localeCompare(String(b.startedAt || b.createdAt || '')))[0]
+  while (size() > maxBytes && store.history.length > MIN_HISTORY) {
+    const oldest = oldestHistory()
+    if (!oldest) break
+    store.history = store.history.filter((entry) => entry !== oldest)
+    removedHistory += 1
+  }
+  while (size() > maxBytes && store.flowRuns.length > MIN_RUNS) {
+    const oldest = oldestRun()
+    if (!oldest) break
+    store.flowRuns = store.flowRuns.filter((run) => run !== oldest)
+    removedRuns += 1
+  }
+  const bytes = size()
+  return { store, removedHistory, removedRuns, bytes, overLimit: bytes > maxBytes }
 }
 
 export function mutate(worker, meta = {}) {
@@ -1264,7 +1334,11 @@ export function mutate(worker, meta = {}) {
       draft.updatedAt = nowIso()
       pruneHistory(draft)
       pruneRuns(draft)
-      saveStoreSync(draft)
+      const trimmed = trimStoreForSize(draft, MAX_STORE_BYTES)
+      if (trimmed.bytes > HARD_STORE_BYTES) {
+        throw new StoreError('store_too_large', 'store 超过 16MB 上限，请先清理历史或运行记录', 413)
+      }
+      await saveStore(draft)
       const event = {
         revision: draft.revision,
         domains: Array.isArray(meta.domains) ? meta.domains : [],
@@ -1338,6 +1412,8 @@ export function appendHistory(store, entry) {
     ms: typeof entry.ms === 'number' ? entry.ms : 0,
     size: typeof entry.size === 'number' ? entry.size : 0,
     ok: entry.ok === true,
+    verdict: entry.verdict === 'passed' || entry.verdict === 'failed' ? entry.verdict : (entry.ok === true ? 'passed' : 'failed'),
+    expectedHttpFailure: entry.expectedHttpFailure === true,
     error: entry.error === undefined ? null : entry.error,
     request: entry.request || null,
     response: entry.response || null,

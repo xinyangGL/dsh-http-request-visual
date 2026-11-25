@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.11.0 - 2026-11-25
+
+- The live panel now has a **History** tab next to **Live**. It loads the
+  current project's history, filters by session, `callId` and `requestId`,
+  debounces the query, and keeps the live scope independent. Rows open a
+  detail drawer with request/response headers and bodies, assertion
+  expected/actual, errors and the evidence ids; live nodes open the same
+  drawer for metadata only.
+- `GET /evidence` exports the current project/session as one JSON document
+  (`{ version, exportedAt, project, sessionId, counts, history, runs }`,
+  `cache-control: no-store`). The panel downloads it as
+  `api-console-evidence-<project>-<session>.json`. The projection masks
+  secret query values, headers and auth, including the top-level `url` that
+  previously bypassed `publicHistory` redaction.
+- The full page and the right sidebar share one EventSource
+  (`src/client/eventStream.js`): typed fan-out, one connection for every
+  surface, exponential reconnect from 1s to 10s, and the last unsubscribe
+  closes it. The host writes SSE through a bounded queue (64KB) and closes a
+  connection whose consumer falls behind instead of growing memory.
+- Store writes are asynchronous atomic writes. The 8MB soft cap trims the
+  oldest history (minimum 50) and flow runs (minimum 20); a 16MB hard cap
+  rejects the write with 413 `store_too_large`. `GET /history` now returns
+  `total` and `hasMore` and accepts `sessionId`, `callId`, `requestId`,
+  `source`, `ok` and `since` filters; `/health` reports the SSE client count.
+- Tests: 110 cases across 12 files. Bundle: 260768 bytes, sha256
+  b57edbe9908ed83dcabdda2f48dd6f7a13f11673a759349963a47b73f0052b9a.
+
 ## 0.10.0 - 2026-11-25
 
 - Every send now has an evidence identity. The host mints a `callId`

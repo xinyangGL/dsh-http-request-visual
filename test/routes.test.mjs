@@ -479,6 +479,79 @@ test('deleting a space cascades flows, runs and history', async () => {
   assert.equal(after.json.state.history.some((item) => item.projectId === cascadeId), false)
 })
 
+test('history filters by session, call id and outcome', async () => {
+  const passed = await performSend({
+    projectRef: projectId,
+    source: 'agent',
+    sessionId: 's-hist-a',
+    request: { method: 'GET', url: targetBase + '/json', assertions: [{ type: 'status', op: 'eq', expected: '200' }] },
+  })
+  const failed = await performSend({
+    projectRef: projectId,
+    source: 'agent',
+    sessionId: 's-hist-a',
+    request: { method: 'GET', url: targetBase + '/json', assertions: [{ type: 'status', op: 'eq', expected: '500' }] },
+  })
+  await performSend({
+    projectRef: projectId,
+    source: 'agent',
+    sessionId: 's-hist-b',
+    request: { method: 'GET', url: targetBase + '/json' },
+  })
+
+  const bySession = await call('/history?projectId=' + projectId + '&sessionId=s-hist-a&limit=10')
+  assert.equal(bySession.status, 200)
+  assert.ok(bySession.json.total >= 2)
+  assert.equal(bySession.json.history.every((entry) => entry.sessionId === 's-hist-a'), true)
+
+  const byCall = await call('/history?projectId=' + projectId + '&callId=' + passed.callId)
+  assert.equal(byCall.status, 200)
+  assert.equal(byCall.json.history.length, 1)
+  assert.equal(byCall.json.history[0].id, passed.historyId)
+  assert.equal(byCall.json.history[0].verdict, 'passed')
+
+  const failures = await call('/history?projectId=' + projectId + '&sessionId=s-hist-a&ok=false')
+  assert.equal(failures.status, 200)
+  assert.ok(failures.json.history.some((entry) => entry.id === failed.historyId))
+  assert.equal(failures.json.history.every((entry) => entry.ok === false), true)
+
+  const badOk = await call('/history?ok=maybe')
+  assert.equal(badOk.status, 400)
+  assert.equal(badOk.json.code, 'invalid_ok')
+  const badSince = await call('/history?since=not-a-date')
+  assert.equal(badSince.status, 400)
+  assert.equal(badSince.json.code, 'invalid_since')
+})
+
+test('evidence export scopes calls and masks secrets', async () => {
+  const sent = await performSend({
+    projectRef: projectId,
+    source: 'agent',
+    sessionId: 's-evidence',
+    request: {
+      method: 'GET',
+      url: targetBase + '/json?token=secret-value&page=2',
+      headers: [{ key: 'Authorization', value: 'Bearer private-token', enabled: true }],
+      assertions: [{ type: 'status', op: 'eq', expected: '200' }],
+    },
+  })
+  const res = await call('/evidence?projectId=' + projectId + '&sessionId=s-evidence')
+  assert.equal(res.status, 200)
+  assert.equal(res.headers.get('cache-control'), 'no-store')
+  assert.equal(res.json.version, 1)
+  assert.ok(res.json.counts.history >= 1)
+  assert.equal(res.json.sessionId, 's-evidence')
+  assert.equal(res.json.history.every((entry) => entry.sessionId === 's-evidence'), true)
+  const entry = res.json.history.find((item) => item.id === sent.historyId)
+  assert.ok(entry)
+  assert.match(entry.url, /token=\*\*\*/)
+  assert.equal(entry.url.includes('secret-value'), false)
+  const auth = entry.request.headers.find((header) => header.key === 'Authorization')
+  assert.equal(auth.value, '***')
+  assert.equal(entry.request.headers.some((header) => String(header.value).includes('private-token')), false)
+  assert.equal(Array.isArray(res.json.runs), true)
+})
+
 test('clear history and unknown routes', async () => {
   const cleared = await call('/history?project=' + encodeURIComponent(workspace), { method: 'DELETE' })
   assert.equal(cleared.status, 200)

@@ -96,8 +96,11 @@ export const api = {
   send(payload) {
     return request('/send', { method: 'POST', body: payload })
   },
-  history(projectId, limit) {
-    return request('/history' + query({ projectId, limit }))
+  history(projectId, limit, filters = {}) {
+    return request('/history' + query({ projectId, limit, ...filters }))
+  },
+  evidence(projectId, sessionId, limit) {
+    return request('/evidence' + query({ projectId, sessionId, limit }))
   },
   clearHistory(projectId) {
     return request('/history' + query({ projectId }), { method: 'DELETE' })

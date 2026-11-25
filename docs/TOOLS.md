@@ -2,7 +2,7 @@
 
 六个工具都在插件 `apply()` 时注册；每个工具声明 `parameters`（JSON Schema）与 `output.schema`，`render` 返回一段文本摘要供模型直接阅读。
 
-agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_test`（run）时，宿主还会发布只含元数据的 live 事件；DSH 客户端据此自动展开原生右侧栏的「实时接口」页签，默认按当前会话过滤，也可在面板切到全部会话。flow 的 `run.start`/`run.step`/`run.end` 与单请求事件走同一条 feed。事件不保存正文、请求头或密钥，URL 在进入 feed 前脱敏；这是展示层，不改变工具返回或运行引擎。0.9.0 起面板还显示实时通道状态与「当前」调用耗时；清空后可在 8 秒内撤销，宿主通过 `POST /live/undo` 恢复内存事件。0.10.0 起单请求的 start/end 事件与工具返回都带 `callId`，end 在历史写入成功后发布并带 `historyId` 与 `persisted:true`；写入失败发 `persisted:false` 与 `history_write_failed`。流程的 `run.end` 同样带 `persisted`。
+agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_test`（run）时，宿主还会发布只含元数据的 live 事件；DSH 客户端据此自动展开原生右侧栏的「实时接口」页签，默认按当前会话过滤，也可在面板切到全部会话。flow 的 `run.start`/`run.step`/`run.end` 与单请求事件走同一条 feed。事件不保存正文、请求头或密钥，URL 在进入 feed 前脱敏；这是展示层，不改变工具返回或运行引擎。0.9.0 起面板还显示实时通道状态与「当前」调用耗时；清空后可在 8 秒内撤销，宿主通过 `POST /live/undo` 恢复内存事件。0.10.0 起单请求的 start/end 事件与工具返回都带 `callId`，end 在历史写入成功后发布并带 `historyId` 与 `persisted:true`；写入失败发 `persisted:false` 与 `history_write_failed`。流程的 `run.end` 同样带 `persisted`。0.11.0 起面板可在「历史」页签按 `callId`/`requestId`/会话回查已落库调用，打开详情抽屉或导出证据 JSON（`GET /evidence`）；这只是同一批事件的展示与导出，不新增 agent 工具，也不改变工具返回。
 
 ## http_visual_send
 
@@ -72,7 +72,7 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 | assertion_failed | HTTP 成功但至少一条断言未通过（`response` 与 `assertions.results` 仍完整返回） |
 | http_error | 没有断言且收到 4xx/5xx（响应仍完整返回） |
 
-预期内的 4xx 不应被当成失败：给它一条 `status eq 404` 断言，结果会是 `verdict=passed`、`expectedHttpFailure=true`、`code=null`；面板显示 amber「预期 4xx · 断言通过」。
+预期内的 4xx 不应被当成失败：给它一条 `status eq 404` 断言，结果会是 `verdict=passed`、`expectedHttpFailure=true`、`code=null`；面板显示 amber「404 · 预期失败」。
 
 ## http_visual_save
 

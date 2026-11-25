@@ -4,6 +4,7 @@ import { emptyFlow, emptyFlowStep, fromServerFlow, emptyRequest, fromServer, toS
 import { t } from './i18n.js'
 import { STORAGE } from './constants.js'
 import { getLiveProjectId } from './liveStore.js'
+import { getStreamStatus, subscribeEvents } from './eventStream.js'
 
 export function useApp() {
   const [booting, setBooting] = useState(true)
@@ -274,35 +275,40 @@ export function useApp() {
   }, [projectId, loadHistory, loadFlowRuns])
 
   useEffect(() => {
-    const tick = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
-      refresh().then(() => loadHistory(projectRef.current))
-    }
-    const timer = setInterval(tick, 5000)
-    let source = null
-    if (typeof EventSource !== 'undefined') {
-      try {
-        source = new EventSource(api.eventsUrl())
-        source.addEventListener('state', () => {
-          refresh().then(() => loadHistory(projectRef.current))
-        })
-        source.addEventListener('run', (event) => {
-          try {
-            handleRunEvent(JSON.parse(event.data))
-          } catch {
-            /* ignore malformed run events */
-          }
-        })
-        source.onerror = () => {
-          /* EventSource reconnects on its own; polling remains the fallback */
+    let alive = true
+    let timer = null
+    const schedule = () => {
+      if (!alive) return
+      const delay = getStreamStatus().state === 'live' ? 15000 : 5000
+      timer = setTimeout(async () => {
+        if (!alive) return
+        if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+          await Promise.resolve(refresh())
+            .then(() => loadHistory(projectRef.current))
+            .catch(() => {})
         }
-      } catch {
-        source = null
-      }
+        schedule()
+      }, delay)
+      if (typeof timer.unref === 'function') timer.unref()
     }
+    schedule()
+    const unsubscribeState = subscribeEvents('state', () => {
+      Promise.resolve(refresh())
+        .then(() => loadHistory(projectRef.current))
+        .catch(() => {})
+    })
+    const unsubscribeRun = subscribeEvents('run', (payload) => {
+      try {
+        handleRunEvent(payload)
+      } catch {
+        /* ignore malformed run events */
+      }
+    })
     return () => {
-      clearInterval(timer)
-      if (source) source.close()
+      alive = false
+      if (timer !== null) clearTimeout(timer)
+      unsubscribeState()
+      unsubscribeRun()
     }
   }, [refresh, loadHistory, handleRunEvent])
 

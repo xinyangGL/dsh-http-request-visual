@@ -3,7 +3,7 @@
 ## 运行
 
 ```bash
-npm test          # node --test，10 个文件 102 个用例
+npm test          # node --test，12 个文件 110 个用例
 npm run smoke     # 用 fake ctx 验证插件契约（6 工具 + 1 条 prefix 路由）
 npm run build     # esbuild 打包 src/client/index.jsx -> client.js
 ```
@@ -14,9 +14,9 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 
 | 文件 | 用例 | 重点 |
 | --- | --- | --- |
-| test/store.test.mjs | 12 | 空库 revision/schema v5；项目+请求 CRUD；重名 409 带 id；baseRev 冲突 409；公开投影打码而原始存储保留明文；掩码模板回写恢复原值；`publicRun` 对 `x-auth`/`x-token` 的 URL、variables、extract 打码（含旧数组形）；历史裁剪到 200；v1 迁移幂等 + 备份；v2→v5 与 v3→v5 升级保留数据、补 cases/suites/记忆字段并落盘；v4→v5 备份 `.v4.bak`、补 `cases`/`suites`、保留旧流程与运行；用例数据行归一化、上限与 secret 打码；公开请求/历史的 URL query 敏感值打码 |
+| test/store.test.mjs | 13 | 空库 revision/schema v5；项目+请求 CRUD；重名 409 带 id；baseRev 冲突 409；公开投影打码而原始存储保留明文；掩码模板回写恢复原值；`publicRun` 对 `x-auth`/`x-token` 的 URL、variables、extract 打码（含旧数组形）；历史裁剪到 200；v1 迁移幂等 + 备份；v2→v5 与 v3→v5 升级保留数据、补 cases/suites/记忆字段并落盘；v4→v5 备份 `.v4.bak`、补 `cases`/`suites`、保留旧流程与运行；用例数据行归一化、上限与 secret 打码；公开请求/历史的 URL query 敏感值打码；`trimStoreForSize` 在 8MB 软上限下先裁最旧历史到至少 50 条、再裁最旧运行到至少 20 条并报告 `overLimit` |
 | test/engine.test.mjs | 16 | 真实 127.0.0.1 HTTP 服务：GET + 断言；断言失败 actual/expected；缺变量不发网络；303 POST→GET；307 保方法保 body；超时；显式内网拒绝；默认策略放行回环并拒绝 RFC1918/元数据字面量；404 保留 body；Authorization 打码；重定向跳转重新校验内网策略；断言失败使 `ok=false`/`code=assertion_failed`；跨源重定向剥离 Authorization；agent 参数不能自行放宽内网策略；策略解析地址固定用于连接；`httpOk`/`verdict`/`expectedHttpFailure` 区分预期 4xx 与断言失败 |
-| test/routes.test.mjs | 18 | health、跨源 403、bootstrap 提议项目、同路径幂等、请求 CRUD + 409、send + 历史、/state 304、promote、curl 互转、Postman 导入、SSE 首帧、删除空间级联流程/运行/历史、清空历史 + 未知路由 404；用例/套件 CRUD 与 duplicate_key、套件/用例运行共用运行引擎、`select=failed`、`select=case` 的 `caseId` 与旧 `case` 别名、真正的禁用步骤前缀后的 failed-only、部分 case 通过后 failed-only 仍重跑失败步骤、部分运行不写套件级 `lastVerifiedAt`、`GET /runs` 的 flowId 过滤、JSON 报告 schema v1、`GET /context` 计数与 text、成功运行写 `lastVerifiedAt`/`lastRun`/请求 stats；数据行展开为稳定步骤、行级报告 baseline/flake 与 secret 保留；GET /suggestions 的 key/tag 提议、单条应用与 projectId 校验；`GET /environments` 对 secret 变量返回空值与 `masked:true`；写请求缺 `x-dsh-http-visual: 1` 403、非回环 Host 403、`/health` 不返回 store 路径；并发 send 的 `callId` 在 live start/end 与历史中一致，end 带 `historyId`/`persisted`；不同范围的 `POST /live/undo` 返回 `scopeMismatch` |
+| test/routes.test.mjs | 20 | health、跨源 403、bootstrap 提议项目、同路径幂等、请求 CRUD + 409、send + 历史、/state 304、promote、curl 互转、Postman 导入、SSE 首帧、删除空间级联流程/运行/历史、清空历史 + 未知路由 404；用例/套件 CRUD 与 duplicate_key、套件/用例运行共用运行引擎、`select=failed`、`select=case` 的 `caseId` 与旧 `case` 别名、真正的禁用步骤前缀后的 failed-only、部分 case 通过后 failed-only 仍重跑失败步骤、部分运行不写套件级 `lastVerifiedAt`、`GET /runs` 的 flowId 过滤、JSON 报告 schema v1、`GET /context` 计数与 text、成功运行写 `lastVerifiedAt`/`lastRun`/请求 stats；数据行展开为稳定步骤、行级报告 baseline/flake 与 secret 保留；GET /suggestions 的 key/tag 提议、单条应用与 projectId 校验；`GET /environments` 对 secret 变量返回空值与 `masked:true`；写请求缺 `x-dsh-http-visual: 1` 403、非回环 Host 403、`/health` 不返回 store 路径；并发 send 的 `callId` 在 live start/end 与历史中一致，end 带 `historyId`/`persisted`；不同范围的 `POST /live/undo` 返回 `scopeMismatch`；`GET /history` 按 session/callId/ok/since 过滤并返回 total/hasMore，非法 ok/since 返回 400；`GET /evidence` 按项目/会话导出、顶层 URL 与头打码、`cache-control: no-store` |
 | test/client.test.mjs | 2 | 用 vm + fake `window.__ModuleLoader__` 加载 client.js：模块 id、`inject=['slots','locale']`、2 个插槽注册、order 52、main key；`preferredProject` 优先实时项目、再回退记住/最近项目 |
 | test/flow.test.mjs | 26 | normalizeFlow/normalizeExtractor 默认值与上限（含重复 stepId 去重）；extractValue 的 json/header/status/regex 与全部失败分支；createFlow 掩码与 listFlows lastRun；真实本机 HTTP 上跑通「提取 token → 下一步注入头」；断言失败 + stopOnFailure；在途请求取消（stopOnFailure true/false）记为 cancelled；extract_failed 与 defaultValue 兜底；request_not_found；禁用步骤跳过；/flows 与 /runs 路由全链路（创建/列表/运行/摘要/明细/清空/改名/删除/404/405）；http_visual_flow 工具按项目路径 save/list/run 与 project_not_found；notRun 补齐、取消状态、敏感 extract 打码与 flow_rev_conflict；startRun 事件顺序与 running 计划；同流程 409 + 在途取消；活动运行路由与事件增量；重启遗留 running 标 interrupted；run start/step/end 的 URL query 与断言 actual 正文脱敏；agent 流程运行发布 run.start/step/run.end live 事件且无正文；敏感响应头（`x-auth`）提取到下一步后仍能通过鉴权，投影值为 `***`；跨步骤 Cookie jar；步骤重试与 attempts；timeoutMs；required + defaultValue |
 | test/tools.test.mjs | 7 | fake ctx + 独立 store：`http_visual_save` 默认 upsert、create 重 key 409、key 复用不换 id；`http_visual_list` 按 tag/status/stale 过滤且默认 brief；`http_visual_context` 注入计数与文本；`http_visual_test` 运行套件，summary 不含 steps、failures/full 预算正确，action=list/report 读取同一运行；flow save 接受内联 request 并按 key 复用、运行绑定同一 requestId，缺 url 报 `request_url_required`；新工作区首个 context 自动登记项目且幂等，未知项目名报 `project_not_found`；send 只返回一份 result 且正文截断；对象 body（普通对象、`{type,raw}`、urlencoded 对象）与未知 `bodyType` 的 `invalid_arguments`；flow 默认 summary 预算与 `verbosity=full` |
@@ -24,6 +24,8 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 | test/report.test.mjs | 3 | HTML 报告纯函数：自包含且转义所有动态字段、摘要（含未运行/运行中分离）/基线/对比/flake/步骤结果、空报告 |
 | test/live.test.mjs | 10 | 客户端 live store：request start/end 合并与 startedAt 保留、仅 agent run 建节点、run.end 阶段映射、snapshot 顺序恢复、run.start 重放幂等、同一 requestId 跨会话独立与会话级清空、visibleLiveItems 的 session/project 组合过滤与 allSessions、按项目清空、失败/通过/运行中的 phaseKey 与 phaseTone；步骤重试 attempts；同 requestId 并发用 `callId` 分成两个节点并保留 historyId/persisted/verdict；预期 4xx 的 phaseTone 为 expected；host feed 的 seq 递增与 projectId 过滤 |
 | test/live-bridge.test.mjs | 4 | bridge：只对当前会话的 request start 与 agent run.start 打开右侧栏（step/end 不抢焦点）、同一会话第二次 start 不再抢焦点而新会话再展开一次、canOpen=false 时等 mounted 再打开、openTab 首次抛错后 400ms 重试成功、页面常驻 entry 通过 openLivePanel 重新打开 |
+| test/sse.test.mjs | 3 | SSE writer 的 `event:`/`data:` 格式、`res.write` 返回 false 后的队列与 `drain` 刷新、队列超过 64KB 时回调 `onOverflow` 并拒绝入队 |
+| test/event-stream.test.mjs | 2 | 单 EventSource 按类型 fan-out、最后一个退订关闭；`reconnecting` → `offline` 状态通知 |
 
 ## 约定
 
@@ -94,8 +96,13 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 58. 0.9.0 URL 脱敏：历史与公开请求中的 `?token=abc` 显示 `***`，普通 query 保留；`GET /live` 同样脱敏。
 59. 0.9.0 JSONPath：`$..id` 与 `$.items[*].id` 能命中多条（上限 1000），超长正则或输入被拒绝/截断而不拖垮宿主。
 60. 0.10.0 证据身份：agent 调 `http_visual_send`，工具返回 `callId`/`historyId`；右侧栏节点显示同一短 `callId`，历史条目也有该 `callId`；`GET /live` 的 end 事件带 `historyId` 与 `persisted:true`。
-61. 0.10.0 预期失败：发送 `/notfound` 并断言 status=404，工具返回 `ok:true`、`verdict:"passed"`、`expectedHttpFailure:true`；右侧栏为 amber「预期 4xx · 断言通过」而不是红色。
+61. 0.10.0 预期失败：发送 `/notfound` 并断言 status=404，工具返回 `ok:true`、`verdict:"passed"`、`expectedHttpFailure:true`；右侧栏为 amber「404 · 预期失败」而不是红色。
 62. 0.10.0 对象 body：`send` 传普通对象 `{hello:"world"}` 得到 JSON 正文；传 `bodyType:"yaml"` 返回 `invalid_arguments`。
 63. 0.10.0 写保护：不带 `x-dsh-http-visual: 1` 的 POST 返回 403 `write_header_required`；用 `curl -H "Host: evil.example"` 访问返回 403 `host_not_allowed`。
 64. 0.10.0 跨进程锁：宿主运行时用 CLI 跑一个套件，再刷新插件页，双方写入都保留；并发写入时第二个进程最多等 5 秒，超时返回 409 `store_busy`。
 65. 0.10.0 流程网络选项：步骤传 `retries:1` 的失败请求显示 `x2`；流程步骤不接受 `allowPrivateNetwork`，内网目标仍按宿主策略拒绝。
+66. 0.11.0 历史页签：右侧栏切到「历史」，按 `callId` 或 `requestId` 筛选，点行打开详情抽屉，确认请求/响应头与正文、断言 expected/actual、错误都可读；实时节点打开同一抽屉时只显示元数据。
+67. 0.11.0 证据导出：点「导出」，检查下载的 JSON 含 `version:1`、`project`、`sessionId`、`counts`、`history`、`runs`；顶层 `url` 的 `token`/`key` 为 `***`，响应头 `authorization` 已打码，响应带 `cache-control: no-store`。
+68. 0.11.0 单 SSE：打开 DevTools Network，刷新页面，确认只有一个 `/events` 连接（全页与右侧栏共用）；`GET /health` 的 `sse` 计数与连接数一致。
+69. 0.11.0 重连：停掉宿主再启动，面板连接态按「重连 → 实时连接」恢复，不需要刷新页面；历史页签的数据在重连后仍可加载。
+70. 0.11.0 详情边界：超长响应正文显示截断标记，二进制响应显示 base64/大小提示，复制按钮写入剪贴板的内容与抽屉一致。

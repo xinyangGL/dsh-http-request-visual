@@ -3,8 +3,9 @@
 // cross-origin browsers get 403, the same policy as the reference plugin.
 
 import { existsSync, readFileSync } from 'node:fs'
-import { StoreError, loadStore, publicEnvironment, publicHistory, publicRequest, publicStore, storeStats, subscribe, takeNotices } from './store.js'
+import { StoreError, loadStore, publicEnvironment, publicHistory, publicRequest, publicRunSummary, publicStore, storeStats, subscribe, takeNotices } from './store.js'
 import { clearLive, liveSnapshot, subscribeLive, undoClearLive } from './live.js'
+import { createSseWriter } from './sse.js'
 import {
   activateEnvironment,
   applySuggestion,
@@ -145,6 +146,36 @@ function queryOf(rawUrl) {
   return new URL(String(rawUrl || '/'), 'http://localhost').searchParams
 }
 
+function parseHistoryOk(raw) {
+  if (raw === null || raw === '') return null
+  const value = String(raw).toLowerCase()
+  if (value === 'true' || value === '1') return true
+  if (value === 'false' || value === '0') return false
+  throw new StoreError('invalid_ok', 'ok 只能是 true/false/1/0', 400)
+}
+
+function parseHistorySince(raw) {
+  if (raw === null || raw === '') return 0
+  const numeric = Number(raw)
+  if (Number.isFinite(numeric) && numeric > 0) return numeric
+  const parsed = Date.parse(String(raw))
+  if (Number.isNaN(parsed)) throw new StoreError('invalid_since', 'since 需要 ISO 时间或毫秒时间戳', 400)
+  return parsed
+}
+
+function historyMatches(entry, filters) {
+  if (filters.sessionId !== '' && entry.sessionId !== filters.sessionId) return false
+  if (filters.callId !== '' && entry.callId !== filters.callId) return false
+  if (filters.requestId !== '' && entry.requestId !== filters.requestId) return false
+  if (filters.source !== '' && entry.source !== filters.source) return false
+  if (filters.ok !== null && entry.ok !== filters.ok) return false
+  if (filters.since > 0) {
+    const at = Date.parse(entry.createdAt)
+    if (!Number.isFinite(at) || at < filters.since) return false
+  }
+  return true
+}
+
 function decodeId(value) {
   try {
     return decodeURIComponent(value)
@@ -167,60 +198,50 @@ function handleEvents(req, res, clients) {
     'x-accel-buffering': 'no',
   })
   if (typeof res.flushHeaders === 'function') res.flushHeaders()
-  const send = (event, data) => {
-    res.write('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n')
-  }
-  const store = loadStore()
-  res.write('retry: 2000\n\n')
-  send('state', { revision: store.revision, domains: [], projectId: null, at: store.updatedAt })
-  send('runs', { runs: listActiveRuns(projectId) })
-  send('live', liveSnapshot(projectId))
-  const unsubscribe = subscribe((event) => {
-    try {
-      send('state', event)
-    } catch {
-      cleanup()
-    }
-  })
-  const unsubscribeRuns = subscribeRunEvents((event) => {
-    if (!inProject(event)) return
-    try {
-      send('run', event)
-    } catch {
-      cleanup()
-    }
-  })
-  const unsubscribeLive = subscribeLive((event) => {
-    if (!inProject(event)) return
-    try {
-      send('live', event)
-    } catch {
-      cleanup()
-    }
-  })
-  const heartbeat = setInterval(() => {
-    try {
-      res.write(': ping\n\n')
-    } catch {
-      cleanup()
-    }
-  }, 15000)
-  if (typeof heartbeat.unref === 'function') heartbeat.unref()
+
   let closed = false
-  const cleanup = () => {
+  let writer = null
+  let heartbeat = null
+  let unsubscribe = () => {}
+  let unsubscribeRuns = () => {}
+  let unsubscribeLive = () => {}
+  function cleanup() {
     if (closed) return
     closed = true
-    clearInterval(heartbeat)
+    if (heartbeat !== null) clearInterval(heartbeat)
     unsubscribe()
     unsubscribeRuns()
     unsubscribeLive()
     clients.delete(cleanup)
+    if (writer !== null) writer.close()
     try {
       res.end()
     } catch {
       /* already gone */
     }
   }
+
+  writer = createSseWriter(res, { maxQueueBytes: 64 * 1024, onOverflow: cleanup })
+  writer.raw('retry: 2000\n\n')
+  const store = loadStore()
+  writer.send('state', { revision: store.revision, domains: [], projectId: null, at: store.updatedAt })
+  writer.send('runs', { runs: listActiveRuns(projectId) })
+  writer.send('live', liveSnapshot(projectId))
+  unsubscribe = subscribe((event) => {
+    if (!writer.send('state', event)) cleanup()
+  })
+  unsubscribeRuns = subscribeRunEvents((event) => {
+    if (!inProject(event)) return
+    if (!writer.send('run', event)) cleanup()
+  })
+  unsubscribeLive = subscribeLive((event) => {
+    if (!inProject(event)) return
+    if (!writer.send('live', event)) cleanup()
+  })
+  heartbeat = setInterval(() => {
+    if (!writer.comment('ping')) cleanup()
+  }, 15000)
+  if (typeof heartbeat.unref === 'function') heartbeat.unref()
   clients.add(cleanup)
   req.on('close', cleanup)
   res.on('error', cleanup)
@@ -268,6 +289,7 @@ export function createHandler(options = {}) {
           revision: store.revision,
           uptime: Math.round(process.uptime()),
           store: { bytes: stats.bytes, projects: stats.projects, history: stats.history },
+          sse: clients.size,
           clientBuilt: existsSync(CLIENT_FILE),
         })
         return
@@ -557,13 +579,59 @@ export function createHandler(options = {}) {
         const resolved = ref === '' ? null : findProject(store, ref)
         const projectId = resolved === null ? ref : resolved.id
         const limit = Math.min(Math.max(Number(query.get('limit')) || 200, 1), 1000)
-        const list = store.history
+        const filters = {
+          sessionId: query.get('sessionId') || '',
+          callId: query.get('callId') || '',
+          requestId: query.get('requestId') || '',
+          source: query.get('source') || '',
+          ok: parseHistoryOk(query.get('ok')),
+          since: parseHistorySince(query.get('since')),
+        }
+        const matched = store.history
           .filter((entry) => projectId === '' || entry.projectId === projectId)
+          .filter((entry) => historyMatches(entry, filters))
+        const total = matched.length
+        const list = matched
           .slice()
           .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
           .slice(0, limit)
           .map(publicHistory)
-        writeJson(res, 200, { ok: true, revision: store.revision, history: list })
+        writeJson(res, 200, { ok: true, revision: store.revision, total, hasMore: total > limit, history: list })
+        return
+      }
+
+      if (suffix === '/evidence' && method === 'GET') {
+        const store = loadStore()
+        const ref = query.get('projectId') || query.get('project') || ''
+        const resolved = ref === '' ? null : findProject(store, ref)
+        const projectId = resolved === null ? ref : resolved.id
+        const sessionId = query.get('sessionId') || ''
+        const limit = Math.min(Math.max(Number(query.get('limit')) || 200, 1), 500)
+        const history = store.history
+          .filter((entry) => projectId === '' || entry.projectId === projectId)
+          .filter((entry) => sessionId === '' || entry.sessionId === sessionId)
+          .slice()
+          .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+          .slice(0, limit)
+          .map(publicHistory)
+        const runs = (Array.isArray(store.flowRuns) ? store.flowRuns : [])
+          .filter((run) => projectId === '' || run.projectId === projectId)
+          .filter((run) => sessionId === '' || run.sessionId === sessionId)
+          .slice()
+          .sort((a, b) => String(b.startedAt || b.createdAt || '').localeCompare(String(a.startedAt || a.createdAt || '')))
+          .slice(0, limit)
+          .map(publicRunSummary)
+        res.setHeader('cache-control', 'no-store')
+        writeJson(res, 200, {
+          ok: true,
+          version: 1,
+          exportedAt: new Date().toISOString(),
+          project: resolved === null ? null : { id: resolved.id, name: resolved.name },
+          sessionId,
+          counts: { history: history.length, runs: runs.length },
+          history,
+          runs,
+        })
         return
       }
 
