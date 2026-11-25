@@ -213,6 +213,47 @@ function formatSend(value) {
   return lines.join('\n')
 }
 
+function compactSendResult(result) {
+  const next = { ...result }
+  if (next.response === null || typeof next.response !== 'object') return next
+  const response = { ...next.response }
+  if (response.binary === true) {
+    const body = String(response.bodyBase64 || '')
+    if (body.length > 2000) {
+      response.bodyBase64 = body.slice(0, 2000)
+      response.bodyClipped = true
+    }
+  } else {
+    const body = String(response.bodyText || '')
+    if (body.length > BODY_LIMIT) {
+      response.bodyText = body.slice(0, BODY_LIMIT)
+      response.bodyClipped = true
+    }
+  }
+  next.response = response
+  return next
+}
+
+function projectFlowRun(run, verbosity) {
+  if (verbosity === 'full' || run === null || typeof run !== 'object') return run
+  const steps = (Array.isArray(run.steps) ? run.steps : []).map((step) => {
+    if (verbosity === 'summary') {
+      const { request, response, ...rest } = step
+      return rest
+    }
+    return {
+      ...step,
+      request: step.request && typeof step.request === 'object'
+        ? { method: step.request.method, url: step.request.url, headers: step.request.headers }
+        : null,
+      response: step.response && typeof step.response === 'object'
+        ? { status: step.response.status, statusText: step.response.statusText, size: step.response.size, truncated: step.response.truncated, redirects: step.response.redirects }
+        : null,
+    }
+  })
+  return { ...run, steps }
+}
+
 function outputObject(summary) {
   return { type: 'object', additionalProperties: true, required: ['ok', 'summary'], properties: { ok: { type: 'boolean' }, summary: { type: 'string' } } }
 }
@@ -257,7 +298,7 @@ function makeSendTool(ctx) {
         timeoutMs: { type: 'integer', description: '超时毫秒，默认 30000，上限 120000' },
         followRedirects: { type: 'boolean', description: '是否跟随重定向，默认 true' },
         verifyTls: { type: 'boolean', description: '是否校验 TLS 证书，默认 true' },
-        allowPrivateNetwork: { type: 'boolean', description: '是否允许访问内网：默认仅放行回环（127/8、localhost、::1）；true 放行全部内网，false 连回环也拒绝' },
+        allowPrivateNetwork: { type: 'boolean', description: '是否允许访问内网：默认仅放行回环（127/8、localhost、::1）；RFC1918/link-local/元数据地址还需要宿主设置 DSH_HTTP_VISUAL_ALLOW_PRIVATE_NETWORK=1 后在此显式 true 才放行；false 连回环也拒绝' },
         save: { type: 'boolean', description: '发送后是否保存为可复用请求，默认 false' },
         saveName: { type: 'string', description: '保存时使用的名称' },
       },
@@ -291,18 +332,17 @@ function makeSendTool(ctx) {
           options.request = buildRequest(args, args.saveName)
         }
         const out = await performSend(options)
+        const result = compactSendResult(out.result)
         const value = {
-          ok: out.result.ok === true,
-          code: out.result.code || null,
-          request: out.result.request,
-          response: out.result.response,
-          assertions: out.result.assertions,
+          ok: result.ok === true,
+          code: result.code || null,
+          assertions: result.assertions,
           historyId: out.historyId,
           project: out.project,
           revision: out.revision,
           savedRequest: out.savedRequest,
-          warnings: out.result.warnings || [],
-          result: out.result,
+          warnings: result.warnings || [],
+          result,
         }
         value.summary = formatSend(value)
         return value
@@ -569,6 +609,11 @@ async function flowStepsFromArgs(args, store, projectId, context = {}) {
       variables: raw.variables,
       assertions: raw.assertions,
       extract: raw.extract,
+      timeoutMs: raw.timeoutMs,
+      followRedirects: raw.followRedirects,
+      verifyTls: raw.verifyTls,
+      retries: raw.retries,
+      retryDelayMs: raw.retryDelayMs,
     })
   }
   return steps
@@ -591,11 +636,12 @@ function makeFlowTool(ctx) {
         steps: {
           type: 'array',
           items: { type: 'object', additionalProperties: true },
-          description: 'save 时的步骤 [{requestId | request:"请求 id 或名称" | request:{name,method,url,...与 http_visual_save 相同的请求字段}, name, variables, assertions, extract:[{variable,from:"json"|"header"|"status"|"body",path,header,regex,required,defaultValue}], delayMs, enabled}]；内联 request 会按 key/名称/method+url 复用已有请求，否则自动保存。'
+          description: 'save 时的步骤 [{requestId | request:"请求 id 或名称" | request:{name,method,url,...与 http_visual_save 相同的请求字段}, name, variables, assertions, extract:[{variable,from:"json"|"header"|"status"|"body",path,header,regex,required,defaultValue}], timeoutMs, followRedirects, verifyTls, retries, retryDelayMs, delayMs, enabled}]；内联 request 会按 key/名称/method+url 复用已有请求，否则自动保存。flow 步骤默认遵循项目的宿主网络策略，不会放宽内网访问。'
         },
         variables: { type: 'object', description: 'run 时的初始变量 {name:value}' },
         environment: { type: 'string', description: '环境 id 或名称；省略时用项目当前激活环境' },
         stopOnFailure: { type: 'boolean', description: '失败后是否停止后续步骤' },
+        verbosity: { type: 'string', enum: ['summary', 'steps', 'full'], description: '运行结果的详细程度，默认 summary：只返回步骤状态/耗时/断言/提取，不返回请求与响应正文；steps 保留请求与响应头等元数据；full 返回完整步骤（含正文，可能很大）' },
       },
       required: [],
     },
@@ -668,9 +714,11 @@ function makeFlowTool(ctx) {
           source: 'agent',
           sessionId: sessionIdOf(exec),
         })
+        const verbosity = args.verbosity === 'full' || args.verbosity === 'steps' ? args.verbosity : 'summary'
         const value = {
           ok: out.run.status === 'passed',
-          run: out.run,
+          verbosity,
+          run: projectFlowRun(out.run, verbosity),
           flow: out.flow,
           project: out.project,
           revision: out.revision,

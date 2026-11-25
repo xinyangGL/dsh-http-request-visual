@@ -8,61 +8,157 @@ const OPS = new Set([
   'gt', 'gte', 'lt', 'lte', 'exists', 'type', 'length', 'in',
 ])
 
+const MAX_PATH_MATCHES = 1000
+const MAX_PATH_DEPTH = 32
+const MAX_REGEX_LENGTH = 512
+const MAX_REGEX_INPUT = 20000
+
+function readBracket(value, start) {
+  const end = value.indexOf(']', start)
+  if (end === -1) return null
+  let inner = value.slice(start + 1, end).trim()
+  if (inner === '') return null
+  if ((inner.startsWith('"') && inner.endsWith('"')) || (inner.startsWith("'") && inner.endsWith("'"))) {
+    inner = inner.slice(1, -1)
+  }
+  const token = /^-?\d+$/.test(inner) ? Number(inner) : inner
+  return { token, next: end + 1 }
+}
+
 function pathTokens(path) {
   const value = str(path, '').trim()
   if (value === '' || value === '$') return []
   const tokens = []
   let i = value.startsWith('$') ? 1 : 0
-  let buffer = ''
   while (i < value.length) {
-    const ch = value[i]
-    if (ch === '.') {
-      if (buffer !== '') {
-        tokens.push(buffer)
-        buffer = ''
+    if (value.startsWith('..', i)) {
+      i += 2
+      if (i >= value.length) return null
+      if (value[i] === '[') {
+        const parsed = readBracket(value, i)
+        if (parsed === null) return null
+        tokens.push({ token: parsed.token, recursive: true })
+        i = parsed.next
+        continue
       }
+      const start = i
+      while (i < value.length && value[i] !== '.' && value[i] !== '[') i += 1
+      const name = value.slice(start, i).trim()
+      if (name === '') return null
+      tokens.push({ token: name, recursive: true })
+      continue
+    }
+    if (value[i] === '.') {
       i += 1
       continue
     }
-    if (ch === '[') {
-      if (buffer !== '') {
-        tokens.push(buffer)
-        buffer = ''
-      }
-      const end = value.indexOf(']', i)
-      if (end === -1) return null
-      let inner = value.slice(i + 1, end).trim()
-      if ((inner.startsWith('"') && inner.endsWith('"')) || (inner.startsWith("'") && inner.endsWith("'"))) {
-        inner = inner.slice(1, -1)
-      }
-      tokens.push(inner)
-      i = end + 1
+    if (value[i] === '[') {
+      const parsed = readBracket(value, i)
+      if (parsed === null) return null
+      tokens.push({ token: parsed.token, recursive: false })
+      i = parsed.next
       continue
     }
-    buffer += ch
-    i += 1
+    const start = i
+    while (i < value.length && value[i] !== '.' && value[i] !== '[') i += 1
+    const name = value.slice(start, i).trim()
+    if (name === '') return null
+    tokens.push({ token: name, recursive: false })
   }
-  if (buffer !== '') tokens.push(buffer)
   return tokens
+}
+
+function ownChild(value, token) {
+  if (Array.isArray(value)) {
+    if (token === '*') return value.map((item) => ({ found: true, value: item }))
+    const index = Number(token)
+    if (!Number.isInteger(index) || index < 0 || index >= value.length) return []
+    return [{ found: true, value: value[index] }]
+  }
+  if (value === null || typeof value !== 'object') return []
+  if (token === '*') return Object.values(value).map((item) => ({ found: true, value: item }))
+  if (!Object.prototype.hasOwnProperty.call(value, token)) return []
+  return [{ found: true, value: value[token] }]
+}
+
+function childrenOf(value) {
+  if (Array.isArray(value)) return value
+  if (value !== null && typeof value === 'object') return Object.values(value)
+  return []
+}
+
+function recursiveChildren(state, token) {
+  const out = []
+  const seen = new WeakSet()
+  const visit = (value, depth) => {
+    if (out.length >= MAX_PATH_MATCHES || depth > MAX_PATH_DEPTH) return
+    if (value === null || typeof value !== 'object') return
+    if (seen.has(value)) return
+    seen.add(value)
+    if (token === '*') {
+      for (const child of childrenOf(value)) {
+        out.push({ found: true, value: child })
+        if (out.length >= MAX_PATH_MATCHES) return
+        visit(child, depth + 1)
+      }
+      return
+    }
+    if (!Array.isArray(value) && Object.prototype.hasOwnProperty.call(value, token)) {
+      out.push({ found: true, value: value[token] })
+    } else if (Array.isArray(value)) {
+      const index = Number(token)
+      if (Number.isInteger(index) && index >= 0 && index < value.length) {
+        out.push({ found: true, value: value[index] })
+      }
+    }
+    for (const child of childrenOf(value)) {
+      visit(child, depth + 1)
+      if (out.length >= MAX_PATH_MATCHES) return
+    }
+  }
+  visit(state.value, 0)
+  return out
 }
 
 export function getPath(root, path) {
   const tokens = pathTokens(path)
   if (tokens === null) return { found: false }
-  let current = root
+  let states = [{ found: true, value: root }]
+  let multi = false
   for (const token of tokens) {
-    if (current === null || current === undefined) return { found: false }
-    if (Array.isArray(current)) {
-      const index = Number(token)
-      if (!Number.isInteger(index) || index < 0 || index >= current.length) return { found: false }
-      current = current[index]
-      continue
+    if (token.recursive) {
+      multi = true
+      const next = []
+      for (const state of states) next.push(...recursiveChildren(state, token.token))
+      states = next
+    } else if (token.token === '*') {
+      multi = true
+      const next = []
+      for (const state of states) next.push(...ownChild(state.value, '*'))
+      states = next
+    } else {
+      const next = []
+      for (const state of states) next.push(...ownChild(state.value, token.token))
+      states = next
     }
-    if (typeof current !== 'object') return { found: false }
-    if (!Object.prototype.hasOwnProperty.call(current, token)) return { found: false }
-    current = current[token]
+    if (states.length === 0) return { found: false, value: multi ? [] : undefined }
   }
-  return { found: true, value: current }
+  if (multi) return { found: true, value: states.map((state) => state.value) }
+  return { found: true, value: states[0].value }
+}
+
+function regexTest(pattern, value) {
+  const source = String(pattern === undefined || pattern === null ? '' : pattern)
+  if (source === '' || source.length > MAX_REGEX_LENGTH) return null
+  let regex
+  try {
+    regex = new RegExp(source)
+  } catch {
+    return null
+  }
+  let input = String(value === undefined || value === null ? '' : value)
+  if (input.length > MAX_REGEX_INPUT) input = input.slice(0, MAX_REGEX_INPUT)
+  return regex.test(input)
 }
 
 function toComparable(value) {
@@ -128,20 +224,15 @@ function applyOp(op, actual, expected, found) {
     case 'not_contains':
       if (found && Array.isArray(actual)) return !actual.some((item) => looseEqual(item, expected))
       return !found || !String(actual).includes(String(expected))
-    case 'matches':
+    case 'matches': {
       if (!found) return false
-      try {
-        return new RegExp(String(expected)).test(String(actual))
-      } catch {
-        return false
-      }
-    case 'not_matches':
+      return regexTest(expected, actual) === true
+    }
+    case 'not_matches': {
       if (!found) return true
-      try {
-        return !new RegExp(String(expected)).test(String(actual))
-      } catch {
-        return false
-      }
+      const matched = regexTest(expected, actual)
+      return matched === null ? false : !matched
+    }
     case 'gt':
       return found && toComparable(actual) > toComparable(expected)
     case 'gte':

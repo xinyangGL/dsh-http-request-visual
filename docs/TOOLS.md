@@ -2,7 +2,7 @@
 
 六个工具都在插件 `apply()` 时注册；每个工具声明 `parameters`（JSON Schema）与 `output.schema`，`render` 返回一段文本摘要供模型直接阅读。
 
-agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_test`（run）时，宿主还会发布只含元数据的 live 事件；DSH 客户端据此自动展开原生右侧栏的「实时接口」页签，默认按当前会话过滤，也可在面板切到全部会话。flow 的 `run.start`/`run.step`/`run.end` 与单请求事件走同一条 feed。事件不保存正文、请求头或密钥，URL 在进入 feed 前脱敏；这是展示层，不改变工具返回或运行引擎。
+agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_test`（run）时，宿主还会发布只含元数据的 live 事件；DSH 客户端据此自动展开原生右侧栏的「实时接口」页签，默认按当前会话过滤，也可在面板切到全部会话。flow 的 `run.start`/`run.step`/`run.end` 与单请求事件走同一条 feed。事件不保存正文、请求头或密钥，URL 在进入 feed 前脱敏；这是展示层，不改变工具返回或运行引擎。0.9.0 起面板还显示实时通道状态与「当前」调用耗时；清空后可在 8 秒内撤销，宿主通过 `POST /live/undo` 恢复内存事件。
 
 ## http_visual_send
 
@@ -27,7 +27,7 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 | timeoutMs | number | 默认 30000，上限 120000 |
 | followRedirects | boolean | 默认 true，最多 5 跳 |
 | verifyTls | boolean | 默认 true |
-| allowPrivateNetwork | boolean | 默认仅回环（127/8、localhost、::1）；true 放行全部内网，false 连回环也拒绝；重定向每一跳重新校验，跨源跳转剥离 Authorization/Cookie/Host/Proxy-Authorization |
+| allowPrivateNetwork | boolean | 默认仅回环（127/8、localhost、::1）；宿主设置 `DSH_HTTP_VISUAL_ALLOW_PRIVATE_NETWORK=1` 且此处 true 才放行全部内网，仅 true 而宿主未开仍只允许回环，false 连回环也拒绝；每一跳重新校验，跨源跳转剥离 Authorization/Cookie/Host/Proxy-Authorization |
 | save / saveName | boolean/string | 为 true 时把本次请求保存为项目请求 |
 
 返回：
@@ -36,16 +36,25 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 {
   "ok": true,
   "code": null,
-  "request": { "method": "GET", "url": "https://…", "headers": [], "bodyPreview": "", "bodyBytes": 0 },
-  "response": { "status": 200, "statusText": "OK", "headers": [], "bodyText": "…", "size": 12, "ms": 42, "truncated": false, "redirects": [] },
   "assertions": { "passed": 1, "total": 1, "results": [] },
   "historyId": "h_...",
   "project": { "id": "p_...", "name": "…" },
   "revision": 7,
+  "savedRequest": null,
   "warnings": [],
+  "result": {
+    "ok": true, "code": null, "message": "",
+    "request": { "method": "GET", "url": "https://…", "headers": [], "bodyPreview": "", "bodyBytes": 0 },
+    "response": { "status": 200, "statusText": "OK", "headers": [], "bodyText": "…", "size": 12, "ms": 42, "binary": false, "truncated": false, "redirects": [] },
+    "assertions": { "passed": 1, "total": 1, "results": [] },
+    "timing": { "ms": 42, "timeout": 30000 },
+    "warnings": []
+  },
   "summary": "GET https://…\nHTTP 200 OK · 42ms · 12B"
 }
 ```
+
+0.9.0 起不再同时返回顶层 `request`/`response`，请求与响应只在 `result` 内出现一次。文本正文最多 20000 字符，二进制 base64 最多 2000 字符，被截断时带 `bodyClipped: true`。`assertions[].path` 支持 `$.a.b[0]`、`$["key"]`、`*` 通配与递归 `..`，最多 1000 个匹配、深度 32；正则断言限制 pattern 512 字符、输入 20000 字符。`timeoutMs` 最小 1000、最大 120000。`send` 不跨调用保存 Cookie；需要登录态串联时用流程。
 
 失败时 `ok=false`，`code` 为下表之一；若请求已到达服务器，`response` 仍会返回。断言失败同样使 `ok=false`：HTTP 2xx/3xx 但断言未通过时 `code=assertion_failed`、`error.message` 为 `断言未通过 (passed/total)`；4xx/5xx 仍为 `http_error`。
 
@@ -57,7 +66,7 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 | timeout | 超过 timeoutMs |
 | aborted | 调用方取消 |
 | too_large | 响应超过 8MB |
-| private_network_blocked | 非公网地址超出当前策略（默认只允许回环；显式 true 才全放行） |
+| private_network_blocked | 非公网地址超出当前策略（默认只允许回环；需宿主 env + 显式 true 才全放行） |
 | assertion_failed | HTTP 成功但至少一条断言未通过（`response` 与 `assertions.results` 仍完整返回） |
 | http_error | 收到 4xx/5xx（响应仍完整返回） |
 
@@ -82,7 +91,7 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 | project | string | 项目 id 或工作区路径；`save`/列表作用域 |
 | name | string | `save` 时的流程名，项目内唯一 |
 | description | string | 流程说明 |
-| steps | array | `[{ requestId | request, name?, enabled?, delayMs?, variables?, assertions?, extract? }]`；`request` 可为请求 id/名称字符串，或 `{name,method,url,...}` 内联对象 |
+| steps | array | `[{ requestId | request, name?, enabled?, delayMs?, timeoutMs?, followRedirects?, verifyTls?, retries?, retryDelayMs?, variables?, assertions?, extract? }]`；`request` 可为请求 id/名称字符串，或 `{name,method,url,...}` 内联对象 |
 | variables | object | 本次运行变量覆盖，优先级最高 |
 | environment | string | 环境 id；缺省用项目当前激活环境 |
 | stopOnFailure | boolean | 失败后停止，缺省沿用流程设置 |
@@ -91,11 +100,14 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 
 内联 `steps[].request` 先按 key、再按名称、最后按 method+URL 在项目内复用；没有匹配时以 `source=agent` 自动保存一个请求再绑定。缺少 url 返回 400 `request_url_required`；既无 requestId 也无 request 返回 400 `request_required`。
 
+每个流程运行共享一个内存 RFC 6265 Cookie jar（不持久化）：登录步骤的 `Set-Cookie` 会按 domain/path/secure/过期规则保存，后续步骤自动带上；手写 `Cookie` 头优先，同名 cookie 以手写值为准。步骤可设 `timeoutMs`（1000–120000）、`followRedirects`、`verifyTls`、`retries`（0–5）与 `retryDelayMs`；重试遇到 4xx、`assertion_failed`、`aborted`、`invalid_url`、`private_network_blocked`、`missing_variables`、`request_not_found` 或 TLS 错误会停止，步骤结果记录 `attempts`。`required` 提取失败时，若给了 `defaultValue` 就使用它。
+
 返回（`run`）：
 
 ```json
 {
   "ok": true,
+  "verbosity": "summary",
   "run": { "id": "run_...", "status": "passed", "variables": { "token": "..." }, "steps": [], "ms": 312 },
   "flow": { "id": "f_...", "name": "登录后下单" },
   "project": { "id": "p_...", "name": "..." },
@@ -104,6 +116,7 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 }
 ```
 
+- `verbosity` 默认 `summary`：每步不返回 `request`/`response` 正文；`steps` 保留 request 的 method/url/headers 与 response 的 status/statusText/size/truncated/redirects；`full` 返回完整步骤（正文可能很大）。需要正文时显式传 `verbosity: "full"`。
 - `run.status`：`passed | failed`；任一步失败即 failed。
 - `run.steps[].error.code`：`assertion_failed | extract_failed | request_not_found | aborted` 或发送引擎错误码。
 - `save` 时 `steps` 为空返回 400 `steps_required`；`run` 找不到流程返回 404 `flow_not_found`；请求 id/名称不存在返回 404 `request_not_found`。
@@ -132,7 +145,7 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 }
 ```
 
-找不到项目：400 `project_required` / 404 `project_not_found`。
+找不到项目：404 `project_not_found`。省略 `project` 时按会话工作区找；传工作区路径（绝对路径、`~`、`./`、`../`）时首次访问会自动登记。
 
 ## http_visual_test
 

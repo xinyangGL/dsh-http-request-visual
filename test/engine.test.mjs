@@ -4,8 +4,30 @@ import http from 'node:http'
 
 const store = await import('../src/host/store.js')
 const engine = await import('../src/host/engine.js')
+const assertions = await import('../src/host/assertions.js')
 
 const stats = { json: 0, echo: 0, slow: 0 }
+
+test('json paths support wildcards and recursive descent', () => {
+  const root = { items: [{ id: 'a' }, { id: 'b' }], deep: { id: 'c' }, list: [1, 2] }
+  assert.deepEqual(assertions.getPath(root, '$.items[*].id'), { found: true, value: ['a', 'b'] })
+  const recursive = assertions.getPath(root, '$..id')
+  assert.equal(recursive.found, true)
+  assert.deepEqual([...recursive.value].sort(), ['a', 'b', 'c'])
+  assert.deepEqual(assertions.getPath(root, '$.list[1]'), { found: true, value: 2 })
+  assert.equal(assertions.getPath(root, '$.items[*].nope').found, false)
+  assert.equal(assertions.getPath(root, "$..['id']").found, true)
+  assert.ok(assertions.getPath(root, '$..*').value.length >= 5)
+})
+
+test('regex assertions reject oversized patterns instead of running them', () => {
+  const result = assertions.evaluateAssertions(
+    [{ type: 'body', op: 'matches', expected: 'a'.repeat(600) }],
+    { status: 200, headers: [], bodyText: 'a', ms: 1 },
+  )
+  assert.equal(result.passed, 0)
+  assert.equal(result.total, 1)
+})
 const crossHeaders = { authorization: '' }
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1')
@@ -195,6 +217,23 @@ test('default network policy allows loopback and blocks private literals', async
   for (const url of ['http://10.0.0.1/', 'http://192.168.1.1/', 'http://169.254.169.254/latest/meta-data/', 'http://[::ffff:169.254.169.254]/latest/meta-data/', 'http://[::ffff:10.0.0.1]/']) {
     const blocked = await send({ url })
     assert.equal(blocked.code, 'private_network_blocked')
+  }
+})
+
+test('agent arguments cannot widen the private-network policy', async () => {
+  const previous = process.env.DSH_HTTP_VISUAL_ALLOW_PRIVATE_NETWORK
+  delete process.env.DSH_HTTP_VISUAL_ALLOW_PRIVATE_NETWORK
+  try {
+    assert.equal(engine.networkPolicyFor(true), 'loopback')
+    assert.equal(engine.networkPolicyFor(false), 'public')
+    assert.equal(engine.networkPolicyFor(undefined), 'loopback')
+    const blocked = await send({ url: 'http://10.0.0.1/' }, { allowPrivateNetwork: true })
+    assert.equal(blocked.code, 'private_network_blocked')
+    process.env.DSH_HTTP_VISUAL_ALLOW_PRIVATE_NETWORK = '1'
+    assert.equal(engine.networkPolicyFor(true), 'any')
+  } finally {
+    if (previous === undefined) delete process.env.DSH_HTTP_VISUAL_ALLOW_PRIVATE_NETWORK
+    else process.env.DSH_HTTP_VISUAL_ALLOW_PRIVATE_NETWORK = previous
   }
 })
 

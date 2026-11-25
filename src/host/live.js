@@ -6,6 +6,7 @@ const MAX_EVENTS = 120
 const listeners = new Set()
 let sequence = 0
 let events = []
+let lastClear = null
 
 export function publishLive(input) {
   const event = {
@@ -36,12 +37,24 @@ export function clearLive(filter = {}) {
   const projectId = typeof filter.projectId === 'string' ? filter.projectId : ''
   const sessionId = typeof filter.sessionId === 'string' ? filter.sessionId : ''
   const before = events.length
-  events = events.filter((event) => {
-    if (projectId !== '' && event.projectId && event.projectId !== projectId) return true
-    if (sessionId !== '' && event.sessionId && event.sessionId !== sessionId) return true
-    return false
+  const removed = events.filter((event) => {
+    if (projectId !== '' && event.projectId && event.projectId !== projectId) return false
+    if (sessionId !== '' && event.sessionId && event.sessionId !== sessionId) return false
+    return true
   })
-  return { cleared: before - events.length, remaining: events.length }
+  events = events.filter((event) => !removed.includes(event))
+  lastClear = removed.length === 0 ? null : { events: removed, at: new Date().toISOString() }
+  return { cleared: before - events.length, remaining: events.length, undoable: removed.length > 0 }
+}
+
+export function undoClearLive() {
+  if (lastClear === null) return { restored: 0, remaining: events.length }
+  const known = new Set(events.map((event) => event.seq))
+  const restored = lastClear.events.filter((event) => !known.has(event.seq))
+  events = events.concat(restored).sort((a, b) => a.seq - b.seq)
+  if (events.length > MAX_EVENTS) events.splice(0, events.length - MAX_EVENTS)
+  lastClear = null
+  return { restored: restored.length, remaining: events.length }
 }
 
 export function liveSnapshot(projectId) {
@@ -49,5 +62,5 @@ export function liveSnapshot(projectId) {
   const selected = filter === ''
     ? events
     : events.filter((event) => event.projectId === filter)
-  return { events: selected.slice(-80), at: new Date().toISOString() }
+  return { events: selected.slice(-MAX_EVENTS), at: new Date().toISOString() }
 }

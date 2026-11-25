@@ -158,6 +158,30 @@ test('publicRun masks x-auth names in variables, urls and extract', () => {
   assert.equal(legacy.steps[0].extract[1].value, 'visible')
 })
 
+test('publicRequest and publicHistory mask secret query values', () => {
+  const request = {
+    id: 'r_redact',
+    url: 'https://example.com/login?token=plain-a&x-api-key=plain-b&page=2',
+    headers: [],
+    auth: { type: 'bearer', token: 'plain-c' },
+    variables: [],
+  }
+  const publicValue = store.publicRequest(request)
+  assert.match(publicValue.url, /token=\*\*\*/)
+  assert.match(publicValue.url, /x-api-key=\*\*\*/)
+  assert.match(publicValue.url, /page=2/)
+  assert.equal(publicValue.auth.token, '***')
+
+  const history = store.publicHistory({
+    id: 'h_redact',
+    request: { method: 'GET', url: request.url, headers: [] },
+    response: { status: 200, headers: [], bodyText: 'ok' },
+  })
+  assert.match(history.request.url, /token=\*\*\*/)
+  assert.match(history.request.url, /x-api-key=\*\*\*/)
+  assert.equal(history.response.bodyText, 'ok')
+})
+
 test('history is pruned to 200 entries per store', async () => {
   const current = store.loadStore()
   const project = current.projects[0]

@@ -1,6 +1,16 @@
 # 路线图
 
-## 0.8.2（待发布）
+## 0.9.0（已发布）
+
+- [x] 实时面板显示连接状态与「当前」调用耗时；运行结束自动折叠，重试步骤显示 `xN`；其他会话有事件时给出数量与一键切换
+- [x] 清空实时事件后 8 秒内可撤销，宿主新增 `POST /live/undo` 且不重复回放
+- [x] 内网开关改为宿主 `DSH_HTTP_VISUAL_ALLOW_PRIVATE_NETWORK=1` + 调用显式 true；agent 参数不能自行放宽，策略地址固定用于连接
+- [x] 流程运行共享内存 Cookie jar；步骤支持 timeoutMs/followRedirects/verifyTls/retries/retryDelayMs
+- [x] JSONPath 支持 `*` 与递归 `..`（1000 匹配/深度 32）；正则 pattern 512、输入 20000 上限
+- [x] `send` 只返回一份 result（正文 20000 / base64 2000 截断）；`flow` 新增 `verbosity=summary|steps|full`
+- [x] 公开请求与历史对 URL query 敏感值脱敏；96 用例与 0.9.0 文档
+
+## 0.8.2（已发布）
 
 - [x] `send` 的 `ok` 同时反映 HTTP 状态与断言：断言失败 `ok=false`、`code=assertion_failed`；4xx/5xx 为 `http_error`
 - [x] `GET /environments` 对 secret 变量返回空值与 `masked:true`，不再明文下发

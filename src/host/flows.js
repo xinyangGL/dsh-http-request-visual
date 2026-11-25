@@ -8,6 +8,7 @@
 // assertions, redaction and network policy identical.
 
 import { getPath } from './assertions.js'
+import { createCookieJar } from './cookies.js'
 import { executeRequest, historyResponseSample, rawResponseHeadersOf } from './engine.js'
 import { publishLive } from './live.js'
 import { findProject } from './projects.js'
@@ -273,6 +274,16 @@ function notRunStep(step, index, request, label, reason) {
   }
 }
 
+function shouldRetryResult(result) {
+  if (!isObject(result) || result.ok === true) return false
+  const code = str(result.code, '')
+  if (code === 'assertion_failed' || code === 'aborted' || code === 'invalid_url'
+    || code === 'private_network_blocked' || code === 'missing_variables'
+    || code === 'request_not_found' || code === 'tls') return false
+  if (isObject(result.response) && Number(result.response.status) < 500) return false
+  return true
+}
+
 function delay(ms, signal) {
   if (ms <= 0) return Promise.resolve()
   return new Promise((resolve) => {
@@ -514,6 +525,7 @@ async function executeFlow(options) {
   const startedAt = startStamp || nowIso()
   const startedMs = startMs || Date.now()
   const steps = []
+  const cookieJar = createCookieJar()
   let failed = false
   let aborted = false
   const emit = (type, payload) => {
@@ -597,15 +609,30 @@ async function executeFlow(options) {
       assertions: [...(request.assertions || []), ...(step.assertions || [])],
     }
     let result
+    let attempts = 1
     try {
-      result = await executeRequest({
-        request: requestForStep,
-        store,
-        projectId: project.id,
-        environmentId: collected.selectedId || environment,
-        overrides,
-        signal,
-      })
+      const attemptLimit = 1 + (Number(step.retries) || 0)
+      for (let attempt = 1; attempt <= attemptLimit; attempt += 1) {
+        attempts = attempt
+        result = await executeRequest({
+          request: requestForStep,
+          store,
+          projectId: project.id,
+          environmentId: collected.selectedId || environment,
+          overrides,
+          timeoutMs: step.timeoutMs === null ? undefined : step.timeoutMs,
+          followRedirects: step.followRedirects === null ? undefined : step.followRedirects,
+          verifyTls: step.verifyTls === null ? undefined : step.verifyTls,
+          allowPrivateNetwork: step.allowPrivateNetwork === null ? undefined : step.allowPrivateNetwork,
+          cookieJar,
+          signal,
+        })
+        if (attempt >= attemptLimit) break
+        if (signal && signal.aborted) break
+        if (!shouldRetryResult(result)) break
+        await delay(step.retryDelayMs, signal)
+        if (signal && signal.aborted) break
+      }
     } catch (error) {
       result = {
         ok: false,
@@ -640,7 +667,7 @@ async function executeFlow(options) {
         extract[extractor.variable] = { ok: true, value: outcome.value, from: extractor.from }
         continue
       }
-      if (extractor.required !== true && extractor.defaultValue !== '') {
+      if (extractor.defaultValue !== '') {
         runVariables[extractor.variable] = extractor.defaultValue
         extract[extractor.variable] = { ok: true, value: extractor.defaultValue, from: extractor.from, fallback: true }
         continue
@@ -672,6 +699,7 @@ async function executeFlow(options) {
       ok: stepOk,
       status: result.response ? result.response.status : null,
       ms: (result.timing && result.timing.ms) || 0,
+      attempts,
       size: result.response ? result.response.size : 0,
       assertions,
       extract,

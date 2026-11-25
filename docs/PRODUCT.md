@@ -9,13 +9,13 @@
 3. **可复用**：请求命名保存、项目内唯一；环境变量分层，密钥不回显。
 4. **可编排**：流程按顺序复用已保存请求，步骤间提取变量串联；每次运行留下逐步入参/出参/断言/错误，人和 agent 都能复盘。
 5. **看得见**：流程运行在右侧时间线按顺序展示每步入参/出参、断言与提取值；运行历史可载入当前流程最近 20 次运行快照，不重发请求。
-6. **边界清楚**：流程只是有序 HTTP 步骤，不是低代码工作流平台；不支持条件/分支/并行/循环/重试，也不从界面改执行顺序。
+6. **边界清楚**：流程只是有序 HTTP 步骤，不是低代码工作流平台；不支持条件/分支/并行/循环，也不从界面改执行顺序。步骤级 `retries` 只是固定次数重试，不是分支控制。
 7. **伴随可见**：agent 调用接口台工具时，DSH 原生右侧栏自动展开「实时接口」页签，显示当前会话的请求与运行步骤；只看元数据、不保存正文/密钥、按会话隔离，面板不要求接口台页面处于打开状态。
 
 ## 非目标
 
 - 不做完整 Postman 替代：pre-request / post-response JS 脚本沙箱、数据驱动多轮迭代、Monitor、Mock Server、团队云同步均不在当前范围（流程执行器已具备，见下）。
-- 不做低代码工作流平台：不提供条件/分支/并行/循环/重试/join 节点，不提供可视画布来改执行顺序，也不做流程与 OpenAPI 的双向同步。
+- 不做低代码工作流平台：不提供条件/分支/并行/循环/join 节点，不提供可视画布来改执行顺序，也不做流程与 OpenAPI 的双向同步；固定次数重试只作为单步容错。
 - 不做商业化与遥测；数据只在本机 `~/.dsh/http-request-visual/store.json`。
 - 不代理浏览器请求，不绕过 DSH 的同源策略。
 
@@ -35,7 +35,7 @@
 ### 人：编排并运行流程
 
 1. 侧边栏「流程」→ 新建流程 → 添加步骤，每步引用一个已保存请求。
-2. 步骤可覆盖变量、追加断言、设置间隔与启用状态；在步骤上配置提取规则（JSON 路径 / 响应头 / 状态码 / 正文正则）。
+2. 步骤可覆盖变量、追加断言、设置间隔、超时、TLS/重定向、失败重试与启用状态；一次运行共享内存 Cookie jar；在步骤上配置提取规则（JSON 路径 / 响应头 / 状态码 / 正文正则）。
 3. 点「运行」，右侧时间线按顺序展开：每步入参（方法、URL、头、正文）、出参（状态、耗时、大小、头、正文）、断言结果与提取值。
 4. 运行记录持久化，可切换历史运行对比；失败步骤标红并给出错误码，开启「失败后停止」时后续步骤跳过。
 
@@ -51,13 +51,13 @@
 http_visual_send { method: "POST", url: "{{baseUrl}}/users", body: {...}, assertions: [{ type: "status", op: "eq", expected: "201" }] }
 ```
 
-返回 `{ ok, code, request, response, assertions, historyId, project, warnings, summary }`。agent 拿 `summary` 决策，人拿 `historyId` 在面板回看。
+返回 `{ ok, code, assertions, historyId, project, warnings, result, summary }`，请求与响应只在 `result` 内出现一次，文本正文最多 20000 字符。agent 拿 `summary` 决策，人拿 `historyId` 在面板回看。
 
 ### agent：右侧栏伴随面板
 
 1. agent 调用 `http_visual_send`、`http_visual_flow` 或 `http_visual_test` 时，宿主发布 live 事件；DSH 侧栏自动打开并激活「实时接口」。
-2. 请求卡片显示方法、名称、路径、状态、耗时；运行分组显示流程/套件名、步数、整体状态与每一步的耗时。
-3. 只发布展示元数据；正文、请求头、认证与变量明文不进入 feed，URL query 先脱敏。事件仅存内存，按会话过滤，重启清空。
+2. 请求卡片显示方法、名称、路径、状态、耗时；运行分组显示流程/套件名、步数、整体状态与每一步的耗时和尝试次数。标题栏显示实时通道状态，有调用时「当前」条显示方法与逐秒耗时。
+3. 只发布展示元数据；正文、请求头、认证与变量明文不进入 feed，URL query 先脱敏。事件仅存内存，按会话或全部会话查看，清空后 8 秒内可撤销，重启清空。
 
 ### agent：运行流程
 
@@ -65,7 +65,7 @@ http_visual_send { method: "POST", url: "{{baseUrl}}/users", body: {...}, assert
 http_visual_flow { action: "run", flow: "登录后创建订单" }
 ```
 
-返回 `{ ok, run, flow, project, summary }`；`run.steps[]` 含每步状态、断言、提取值、错误码，`run.variables` 是提取后的运行变量。`action: "save"` 可用 `steps: [{ requestId }]` 直接落库，`action: "list"` 列出项目流程。
+返回 `{ ok, verbosity, run, flow, project, summary }`；`run.steps[]` 含每步状态、断言、提取值、错误码与 `attempts`，`run.variables` 是提取后的运行变量。默认 `verbosity=summary` 不返回每步请求/响应正文，`steps` 保留元数据，`full` 返回完整步骤。`action: "save"` 可用 `steps: [{ requestId }]` 或内联 `request` 落库，`action: "list"` 列出项目流程。
 
 ## 设计原则
 
@@ -86,6 +86,7 @@ DSH host
 ├── src/host/store.js     schema v5、原子写、串行 mutate、v1/v2/v3/v4 迁移、订阅
 ├── src/host/service.js   业务用例（空间/请求/环境/发送/历史）
 ├── src/host/flows.js     流程编排、跨步骤提取、顺序执行与运行记录
+├── src/host/cookies.js   流程内 RFC 6265 Cookie jar（仅内存）
 ├── src/host/engine.js    node:http(s) 发送、重定向、超时、截断、断言
 ├── src/host/variables.js 变量分层与 {{name}} 替换
 ├── src/host/routes.js    /api/dsh-http-visual/* 原始 Node 路由

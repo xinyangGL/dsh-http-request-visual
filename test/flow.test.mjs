@@ -11,8 +11,9 @@ process.env.DSH_HOME = path.join(root, 'home')
 const workspace = path.join(root, 'workspace')
 fs.mkdirSync(workspace, { recursive: true })
 
-const seen = { secure: [] }
+const seen = { secure: [], whoami: [] }
 let slowStarted = 0
+let retryHits = 0
 const target = http.createServer((req, res) => {
   if (req.url.startsWith('/token')) {
     res.writeHead(200, { 'content-type': 'application/json', 'x-request-id': 'req-42' })
@@ -42,6 +43,15 @@ const target = http.createServer((req, res) => {
     req.on('close', () => clearTimeout(timer))
     return
   }
+  if (req.url.startsWith('/very-slow')) {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.write('{"ok":')
+    const timer = setTimeout(() => {
+      if (!res.writableEnded) res.end('true}')
+    }, 1300)
+    req.on('close', () => clearTimeout(timer))
+    return
+  }
   if (req.url.startsWith('/fail')) {
     res.writeHead(500, { 'content-type': 'text/plain' })
     res.end('boom')
@@ -55,6 +65,33 @@ const target = http.createServer((req, res) => {
   if (req.url.startsWith('/secret-body')) {
     res.writeHead(200, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ secret: 'body-secret-123' }))
+    return
+  }
+  if (req.url.startsWith('/login-cookie')) {
+    res.writeHead(200, {
+      'content-type': 'application/json',
+      'set-cookie': ['sid=abc123; Path=/; HttpOnly', 'theme=dark; Path=/'],
+    })
+    res.end(JSON.stringify({ ok: true }))
+    return
+  }
+  if (req.url.startsWith('/whoami')) {
+    const cookie = req.headers.cookie || ''
+    seen.whoami.push(cookie)
+    const ok = cookie.split(';').map((part) => part.trim()).includes('sid=abc123')
+    res.writeHead(ok ? 200 : 401, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ ok, cookie }))
+    return
+  }
+  if (req.url.startsWith('/retry')) {
+    retryHits += 1
+    if (retryHits % 2 === 1) {
+      res.writeHead(500, { 'content-type': 'text/plain' })
+      res.end('try again')
+      return
+    }
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ ok: true, hit: retryHits }))
     return
   }
   res.writeHead(404)
@@ -84,6 +121,9 @@ const secureRequest = await makeRequest('secure', targetBase + '/secure', [
   { key: 'x-auth', value: '{{token}}', enabled: true },
 ])
 const headerRequest = await makeRequest('secret header', targetBase + '/secret-header')
+const cookieLogin = await makeRequest('cookie login', targetBase + '/login-cookie')
+const cookieWho = await makeRequest('cookie whoami', targetBase + '/whoami')
+const retryRequest = await makeRequest('retry', targetBase + '/retry')
 const failRequest = await makeRequest('fail', targetBase + '/fail')
 const plainRequest = await makeRequest('plain', targetBase + '/plain')
 
@@ -332,6 +372,76 @@ test('flow extracts sensitive response headers from the raw response', async () 
   assert.equal(out.run.status, 'passed')
   assert.equal(out.run.steps[0].extract.token.value, '***')
   assert.equal(out.run.steps[0].extract.token.masked, true)
+  assert.equal(out.run.steps[1].status, 200)
+  assert.equal(seen.secure.at(-1), 'abc123')
+})
+
+test('a flow run carries cookies from one step to the next', async () => {
+  const before = seen.whoami.length
+  const created = await flows.createFlow({
+    projectRef: project.id,
+    input: {
+      name: 'Cookie 串联',
+      steps: [
+        { requestId: cookieLogin.id },
+        { requestId: cookieWho.id, assertions: [{ type: 'status', op: 'eq', expected: '200', enabled: true }] },
+      ],
+    },
+  })
+  const out = await flows.runFlow({ flowId: created.flow.id })
+  assert.equal(out.run.status, 'passed')
+  assert.equal(out.run.steps[0].status, 200)
+  assert.equal(out.run.steps[1].status, 200)
+  assert.equal(seen.whoami.length, before + 1)
+  assert.match(seen.whoami.at(-1), /sid=abc123/)
+  assert.equal(out.run.steps[1].response.bodyText.includes('"ok":true'), true)
+})
+
+test('flow steps retry failed attempts and record the attempt count', async () => {
+  const before = retryHits
+  const created = await flows.createFlow({
+    projectRef: project.id,
+    input: {
+      name: '重试',
+      steps: [{ requestId: retryRequest.id, retries: 1, retryDelayMs: 10 }],
+    },
+  })
+  const out = await flows.runFlow({ flowId: created.flow.id })
+  assert.equal(out.run.status, 'passed')
+  assert.equal(out.run.steps[0].status, 200)
+  assert.equal(out.run.steps[0].attempts, 2)
+  assert.equal(retryHits, before + 2)
+})
+
+test('flow steps honor timeoutMs from the step', async () => {
+  const slow = await makeRequest('flow timeout', targetBase + '/very-slow')
+  const created = await flows.createFlow({
+    projectRef: project.id,
+    input: { name: '步骤超时', steps: [{ requestId: slow.id, timeoutMs: 1000 }] },
+  })
+  const out = await flows.runFlow({ flowId: created.flow.id })
+  assert.equal(out.run.status, 'failed')
+  assert.equal(out.run.steps[0].ok, false)
+  assert.equal(out.run.steps[0].error.code, 'timeout')
+})
+
+test('required extractors still use defaultValue when extraction fails', async () => {
+  const created = await flows.createFlow({
+    projectRef: project.id,
+    input: {
+      name: '必填默认值',
+      steps: [
+        {
+          requestId: tokenRequest.id,
+          extract: [{ variable: 'token', from: 'json', path: '$.missing', required: true, defaultValue: 'abc123' }],
+        },
+        { requestId: secureRequest.id, assertions: [{ type: 'status', op: 'eq', expected: '200', enabled: true }] },
+      ],
+    },
+  })
+  const out = await flows.runFlow({ flowId: created.flow.id })
+  assert.equal(out.run.status, 'passed')
+  assert.equal(out.run.steps[0].extract.token.fallback, true)
   assert.equal(out.run.steps[1].status, 200)
   assert.equal(seen.secure.at(-1), 'abc123')
 })

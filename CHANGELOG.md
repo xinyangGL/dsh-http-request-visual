@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.9.0 - 2026-11-25
+
+- The live panel now exposes its connection state (`connecting`, `live`,
+  `reconnecting`, `polling`, `offline`) and a current-call bar with a
+  one-second elapsed counter. Runs start collapsed once finished, retried
+  steps show an `xN` badge, and an empty current scope points at the number of
+  events in other sessions with a one-click switch.
+- Clearing the live feed is undoable for eight seconds. `DELETE /live` keeps
+  the removed events on the host and `POST /live/undo` restores them without
+  replaying duplicates.
+- The host, not the agent, owns the private-network switch:
+  `allowPrivateNetwork: true` only widens the policy when the host exports
+  `DSH_HTTP_VISUAL_ALLOW_PRIVATE_NETWORK=1`. A plain `true` stays
+  loopback-only, and the policy lookup result is pinned for the connection to
+  close the DNS-rebinding gap.
+- Flow runs own an in-memory RFC 6265 cookie jar, so a login step can set a
+  session cookie and later steps send it. Cookies are never persisted.
+- Flow steps accept `timeoutMs`, `followRedirects`, `verifyTls`, `retries` and
+  `retryDelayMs`. Retries stop on 4xx, assertion failures, aborts, invalid
+  URLs, blocked addresses, missing variables and TLS errors; a step records
+  `attempts`. A `required` extractor now honors `defaultValue`.
+- JSON paths support `*` wildcards and recursive `..` descent, capped at 1000
+  matches and depth 32. Regex assertions cap pattern length at 512 and input
+  at 20000 characters.
+- `http_visual_send` returns one compact result instead of duplicating the
+  request and response: text bodies stop at 20000 characters, binary base64 at
+  2000, with `bodyClipped: true`.
+- `http_visual_flow` adds `verbosity = summary | steps | full`; the default
+  summary drops per-step request and response bodies, `steps` keeps metadata,
+  and `full` keeps the previous complete run.
+- `publicRequest` and `publicHistory` now redact secret-looking URL query
+  values with the same rules as the live feed.
+- Tests: 96 cases across 10 files. Bundle: 224964 bytes, sha256
+  `d23d5a45d1ec6055780a9fbeeda196c6e7cbbe406d8aaba6afab6e64f2f756e2`.
+
 ## 0.8.2 - 2026-11-24
 
 - `http_visual_send` now derives `ok` from both the HTTP status and the

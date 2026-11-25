@@ -37,7 +37,7 @@ test('only agent runs create run nodes and end events map every step phase', () 
 
   ingestLive({ type: 'run.start', runId: 'run_agent', projectId: 'p1', run: { source: 'agent', flowName: 'Agent flow' }, total: 3 })
   ingestLive({ type: 'run.step.start', runId: 'run_agent', projectId: 'p1', step: { index: 0, name: 'Token', method: 'get', url: 'http://127.0.0.1:18080/token' } })
-  ingestLive({ type: 'run.step', runId: 'run_agent', projectId: 'p1', step: { index: 0, name: 'Token', method: 'get', url: 'http://127.0.0.1:18080/token', ok: true, ms: 8, response: { status: 200 } } })
+  ingestLive({ type: 'run.step', runId: 'run_agent', projectId: 'p1', step: { index: 0, name: 'Token', method: 'get', url: 'http://127.0.0.1:18080/token', ok: true, ms: 8, attempts: 2, response: { status: 200 } } })
   ingestLive({
     type: 'run.end',
     runId: 'run_agent',
@@ -65,6 +65,7 @@ test('only agent runs create run nodes and end events map every step phase', () 
   assert.equal(run.steps[1].phase, 'queued')
   assert.equal(run.steps[2].phase, 'cancelled')
   assert.equal(run.steps[0].url, '/token')
+  assert.equal(run.steps[0].attempts, 2)
 })
 
 test('the same request id in two sessions stays two nodes and clear is scoped', () => {

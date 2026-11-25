@@ -254,6 +254,12 @@ export function normalizeFlowStep(input) {
     name: str(step.name, ''),
     enabled: step.enabled !== false,
     delayMs: Math.min(Math.max(Number(step.delayMs) || 0, 0), 10000),
+    timeoutMs: Number(step.timeoutMs) > 0 ? Math.min(Math.max(Number(step.timeoutMs), 1000), 120000) : null,
+    followRedirects: step.followRedirects === false ? false : (step.followRedirects === true ? true : null),
+    verifyTls: step.verifyTls === false ? false : (step.verifyTls === true ? true : null),
+    allowPrivateNetwork: step.allowPrivateNetwork === true ? true : (step.allowPrivateNetwork === false ? false : null),
+    retries: Math.min(Math.max(Number(step.retries) || 0, 0), 5),
+    retryDelayMs: Math.min(Math.max(Number(step.retryDelayMs) || 0, 0), 10000),
     caseId: step.caseId === null || step.caseId === undefined || step.caseId === ''
       ? null
       : String(step.caseId),
@@ -409,6 +415,7 @@ function normalizeRunStep(input, index) {
     ok: step.ok === true,
     status: typeof step.status === 'number' ? step.status : null,
     ms: typeof step.ms === 'number' ? step.ms : 0,
+    attempts: Number.isInteger(step.attempts) && step.attempts > 0 ? step.attempts : 1,
     size: typeof step.size === 'number' ? step.size : 0,
     assertions: isObject(step.assertions) ? step.assertions : { passed: 0, total: 0, results: [] },
     extract: isObject(step.extract) ? step.extract : {},
@@ -546,7 +553,7 @@ export function publicRequest(request, store = null) {
         ? { ...variable, value: '', masked: true }
         : { ...variable }))
     : []
-  const publicValue = { ...request, auth, variables, headers: redactHeaders(request.headers) }
+  const publicValue = { ...request, url: redactUrl(request.url), auth, variables, headers: redactHeaders(request.headers) }
   if (store !== null) publicValue.stats = requestStats(store, request.id)
   return publicValue
 }
@@ -556,6 +563,7 @@ export function publicHistory(entry) {
   const request = isObject(entry.request)
     ? {
         ...entry.request,
+        url: redactUrl(entry.request.url),
         headers: redactHeaders(entry.request.headers),
         auth: isObject(entry.request.auth)
           ? {

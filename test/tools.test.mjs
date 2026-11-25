@@ -245,9 +245,17 @@ test('flow save accepts inline request objects and reuses them', async () => {
 
   const run = await flowTool.execute({ project: workspace, flow: first.flow.id }, exec)
   assert.equal(run.ok, true)
+  assert.equal(run.verbosity, 'summary')
   assert.equal(run.run.status, 'passed')
   assert.equal(run.run.steps[0].requestId, requestId)
-  assert.equal(run.run.steps[0].response.status, 200)
+  assert.equal(run.run.steps[0].status, 200)
+  assert.equal(run.run.steps[0].response, undefined)
+  assert.equal(run.run.steps[0].request, undefined)
+  assert.match(run.summary, /✓ GET .+ → 200/)
+
+  const fullRun = await flowTool.execute({ project: workspace, flow: first.flow.id, verbosity: 'full' }, exec)
+  assert.equal(fullRun.verbosity, 'full')
+  assert.equal(fullRun.run.steps[0].response.status, 200)
 
   const missing = await flowTool.execute({
     project: workspace,
@@ -257,6 +265,22 @@ test('flow save accepts inline request objects and reuses them', async () => {
   }, exec)
   assert.equal(missing.ok, false)
   assert.equal(missing.code, 'request_url_required')
+})
+
+test('send returns one compact result instead of two copies', async () => {
+  const send = tools.get('http_visual_send')
+  const out = await send.execute({
+    project: workspace,
+    url: targetBase + '/json?compact=1',
+    assertions: [{ type: 'status', op: 'eq', expected: '200' }],
+  }, exec)
+  assert.equal(out.ok, true)
+  assert.equal(out.request, undefined)
+  assert.equal(out.response, undefined)
+  assert.equal(out.result.response.status, 200)
+  assert.match(out.result.response.bodyText, /"id":"u1"/)
+  assert.match(out.summary, /HTTP 200/)
+  assert.match(out.summary, /断言: 1\/1 通过/)
 })
 
 test('context registers a new workspace on first use', async () => {

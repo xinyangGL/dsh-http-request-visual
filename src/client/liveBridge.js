@@ -3,7 +3,7 @@
 // companion tab before the plugin main panel is ever visited.
 
 import { api } from './api.js'
-import { ingestLive, setLiveProject } from './liveStore.js'
+import { ingestLive, setLiveConnection, setLiveProject } from './liveStore.js'
 
 // The full page owns a topbar entry, while the bridge owns the actual DSH
 // sidebar handle. This module-level registry lets the page open the pane even
@@ -86,6 +86,7 @@ export function startLiveBridge(injected, kind) {
   if (!right || typeof right.openTab !== 'function') return () => {}
   let closed = false
   let source = null
+  let pollTimer = null
   let projectId = ''
   let unsubscribeMounted = null
   let retryTimer = null
@@ -233,6 +234,28 @@ export function startLiveBridge(injected, kind) {
     handleStart(payload)
   }
 
+  function fetchLiveSnapshot() {
+    try {
+      return api.live(projectId).then((data) => {
+        if (closed) return
+        if (source === null) setLiveConnection('polling')
+        if (data && Array.isArray(data.events) && data.events.length > 0) onLive({ events: data.events })
+      }).catch(() => {
+        if (!closed && source === null) setLiveConnection('offline')
+      })
+    } catch {
+      if (!closed && source === null) setLiveConnection('offline')
+      return Promise.resolve()
+    }
+  }
+
+  function startPolling() {
+    if (closed || pollTimer !== null) return
+    setLiveConnection('polling')
+    fetchLiveSnapshot()
+    pollTimer = setInterval(() => { fetchLiveSnapshot() }, 3000)
+  }
+
   function onRun(event) {
     if (closed || event === null || typeof event !== 'object') return
     const runId = typeof event.runId === 'string' ? event.runId : ''
@@ -253,25 +276,36 @@ export function startLiveBridge(injected, kind) {
   }
 
   if (typeof EventSource !== 'undefined') {
+    setLiveConnection('connecting')
     try {
       source = new EventSource(api.eventsUrl())
       source.addEventListener('live', (event) => onLive(parseEvent(event)))
       source.addEventListener('run', (event) => onRun(parseEvent(event)))
+      source.onopen = () => {
+        if (closed) return
+        setLiveConnection('live')
+        // Reconnected after a drop: fill the gap with the tiny host snapshot.
+        fetchLiveSnapshot()
+      }
+      source.onerror = () => {
+        if (closed) return
+        const closedSource = typeof EventSource !== 'undefined' && source.readyState === EventSource.CLOSED
+        setLiveConnection(closedSource ? 'offline' : 'reconnecting')
+        if (closedSource) {
+          try { source.close() } catch { /* already closed */ }
+          source = null
+          startPolling()
+        }
+      }
     } catch {
       source = null
     }
   }
+  if (source === null) startPolling()
 
   // The SSE stream only carries new events; pull the small recent snapshot so a
   // page reload can still show an agent call that started moments ago.
-  try {
-    api.live(projectId).then((data) => {
-      if (closed || !data || !Array.isArray(data.events) || data.events.length === 0) return
-      onLive({ events: data.events })
-    }).catch(() => {})
-  } catch {
-    /* the host may be an older build without /live */
-  }
+  fetchLiveSnapshot()
 
   return () => {
     if (closed) return
@@ -279,6 +313,10 @@ export function startLiveBridge(injected, kind) {
     pendingOpen = false
     clearRetry()
     clearMounted()
+    if (pollTimer !== null) {
+      clearInterval(pollTimer)
+      pollTimer = null
+    }
     unregisterPanel()
     if (source !== null) {
       try {

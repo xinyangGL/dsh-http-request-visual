@@ -45,11 +45,11 @@
 | 事件 | 字段 |
 | --- | --- |
 | request start / end | `kind:request`、`id`、`projectId` / `projectName`、`sessionId`、`method`、`url`（已脱敏）、`name`、`phase`；end 另有 `status` / `ms` / `ok` / `code` / `error` |
-| run start / step / end | 通过 SSE 的 `run` 帧转发，不进入 `/live` 快照；`kind:run`、`runId`、`projectId` / `flowId`、`sessionId`、`flowName` 或 `suiteName`、`total`、`steps`；步骤只保留方法、URL、阶段、状态、耗时与错误码 |
+| run start / step / end | 通过 SSE 的 `run` 帧转发，agent 发起的运行同时进入 `/live` 快照；`kind:run`、`runId`、`projectId` / `flowId`、`sessionId`、`flowName` 或 `suiteName`、`total`、`steps`；步骤只保留方法、URL、阶段、状态、耗时、尝试次数与错误码 |
 
 - 只保留展示元数据：不保存请求/响应正文、请求头、认证信息或变量明文；URL query 在发布前经过 `redactUrl`。
-- `GET /live` 只返回 agent 直连请求的内存快照；`DELETE /live` 可按项目/会话清空这份内存 feed。流程/套件运行由 `/events` 的 `run` 帧实时推送，事件流本身不落库；`run` 帧里的断言只保留通过数/总数，不携带响应正文。
-- live request 总量上限 120 条，快照返回最近 80 条；客户端按 session 过滤，旧事件没有 sessionId 时保持可见；`projectId` 同时过滤快照与 SSE，避免跨项目串数据。
+- `GET /live` 返回 agent 直连请求与 agent 流程运行的内存快照；`DELETE /live` 可按项目/会话清空这份内存 feed，被清空的事件保留在宿主侧，`POST /live/undo` 可在下一次清空前恢复（按 `seq` 去重）。流程/套件运行同时由 `/events` 的 `run` 帧实时推送，事件流本身不落库；`run` 帧里的断言只保留通过数/总数，不携带响应正文。
+- live request 总量上限 120 条，快照返回最近 80 条；客户端默认按 session 过滤，可切到全部会话，旧事件没有 sessionId 时保持可见；`projectId` 同时过滤快照与 SSE，避免跨项目串数据。
 - 这是有意的临时数据：宿主重启或插件重载即清空，不提供历史查询接口。
 
 ## Project
@@ -128,7 +128,7 @@
   "steps": [
     {
       "id": "s_...", "requestId": "r_login", "name": "登录取 token",
-      "enabled": true, "delayMs": 0,
+      "enabled": true, "delayMs": 0, "timeoutMs": null, "followRedirects": null, "verifyTls": null, "retries": 0, "retryDelayMs": 0,
       "variables": [{ "key": "username", "value": "demo", "secret": false, "enabled": true }],
       "assertions": [{ "type": "status", "op": "eq", "expected": "200" }],
       "extract": [{ "variable": "token", "from": "json", "path": "token", "required": true, "defaultValue": "" }]
@@ -141,8 +141,8 @@
 ```
 
 - 最多 100 步；步骤名留空时显示所引用请求名。
-- `extract[].from`：`json | header | status | body`。`json` 用点路径（`a.b.0`），`header` 用响应头名（大小写不敏感），`status` 取状态码，`body` 用正则（有捕获组取第 1 组）。
-- `required` 为 true（默认）时提取失败会判该步失败；为 false 且配置了 `defaultValue` 时用默认值兜底。
+- `extract[].from`：`json | header | status | body`。`json` 支持点路径、`*` 与递归 `..`（最多 1000 个匹配、深度 32），`header` 用响应头名（大小写不敏感，读取发送时的原始头），`status` 取状态码，`body` 用正则（有捕获组取第 1 组）。
+- 提取失败时，只要配置了非空 `defaultValue` 就用默认值兜底（`required: true` 也一样）；没有默认值且 `required` 为 true 才判该步失败。
 - 步骤变量只覆盖本次步骤；提取值写入运行变量，后续步骤可用 `{{var}}` 引用。
 - secret 步骤变量在读取路径（`publicFlow`）中变为 `***` 且带 `masked: true`，更新时服务端按同键还原原值。
 
@@ -206,7 +206,7 @@
     "index": 0, "stepId": "s_...", "requestId": "r_login", "caseId": null,
     "rowId": null, "rowName": "", "name": "登录取 token",
     "method": "POST", "url": "https://.../login", "skipped": false, "notRun": false, "queued": false, "phase": "passed", "ok": true,
-    "status": 200, "ms": 120, "size": 88,
+    "status": 200, "ms": 120, "size": 88, "attempts": 1,
     "assertions": { "passed": 1, "total": 1, "results": [] },
     "extract": { "token": { "ok": true, "value": "***", "from": "json", "masked": true } },
     "error": null, "warnings": [],

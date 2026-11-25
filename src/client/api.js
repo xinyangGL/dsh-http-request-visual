@@ -57,6 +57,9 @@ export const api = {
   clearLive(options = {}) {
     return request('/live' + query({ projectId: options.projectId, sessionId: options.sessionId }), { method: 'DELETE' })
   },
+  undoClearLive() {
+    return request('/live/undo', { method: 'POST' })
+  },
   health() {
     return request('/health')
   },

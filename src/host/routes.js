@@ -4,7 +4,7 @@
 
 import { existsSync, readFileSync } from 'node:fs'
 import { StoreError, loadStore, publicEnvironment, publicHistory, publicRequest, publicStore, storeStats, subscribe, takeNotices } from './store.js'
-import { clearLive, liveSnapshot, subscribeLive } from './live.js'
+import { clearLive, liveSnapshot, subscribeLive, undoClearLive } from './live.js'
 import {
   activateEnvironment,
   applySuggestion,
@@ -273,6 +273,12 @@ export function createHandler(options = {}) {
           return
         }
         writeJson(res, 200, { ok: true, ...liveSnapshot(projectId) })
+        return
+      }
+
+      if (suffix === '/live/undo' && method === 'POST') {
+        const result = undoClearLive()
+        writeJson(res, 200, { ok: true, ...result, ...liveSnapshot('') })
         return
       }
 

@@ -135,27 +135,62 @@ function isPrivateAddress(address) {
   return false
 }
 
+const PRIVATE_NETWORK_ENV = 'DSH_HTTP_VISUAL_ALLOW_PRIVATE_NETWORK'
+
+function hostAllowsPrivateNetwork() {
+  const value = String(process.env[PRIVATE_NETWORK_ENV] || '').trim().toLowerCase()
+  return value === '1' || value === 'true' || value === 'yes'
+}
+
+export function networkPolicyFor(allowPrivateNetwork) {
+  if (allowPrivateNetwork === false) return 'public'
+  if (allowPrivateNetwork === true && hostAllowsPrivateNetwork()) return 'any'
+  return 'loopback'
+}
+
+function pinnedLookup(addresses) {
+  if (!Array.isArray(addresses) || addresses.length === 0) return undefined
+  const entries = addresses.map((entry) => {
+    const address = String(entry.address || '')
+    return { address, family: Number(entry.family) || (address.includes(':') ? 6 : 4) }
+  }).filter((entry) => entry.address !== '')
+  if (entries.length === 0) return undefined
+  return (hostname, options, callback) => {
+    if (typeof options === 'function') {
+      callback = options
+      options = {}
+    }
+    if (options !== null && typeof options === 'object' && options.all === true) {
+      callback(null, entries.map((entry) => ({ ...entry })))
+      return
+    }
+    callback(null, entries[0].address, entries[0].family)
+  }
+}
+
 async function networkPolicyBlock(target, policy) {
   const host = target.hostname
   const privateLiteral = isPrivateHostname(host)
   const loopbackLiteral = isLoopbackHostname(host)
+  const hint = '默认策略只允许回环地址；确需访问时由宿主设置 ' + PRIVATE_NETWORK_ENV + '=1 并在请求中显式开启 allowPrivateNetwork。'
   if (privateLiteral && policy !== 'any' && (policy === 'public' || !loopbackLiteral)) {
-    return new EngineError('private_network_blocked', '目标 ' + host + ' 属于内网地址，默认策略只允许回环地址；确需访问时设置 allowPrivateNetwork=true。')
+    return { error: new EngineError('private_network_blocked', '目标 ' + host + ' 属于内网地址，' + hint), addresses: [] }
   }
+  let addresses = []
   if (!privateLiteral && policy !== 'any') {
     try {
       const found = await lookup(host, { all: true })
-      const addresses = found.map((entry) => String(entry.address || ''))
-      const hasPrivate = addresses.some((address) => isPrivateAddress(address))
-      const onlyLoopback = addresses.length > 0 && addresses.every((address) => isLoopbackHostname(address))
+      addresses = found.map((entry) => ({ address: String(entry.address || ''), family: Number(entry.family) || 0 }))
+      const hasPrivate = addresses.some((entry) => isPrivateAddress(entry.address))
+      const onlyLoopback = addresses.length > 0 && addresses.every((entry) => isLoopbackHostname(entry.address))
       if (hasPrivate && !(policy === 'loopback' && onlyLoopback)) {
-        return new EngineError('private_network_blocked', '目标 ' + host + ' 解析到内网地址，默认策略只允许回环地址；确需访问时设置 allowPrivateNetwork=true。')
+        return { error: new EngineError('private_network_blocked', '目标 ' + host + ' 解析到内网地址，' + hint), addresses: [] }
       }
     } catch {
       /* the request itself reports DNS failures */
     }
   }
-  return null
+  return { error: null, addresses }
 }
 
 export function validateUrl(raw) {
@@ -238,6 +273,40 @@ function setHeader(headers, name, value) {
   headers[name] = value
 }
 
+function removeHeader(headers, name) {
+  const existing = findHeader(headers, name)
+  if (existing !== undefined) delete headers[existing]
+}
+
+function cookieHeaderFrom(headers) {
+  const key = findHeader(headers, 'cookie')
+  return key === undefined ? '' : String(headers[key] || '')
+}
+
+function joinCookieHeaders(manual, jarCookie) {
+  const seen = new Set()
+  const parts = []
+  for (const source of [manual, jarCookie]) {
+    for (const piece of String(source || '').split(';')) {
+      const text = piece.trim()
+      if (text === '') continue
+      const eq = text.indexOf('=')
+      const name = (eq === -1 ? text : text.slice(0, eq)).trim()
+      if (name === '' || seen.has(name)) continue
+      seen.add(name)
+      parts.push(text)
+    }
+  }
+  return parts.join('; ')
+}
+
+function applyCookieHeader(headers, manual, jar, url) {
+  const jarCookie = jar === null || typeof jar.headerFor !== 'function' ? '' : jar.headerFor(url)
+  const combined = joinCookieHeaders(manual, jarCookie)
+  removeHeader(headers, 'cookie')
+  if (combined !== '') headers.Cookie = combined
+}
+
 function authHeaders(auth, url, headers) {
   if (!auth || auth.type === 'none') return
   if (auth.type === 'bearer' && auth.token) {
@@ -267,12 +336,16 @@ function requestOnce(url, method, headers, body, options) {
       settled = true
       fn(value)
     }
-    const req = transport.request(url, {
+    const requestOptions = {
       method,
       headers,
       rejectUnauthorized: options.verifyTls !== false,
       servername: url.hostname,
-    }, (res) => {
+    }
+    // Pin the address that passed the policy check so a second DNS answer
+    // cannot move the connection into a private range (DNS rebinding).
+    if (typeof options.lookup === 'function') requestOptions.lookup = options.lookup
+    const req = transport.request(url, requestOptions, (res) => {
       const chunks = []
       let total = 0
       let truncated = false
@@ -419,6 +492,7 @@ export async function executeRequest(options) {
     followRedirects,
     verifyTls,
     allowPrivateNetwork,
+    cookieJar = null,
     signal,
   } = options
   const warnings = []
@@ -457,6 +531,7 @@ export async function executeRequest(options) {
   setHeader(headers, 'Accept', '*/*')
   setHeader(headers, 'Accept-Encoding', 'gzip, deflate, br')
   authHeaders(auth, url, headers)
+  let manualCookies = cookieHeaderFrom(headers)
   let finalUrl = withQuery(url, resolvedInfo.request.params)
   if (auth.type === 'apiKey' && auth.in === 'query' && auth.key) {
     finalUrl.searchParams.set(auth.key, auth.value || '')
@@ -464,16 +539,18 @@ export async function executeRequest(options) {
   const privateLiteral = isPrivateHostname(finalUrl.hostname)
   const loopbackLiteral = isLoopbackHostname(finalUrl.hostname)
   // Default policy: allow loopback (local test targets), block RFC1918,
-  // link-local/metadata and unique-local addresses. allowPrivateNetwork=true is
-  // the explicit opt-in for a private test network; false blocks everything.
-  const networkPolicy = allowPrivateNetwork === true ? 'any' : (allowPrivateNetwork === false ? 'public' : 'loopback')
-  const initialBlock = await networkPolicyBlock(finalUrl, networkPolicy)
-  if (initialBlock !== null) {
-    return buildResultError(initialBlock.code, initialBlock.message, {
+  // link-local/metadata and unique-local addresses. Widening to any private
+  // network needs a host-level opt-in, so agent-controlled tool arguments can
+  // never open it on their own.
+  const networkPolicy = networkPolicyFor(allowPrivateNetwork)
+  const initialPolicy = await networkPolicyBlock(finalUrl, networkPolicy)
+  if (initialPolicy.error !== null) {
+    return buildResultError(initialPolicy.error.code, initialPolicy.error.message, {
       warnings,
       historyRequest: historyTemplate,
     })
   }
+  let pinnedAddresses = initialPolicy.addresses
   if (privateLiteral && networkPolicy === 'any' && !loopbackLiteral) {
     warnings.push('目标是内网地址（' + finalUrl.hostname + '），仅在你确认这是测试目标时继续。')
   }
@@ -501,13 +578,16 @@ export async function executeRequest(options) {
   try {
     let current = finalUrl
     for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+      if (cookieJar !== null) applyCookieHeader(headers, manualCookies, cookieJar, current)
       response = await requestOnce(current, method, headers, body, {
         verifyTls,
+        lookup: pinnedLookup(pinnedAddresses),
         registerAbort: (fn) => {
           if (controller.signal.aborted) fn()
           else controller.signal.addEventListener('abort', fn, { once: true })
         },
       })
+      if (cookieJar !== null && typeof cookieJar.store === 'function') cookieJar.store(response.headers, current)
       if (!follow) break
       if (response.status >= 300 && response.status < 400) {
         const locationRow = headersFromRaw(response.headers).find((row) => row.key.toLowerCase() === 'location')
@@ -519,8 +599,9 @@ export async function executeRequest(options) {
         if (nextUrl.protocol !== 'http:' && nextUrl.protocol !== 'https:') {
           throw new EngineError('invalid_url', '重定向到不支持协议: ' + nextUrl.protocol)
         }
-        const redirectBlock = await networkPolicyBlock(nextUrl, networkPolicy)
-        if (redirectBlock !== null) throw redirectBlock
+        const redirectPolicy = await networkPolicyBlock(nextUrl, networkPolicy)
+        if (redirectPolicy.error !== null) throw redirectPolicy.error
+        pinnedAddresses = redirectPolicy.addresses
         redirects.push({ status: response.status, from: current.toString(), to: nextUrl.toString() })
         if (nextUrl.host !== current.host) warnings.push('重定向跨主机: ' + current.host + ' -> ' + nextUrl.host)
         if (response.status === 303 || ((response.status === 301 || response.status === 302) && method !== 'HEAD')) {
@@ -535,6 +616,7 @@ export async function executeRequest(options) {
         // header object across hops, so a cross-origin redirect would otherwise
         // forward Authorization/Cookie to the new host.
         if (nextUrl.origin !== current.origin) {
+          manualCookies = ''
           let stripped = false
           for (const key of Object.keys(headers)) {
             const lower = key.toLowerCase()
