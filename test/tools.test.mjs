@@ -13,6 +13,11 @@ fs.mkdirSync(workspace, { recursive: true })
 
 const lastBody = { body: '', contentType: '' }
 const target = http.createServer((req, res) => {
+  if (req.url.startsWith('/large')) {
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end('y'.repeat(8000))
+    return
+  }
   if (req.url.startsWith('/echo-body')) {
     const chunks = []
     req.on('data', (chunk) => chunks.push(chunk))
@@ -298,6 +303,12 @@ test('send returns one compact result instead of two copies', async () => {
   assert.equal(out.expectedHttpFailure, false)
   assert.equal(out.details, null)
   assert.match(out.callId, /^c_[0-9a-f]{16}$/)
+
+  const large = await send.execute({ project: workspace, url: targetBase + '/large' }, exec)
+  assert.equal(large.ok, true)
+  assert.equal(large.result.response.bodyText.length, 8000)
+  assert.ok(large.summary.length < 4000)
+  assert.match(large.summary, /摘要已截断/)
 })
 
 test('send accepts object bodies and rejects unknown body types', async () => {
@@ -342,6 +353,25 @@ test('send accepts object bodies and rejects unknown body types', async () => {
   }, exec)
   assert.equal(badSave.ok, false)
   assert.equal(badSave.code, 'invalid_arguments')
+
+  const badStatusOp = await send.execute({
+    project: workspace,
+    url: targetBase + '/json',
+    assertions: [{ type: 'status', op: 'contains', expected: '200' }],
+  }, exec)
+  assert.equal(badStatusOp.ok, false)
+  assert.equal(badStatusOp.code, 'invalid_arguments')
+  assert.match(badStatusOp.error, /status 断言不支持操作符/)
+
+  const badTimeOp = await tools.get('http_visual_save').execute({
+    project: workspace,
+    name: 'Bad time assertion',
+    url: targetBase + '/json',
+    assertions: [{ type: 'time', op: 'in', expected: '10' }],
+  }, exec)
+  assert.equal(badTimeOp.ok, false)
+  assert.equal(badTimeOp.code, 'invalid_arguments')
+  assert.match(badTimeOp.error, /time 断言不支持操作符/)
 })
 
 test('list reports totals and select guards missing ids', async () => {

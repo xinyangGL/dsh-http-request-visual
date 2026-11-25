@@ -226,6 +226,10 @@ export function useApp() {
         if (Array.isArray(boot.notices) && boot.notices.length > 0) {
           const notice = boot.notices[0]
           notify(typeof notice === 'string' ? notice : String(notice.message || notice.code || ''), 'warn')
+        } else if (cwd === '' && projects.length === 0) {
+          // The gateway's session API is best-effort. If it failed and there is no
+          // existing space, say so instead of showing an unexplained empty picker.
+          notify(t('autoProjectUnavailable'), 'warn')
         }
       } catch (err) {
         if (alive) setError(err && err.message ? err.message : t('errorGeneric'))

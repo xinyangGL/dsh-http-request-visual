@@ -1,5 +1,14 @@
 # 路线图
 
+## 0.12.1（已发布）
+
+- [x] 断言正确性：status 只允许 `eq|neq|in`、time 只允许 `eq|neq|gt|gte|lt|lte`，非法组合在 send/save/flow save 返回 400 `invalid_arguments`；历史遗留未知 op 记为失败
+- [x] verdict 收紧：非 2xx 响应只有在全部断言通过且至少一条 status 断言通过时才是 passed/expectedHttpFailure，body-only 断言不再把 500 判成成功
+- [x] 复跑诚实：快照仍含 `***` 时返回 409 `replay_needs_saved_request`，不发请求、不写历史；响应用 `replay.snapshot` 取代 `redacted`，面板标为「快照复跑」
+- [x] 首启降级提示；`send` 摘要正文 2000（result 正文仍 20000）；`/projects` 非法方法返回 405
+- [x] store 配额按实际 pretty JSON 字节计算；锁的零字节窗口按 mtime 判定，避免误删活锁
+- [x] 120 用例、0.12.1 文档、截图与发布包
+
 ## 0.12.0（已发布）
 
 - [x] 零输入首启：客户端通过 DSH session/list 读取当前会话 cwd，打开插件页即调用 `GET /bootstrap?cwd=...&ensure=1` 自动登记并选中工作区项目；读取失败回退手填

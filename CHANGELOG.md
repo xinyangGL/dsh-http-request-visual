@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.12.1 - 2026-11-25
+
+- Assertion correctness: status and time assertions now validate and honor
+  their own operators. `status` supports `eq|neq|in`; `time` supports
+  `eq|neq|gt|gte|lt|lte`. Unknown combinations are rejected by send/save/flow
+  save with 400 `invalid_arguments`, and legacy rows fail with a clear error
+  instead of silently passing.
+- Verdicts no longer turn a 500 into success on a body-only assertion: for
+  non-2xx responses `verdict=passed` (and `expectedHttpFailure=true`) requires
+  all assertions to pass and at least one passing `status` assertion;
+  otherwise `verdict=failed`, `code=http_error`, and the message explains the
+  missing status assertion.
+- Replay is honest: a snapshot whose request still contains masked `***`
+  values returns 409 `replay_needs_saved_request` without sending or writing
+  history. The response reports `replay.snapshot` (replacing the tautological
+  `redacted`), and the panel labels it "snapshot replay".
+- First open: when DSH session/list lookup fails and no project exists, the
+  panel shows an explicit warning instead of an unexplained empty picker.
+- `send` caps summary bodies at 2000 characters while `result.response` keeps
+  the 20000-character budget; `/projects` returns 405 for unsupported methods.
+- Store: quota accounting uses the same pretty JSON bytes that are written
+  (no ~4.5% underestimate), and a zero-byte lock window is judged by mtime so
+  another process cannot delete a live lock.
+- Tests: 120 cases across 12 files. Bundle: 264159 bytes, sha256
+  784ce8b6ddb58b81d6ebcabf82637d0d0ccfea8b3126ee5ffc45e15687453232.
+
 ## 0.12.0 - 2026-11-25
 
 - First open no longer asks for a workspace path. The client reads the

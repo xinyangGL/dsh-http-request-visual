@@ -50,6 +50,76 @@ test('an omitted assertion operator still defaults to eq', () => {
   assert.equal(result.results[0].op, 'eq')
   assert.equal(result.results[1].op, 'eq')
 })
+
+test('status and time assertions honor their operator subsets', () => {
+  const status = assertions.evaluateAssertions(
+    [
+      { type: 'status', op: 'neq', expected: '500' },
+      { type: 'status', op: 'neq', expected: '200' },
+      { type: 'status', op: 'in', expected: '200,201' },
+      { type: 'status', op: 'contains', expected: '200' },
+    ],
+    { status: 200, headers: [], bodyText: '', ms: 50 },
+  )
+  assert.equal(status.passed, 2)
+  assert.equal(status.total, 4)
+  assert.equal(status.results[0].passed, true)
+  assert.equal(status.results[1].passed, false)
+  assert.equal(status.results[2].passed, true)
+  assert.equal(status.results[3].passed, false)
+  assert.match(status.results[3].error, /status 断言不支持操作符/)
+
+  const time = assertions.evaluateAssertions(
+    [
+      { type: 'time', op: 'gt', expected: '10' },
+      { type: 'time', op: 'eq', expected: '10' },
+      { type: 'time', op: 'contains', expected: '10' },
+    ],
+    { status: 200, headers: [], bodyText: '', ms: 50 },
+  )
+  assert.equal(time.passed, 1)
+  assert.equal(time.total, 3)
+  assert.equal(time.results[0].passed, true)
+  assert.equal(time.results[1].passed, false)
+  assert.equal(time.results[2].passed, false)
+  assert.match(time.results[2].error, /time 断言不支持操作符/)
+  assert.equal(store.normalizeAssertions([{ type: 'time', expected: '10' }])[0].op, 'lte')
+})
+
+test('status and time assertions honor their operator subsets', () => {
+  const status = assertions.evaluateAssertions(
+    [
+      { type: 'status', op: 'neq', expected: '500' },
+      { type: 'status', op: 'neq', expected: '200' },
+      { type: 'status', op: 'in', expected: '200,201' },
+      { type: 'status', op: 'contains', expected: '200' },
+    ],
+    { status: 200, headers: [], bodyText: '', ms: 50 },
+  )
+  assert.equal(status.passed, 2)
+  assert.equal(status.total, 4)
+  assert.equal(status.results[0].passed, true)
+  assert.equal(status.results[1].passed, false)
+  assert.equal(status.results[2].passed, true)
+  assert.equal(status.results[3].passed, false)
+  assert.match(status.results[3].error, /status 断言不支持操作符/)
+
+  const time = assertions.evaluateAssertions(
+    [
+      { type: 'time', op: 'gt', expected: '10' },
+      { type: 'time', op: 'eq', expected: '10' },
+      { type: 'time', op: 'contains', expected: '10' },
+    ],
+    { status: 200, headers: [], bodyText: '', ms: 50 },
+  )
+  assert.equal(time.passed, 1)
+  assert.equal(time.total, 3)
+  assert.equal(time.results[0].passed, true)
+  assert.equal(time.results[1].passed, false)
+  assert.equal(time.results[2].passed, false)
+  assert.match(time.results[2].error, /time 断言不支持操作符/)
+  assert.equal(store.normalizeAssertions([{ type: 'time', expected: '10' }])[0].op, 'lte')
+})
 const crossHeaders = { authorization: '' }
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1')
@@ -100,6 +170,11 @@ const server = http.createServer((req, res) => {
   if (url.pathname === '/notfound') {
     res.writeHead(404, { 'content-type': 'text/plain' })
     res.end('nope')
+    return
+  }
+  if (url.pathname === '/error') {
+    res.writeHead(500, { 'content-type': 'text/plain' })
+    res.end('boom')
     return
   }
   res.writeHead(500)
@@ -209,6 +284,20 @@ test('verdicts separate expected http failures from failed assertions', async ()
   assert.equal(plain.verdict, 'failed')
   assert.equal(plain.code, 'http_error')
   assert.equal(plain.ok, false)
+
+  // A passing body assertion must not turn a 500 green: only an asserted status
+  // makes a non-2xx response an expected failure.
+  const bodyOnly = await send({
+    url: base + '/error',
+    assertions: [{ type: 'body', op: 'contains', expected: 'boom' }],
+  })
+  assert.equal(bodyOnly.httpOk, false)
+  assert.equal(bodyOnly.assertions.passed, 1)
+  assert.equal(bodyOnly.verdict, 'failed')
+  assert.equal(bodyOnly.ok, false)
+  assert.equal(bodyOnly.code, 'http_error')
+  assert.equal(bodyOnly.expectedHttpFailure, false)
+  assert.match(bodyOnly.message, /没有通过的状态断言/)
 })
 
 test('missing variables fail fast without touching the network', async () => {

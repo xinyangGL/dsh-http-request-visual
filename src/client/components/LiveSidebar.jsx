@@ -459,7 +459,7 @@ export function LiveSidebar(props) {
       const out = await api.replay(entry.id, { sessionId: allSessions ? '' : sessionId })
       const replayStatus = out && out.result && out.result.response ? out.result.response.status : undefined
       const status = replayStatus !== undefined && replayStatus !== null ? String(replayStatus) : '—'
-      const suffix = out && out.replay && out.replay.redacted === true ? ' · ' + t('liveReplaySnapshot') : ''
+      const suffix = out && out.replay && out.replay.snapshot === true ? ' · ' + t('liveReplaySnapshot') : ''
       showNotice(t('liveReplayed', { status }) + suffix)
       setDetail(null)
       onRefresh()

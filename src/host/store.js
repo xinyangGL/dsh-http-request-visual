@@ -150,7 +150,7 @@ export function normalizeAssertions(input) {
     if (!['status', 'json', 'body', 'header', 'time'].includes(item.type)) continue
     const assertion = {
       type: item.type,
-      op: str(item.op, item.type === 'status' ? 'eq' : 'contains'),
+      op: str(item.op, item.type === 'status' ? 'eq' : item.type === 'time' ? 'lte' : 'contains'),
       expected: item.expected === undefined ? '' : String(item.expected),
       path: str(item.path, ''),
       header: str(item.header, ''),
@@ -1228,9 +1228,16 @@ async function acquireStoreLock() {
         const at = Number(parsed && parsed.at)
         stale = Number.isFinite(at) && Date.now() - at > LOCK_STALE_MS
       } catch {
-        // An unreadable lock is treated as stale: the writer either crashed
-        // between create and write, or left a malformed file behind.
-        stale = true
+        // A writer creates the lock with wx and then writes its JSON in a second
+        // syscall, so a zero-byte file is briefly observable. Only an old,
+        // unreadable lock is stale; a fresh one is still being initialized.
+        let age = Number.POSITIVE_INFINITY
+        try {
+          age = Date.now() - statSync(file).mtimeMs
+        } catch {
+          continue
+        }
+        stale = age > LOCK_STALE_MS
       }
       if (stale) {
         try {
@@ -1332,12 +1339,16 @@ export function loadStore(options = {}) {
   return cache
 }
 
+function storeText(store) {
+  return JSON.stringify(store, null, 2) + '\n'
+}
+
 async function persist(store) {
-  await writeAtomic(storeFile(), JSON.stringify(store, null, 2) + '\n')
+  await writeAtomic(storeFile(), storeText(store))
 }
 
 function persistSync(store) {
-  writeAtomicSync(storeFile(), JSON.stringify(store, null, 2) + '\n')
+  writeAtomicSync(storeFile(), storeText(store))
 }
 
 export async function saveStore(store) {
@@ -1364,7 +1375,9 @@ export function trimStoreForSize(store, maxBytes = MAX_STORE_BYTES, options = {}
   const belowFloor = options.allowBelowFloor === true
   const minHistory = belowFloor ? 0 : MIN_HISTORY
   const minRuns = belowFloor ? 0 : MIN_RUNS
-  const size = () => Buffer.byteLength(JSON.stringify(store), 'utf8')
+  // Measure the same bytes that persist() writes (pretty + trailing newline),
+  // otherwise the cap is ~4.5% higher than the file it is supposed to bound.
+  const size = () => Buffer.byteLength(storeText(store), 'utf8')
   let removedHistory = 0
   let removedRuns = 0
   const oldestHistory = () => store.history

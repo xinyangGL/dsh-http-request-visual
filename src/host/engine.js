@@ -673,15 +673,23 @@ export async function executeRequest(options) {
   const httpOk = response.status >= 200 && response.status < 400
   const hasAssertions = assertions.total > 0
   const assertionsOk = !hasAssertions || assertions.passed === assertions.total
-  // A 4xx/5xx response is not automatically a failed test when the caller
-  // asserted that status; the verdict follows the assertions when present.
-  const verdict = hasAssertions ? (assertionsOk ? 'passed' : 'failed') : (httpOk ? 'passed' : 'failed')
+  // A non-2xx/3xx response is only an expected failure when the caller also
+  // asserted that status. Body/header assertions alone must not turn a 500 into
+  // a green run: that would report a broken endpoint as healthy.
+  const hasPassingStatus = assertions.results.some((item) => item.type === 'status' && item.passed === true)
+  const verdict = httpOk
+    ? (assertionsOk ? 'passed' : 'failed')
+    : (assertionsOk && hasPassingStatus ? 'passed' : 'failed')
   const ok = verdict === 'passed'
-  const expectedHttpFailure = hasAssertions && assertionsOk && !httpOk
-  const outcomeCode = ok ? null : (hasAssertions ? 'assertion_failed' : 'http_error')
+  const expectedHttpFailure = !httpOk && assertionsOk && hasPassingStatus
+  const outcomeCode = ok ? null : (hasAssertions && !assertionsOk ? 'assertion_failed' : 'http_error')
   const outcomeMessage = ok
     ? (expectedHttpFailure ? '预期 HTTP 失败（断言通过 ' + assertions.passed + '/' + assertions.total + '）' : '')
-    : (hasAssertions ? '断言未通过 (' + assertions.passed + '/' + assertions.total + ')' : 'HTTP ' + response.status + ' ' + response.statusText)
+    : (hasAssertions && !assertionsOk
+      ? '断言未通过 (' + assertions.passed + '/' + assertions.total + ')'
+      : 'HTTP ' + response.status + ' ' + response.statusText + (hasAssertions
+        ? '（没有通过的状态断言，不能视为预期失败）'
+        : ''))
   const result = {
     ok,
     verdict,

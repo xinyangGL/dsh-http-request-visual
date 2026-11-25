@@ -239,6 +239,10 @@ test('requests can be created, listed and renamed', async () => {
   const stale = await call('/requests/' + requestId, { method: 'PATCH', body: { name: 'stale', baseRev: 0 } })
   assert.equal(stale.status, 409)
   assert.equal(stale.json.code, 'conflict')
+
+  const wrongMethod = await call('/projects', { method: 'PUT', body: {} })
+  assert.equal(wrongMethod.status, 405)
+  assert.match(String(wrongMethod.headers.get('allow')), /GET/)
 })
 
 test('send runs assertions and records history', async () => {
@@ -555,7 +559,7 @@ test('history replay reuses saved requests and falls back to snapshots', async (
   assert.equal(replayed.status, 200)
   assert.equal(replayed.json.ok, true)
   assert.equal(replayed.json.replay.from, 'request')
-  assert.equal(replayed.json.replay.redacted, false)
+  assert.equal(replayed.json.replay.snapshot, false)
   assert.equal(replayed.json.replay.sourceHistoryId, sent.json.historyId)
   assert.notEqual(replayed.json.historyId, sent.json.historyId)
   assert.equal(targetHits.json, before + 1)
@@ -566,8 +570,36 @@ test('history replay reuses saved requests and falls back to snapshots', async (
   const snapshot = await call('/history/' + snapshotSend.json.historyId + '/replay', { method: 'POST', body: {} })
   assert.equal(snapshot.status, 200)
   assert.equal(snapshot.json.replay.from, 'snapshot')
-  assert.equal(snapshot.json.replay.redacted, true)
+  assert.equal(snapshot.json.replay.snapshot, true)
   assert.equal(targetHits.json, beforeSnapshot + 1)
+
+  const env = await call('/environments', {
+    method: 'POST',
+    body: {
+      projectId,
+      name: 'Replay secret env',
+      variables: [{ key: 'replayToken', value: 'replay-secret', secret: true }],
+    },
+  })
+  assert.equal(env.status, 200)
+  const maskedSend = await call('/send', {
+    method: 'POST',
+    body: {
+      projectId,
+      environment: env.json.environment.id,
+      request: {
+        method: 'GET',
+        url: targetBase + '/json?t={{replayToken}}&masked=1',
+        headers: [{ key: 'x-auth', value: 'replay-secret' }],
+      },
+    },
+  })
+  assert.equal(maskedSend.status, 200)
+  const beforeMasked = targetHits.json
+  const masked = await call('/history/' + maskedSend.json.historyId + '/replay', { method: 'POST', body: {} })
+  assert.equal(masked.status, 409)
+  assert.equal(masked.json.code, 'replay_needs_saved_request')
+  assert.equal(targetHits.json, beforeMasked)
 
   const missing = await call('/history/h_missing/replay', { method: 'POST', body: {} })
   assert.equal(missing.status, 404)

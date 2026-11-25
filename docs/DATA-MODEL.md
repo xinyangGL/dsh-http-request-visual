@@ -8,7 +8,7 @@
 | 测试/隔离 | `DSH_HTTP_VISUAL_DIR` 指向目录 |
 | v1 旧数据 | `$DSH_HOME/postman-desktop/store.json`，只在目标文件不存在时迁移 |
 
-写入流程：`tmp → fsync → rename`，权限 0600。0.12.0 起读盘失败不再把原文件改名或拿空库覆盖：文件存在但读/解析失败会返回 503 `store_unreadable`，schemaVersion 高于 5 返回 503 `store_schema_unsupported`，两者都保留原文件，修复后即可继续；只有文件不存在才以空库启动。写操作先在 `store.json.lock` 上取跨进程锁（`open(...,"wx")`，50ms 重试、5s 超时、30s stale），锁内重新读盘再写，CLI 与宿主不会互相覆盖；0.12.0 起锁文件带随机 `token` 与 10s 心跳，释放时只删除自己持有的锁，写前再校验所有权，锁被占用或接管返回 409 `store_busy` 并带 `retryAfterMs`。0.11.0 起写入改为异步原子落盘；每次写前执行 8MB 软上限裁剪：先删最旧历史直到至少保留 50 条，再删最旧运行直到至少保留 20 条；若裁剪后仍超过 16MB，会允许下探这两条证据地板继续裁，只有仍超限才返回 413 `store_too_large`（附带已删条数）。
+写入流程：`tmp → fsync → rename`，权限 0600。0.12.0 起读盘失败不再把原文件改名或拿空库覆盖：文件存在但读/解析失败会返回 503 `store_unreadable`，schemaVersion 高于 5 返回 503 `store_schema_unsupported`，两者都保留原文件，修复后即可继续；只有文件不存在才以空库启动。写操作先在 `store.json.lock` 上取跨进程锁（`open(...,"wx")`，50ms 重试、5s 超时、30s stale），锁内重新读盘再写，CLI 与宿主不会互相覆盖；0.12.0 起锁文件带随机 `token` 与 10s 心跳，释放时只删除自己持有的锁，写前再校验所有权，锁被占用或接管返回 409 `store_busy` 并带 `retryAfterMs`。0.12.1 起配额按实际写盘的 pretty JSON 字节计算（不再用 compact JSON 低估约 4.5%）；锁文件为零字节时按 mtime 判断是否 stale，避免创建后写入前的窗口被其他进程误删。0.11.0 起写入改为异步原子落盘；每次写前执行 8MB 软上限裁剪：先删最旧历史直到至少保留 50 条，再删最旧运行直到至少保留 20 条；若裁剪后仍超过 16MB，会允许下探这两条证据地板继续裁，只有仍超限才返回 413 `store_too_large`（附带已删条数）。
 
 ## 顶层结构（schemaVersion 5）
 
@@ -89,7 +89,7 @@
 
 - `body.type`：`none | json | text | xml | urlencoded | formdata | binary`。
 - `auth.type`：`none | bearer | basic | apiKey`；`apiKey.in` 为 `header | query`。
-- `assertions[].type`：`status | json | body | header | time`；`op`：`eq | neq | contains | not_contains | matches | not_matches | gt | gte | lt | lte | exists | type | length | in`。
+- `assertions[].type`：`status | json | body | header | time`；通用 `op`：`eq | neq | contains | not_contains | matches | not_matches | gt | gte | lt | lte | exists | type | length | in`。0.12.1 起 `status` 只接受 `eq | neq | in`，`time` 只接受 `eq | neq | gt | gte | lt | lte`（`time eq` 按 `lte` 的耗时预算解释）；省略 `op` 仍默认 `eq`，显式未知组合在写入时返回 400 `invalid_arguments`。非 2xx 响应只有全部断言通过且至少一条 `status` 断言通过时，`verdict` 才是 `passed` / `expectedHttpFailure=true`。
 - `name` 从 0.3.0 起可重复；稳定标识是 `key`（≤64 字符，项目内唯一），`http_visual_save` 的 upsert / update 优先按 key 匹配。
 - 记忆字段：`tags`（≤8，小写、空格转 `-`）、`status`（`active | draft | deprecated`）、`notes`（≤10 条，`kind` 为 `gotcha | convention | fixture | deprecation`，正文 ≤280 字符）、`lastVerifiedAt`（只有成功运行才自动写）。`GET /requests/:id` 的 `stats` 由历史与运行步骤汇总：`runs / passed / failed / lastStatus / lastMs / p95Ms / lastError / lastRunAt`。
 
@@ -116,9 +116,9 @@
 - `source`：`agent | panel | curl | postman`。
 - `callId` 与 live 事件、`http_visual_send` 返回一致，可用于把一次调用在历史与右侧栏之间对齐；`ok` 跟随测试结论（有断言时看断言），不是单纯的 HTTP 状态。
 - 响应样本正文最多 4KB，二进制以 base64 存 4KB。
-- 历史里的请求是**模板**（变量未替换、敏感头已打码），用于回填编辑，不复用密钥。
+- 历史里的请求是**模板**（变量未替换、敏感头已打码），用于回填编辑，不复用密钥。0.12.1 起 `POST /history/:id/replay` 在快照仍含 `***` 时返回 409 `replay_needs_saved_request`，不发送、不写历史；响应 `replay` 为 `{ from: "request"|"snapshot", sourceHistoryId, snapshot }`。
 - `GET /history` 支持 `projectId`/`project`、`limit`（1–1000）、`sessionId`、`callId`、`requestId`、`source`、`ok`（true/false）、`since`（ISO 时间）与 `q`（≤200 字符，匹配证据 id、URL、方法、名称、状态、来源与会话）；返回 `{ total, hasMore, history }`，`hasMore` 表示过滤后还有超出 `limit` 的条目。
-- `POST /history/:id/replay` 重新发送一条历史：`requestId` 仍能在 store 中找到对应请求时复用请求（变量、环境、超时、重定向、TLS 可覆盖），请求已删除时改用历史里的模板快照；响应带 `replay.from`（`request` 或 `snapshot`）、`replay.redacted`（快照为 true）与新的 `callId`/`historyId`，复跑本身也写一条历史。
+- `POST /history/:id/replay` 重新发送一条历史：`requestId` 仍能在 store 中找到对应请求时复用请求（变量、环境、超时、重定向、TLS 可覆盖），请求已删除时改用历史里的模板快照；响应带 `replay.from`（`request` 或 `snapshot`）、`replay.snapshot`（快照为 true）与新的 `callId`/`historyId`，复跑本身也写一条历史；0.12.1 起快照含 `***` 时改为 409 `replay_needs_saved_request`，不发送。
 - `publicHistory` 对顶层 `url`、`request.url`、请求头、认证与响应头打码，正文样本保留。
 
 ## Evidence

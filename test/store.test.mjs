@@ -40,6 +40,7 @@ test('store trimming removes the oldest evidence and keeps a floor', () => {
   assert.ok(runTrim.store.flowRuns.length >= 20)
   assert.equal(runTrim.overLimit, false)
   assert.ok(runTrim.bytes <= 30000)
+  assert.equal(runTrim.bytes, Buffer.byteLength(JSON.stringify(runTrim.store, null, 2) + '\n', 'utf8'))
   assert.equal(runTrim.store.flowRuns.at(-1).id, 'run-099')
 })
 
@@ -71,6 +72,28 @@ test('unreadable store returns 503 and keeps the original file', () => {
   assert.equal(readFileSync(file, 'utf8'), '{ not valid json')
   assert.ok(String(store.lastStoreError()).length > 0)
   writeFileSync(file, JSON.stringify(store.emptyStore()))
+  store.resetStoreForTests()
+})
+
+test('a store that cannot shrink below the hard cap is rejected with 413', async () => {
+  store.resetStoreForTests()
+  const huge = 'x'.repeat(17 * 1024 * 1024)
+  await assert.rejects(
+    store.mutate((state) => {
+      state.projects.push({
+        id: 'p_huge', name: 'Huge', path: 'C:/huge',
+        createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+        settings: {}, collections: [], environments: [], cases: [], suites: [], reports: [],
+        variables: [], apiKey: huge,
+      })
+    }),
+    (error) => {
+      assert.equal(error.code, 'store_too_large')
+      assert.equal(error.status, 413)
+      assert.ok(error.details.bytes > 16 * 1024 * 1024)
+      return true
+    },
+  )
   store.resetStoreForTests()
 })
 

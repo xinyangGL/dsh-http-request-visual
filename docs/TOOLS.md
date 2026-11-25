@@ -59,9 +59,9 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 }
 ```
 
-0.9.0 起不再同时返回顶层 `request`/`response`，请求与响应只在 `result` 内出现一次。文本正文最多 20000 字符，二进制 base64 最多 2000 字符，被截断时带 `bodyClipped: true`。`assertions[].path` 支持 `$.a.b[0]`、`$["key"]`、`*` 通配与递归 `..`，最多 1000 个匹配、深度 32；正则断言限制 pattern 512 字符、输入 20000 字符。`timeoutMs` 最小 1000、最大 120000。`send` 不跨调用保存 Cookie；需要登录态串联时用流程。`body` 接受普通对象（按 JSON 序列化）与 `{type:"json",raw:"…"}` wrapper；只有同时带 `type` 和 `raw` 的对象才按 wrapper 处理，`{type:"json"}` 这类缺 `raw` 的对象仍按普通 JSON body。`bodyType` 只接受 `json|text|xml|urlencoded|formdata|binary|none`，未知值返回 400 `invalid_arguments`。`callId` 在历史、live 与工具返回三处一致；`historyId` 只在历史写入成功后出现。返回顶层还有 `httpOk`（仅 2xx/3xx）、`expectedHttpFailure` 与 `details`；缺变量时 `details.missing` 列出变量名。
+0.9.0 起不再同时返回顶层 `request`/`response`，请求与响应只在 `result` 内出现一次。文本正文最多 20000 字符，二进制 base64 最多 2000 字符，被截断时带 `bodyClipped: true`；`summary` 里的正文另有 2000 字符上限，超出时提示「摘要已截断，完整正文见 result.response」。`assertions[].path` 支持 `$.a.b[0]`、`$["key"]`、`*` 通配与递归 `..`，最多 1000 个匹配、深度 32；正则断言限制 pattern 512 字符、输入 20000 字符。`timeoutMs` 最小 1000、最大 120000。`send` 不跨调用保存 Cookie；需要登录态串联时用流程。`body` 接受普通对象（按 JSON 序列化）与 `{type:"json",raw:"…"}` wrapper；只有同时带 `type` 和 `raw` 的对象才按 wrapper 处理，`{type:"json"}` 这类缺 `raw` 的对象仍按普通 JSON body。`bodyType` 只接受 `json|text|xml|urlencoded|formdata|binary|none`，未知值返回 400 `invalid_arguments`。`callId` 在历史、live 与工具返回三处一致；`historyId` 只在历史写入成功后出现。返回顶层还有 `httpOk`（仅 2xx/3xx）、`expectedHttpFailure` 与 `details`；缺变量时 `details.missing` 列出变量名。
 
-结果分两层：`httpOk` 只表示 HTTP 状态是 2xx/3xx；`verdict` 是测试结论。有断言时以断言为准——断言一条 404 通过时 `verdict=passed`、`ok=true`、`expectedHttpFailure=true`、`code=null`，即使 `httpOk=false`；断言失败时 `verdict=failed`、`ok=false`、`code=assertion_failed`。没有断言时才按 HTTP 状态判定：4xx/5xx 为 `verdict=failed`、`code=http_error`。若请求已到达服务器，`response` 仍会返回。断言 `op` 只接受 `eq|neq|contains|not_contains|matches|not_matches|gt|gte|lt|lte|exists|type|length|in`；传未知操作符时 `send`/`save` 返回 400 `invalid_arguments` 并列出可用值，运行引擎对历史遗留的未知 `op` 会记为失败并给出「不支持的断言操作符」，不会静默按 `eq` 处理。
+结果分两层：`httpOk` 只表示 HTTP 状态是 2xx/3xx；`verdict` 是测试结论。2xx/3xx 有断言时看断言：全部通过即 `verdict=passed`，任一条失败即 `failed` / `code=assertion_failed`。非 2xx/3xx 必须同时满足「全部断言通过」且「至少一条通过的状态断言（`type=status`）」才是 `verdict=passed`、`ok=true`、`expectedHttpFailure=true`、`code=null`；如果只有 body/header/json 断言通过，结果仍是 `failed` / `code=http_error`，并提示缺少通过的状态断言。没有断言时，2xx/3xx 为 `passed`，4xx/5xx 为 `failed` / `code=http_error`。若请求已到达服务器，`response` 仍会返回。通用断言 `op` 接受 `eq|neq|contains|not_contains|matches|not_matches|gt|gte|lt|lte|exists|type|length|in`；`status` 只接受 `eq|neq|in`，`time` 只接受 `eq|neq|gt|gte|lt|lte`（`time eq` 仍按耗时预算的 `lte` 语义）。`send`/`save`/`flow` 保存时传未知组合返回 400 `invalid_arguments` 并列出可用值；运行引擎对历史遗留的未知 `op` 会记为失败并给出「不支持的断言操作符」，不会静默按 `eq` 处理。
 
 | code | 含义 |
 | --- | --- |
@@ -75,7 +75,7 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 | assertion_failed | HTTP 成功但至少一条断言未通过（`response` 与 `assertions.results` 仍完整返回） |
 | http_error | 没有断言且收到 4xx/5xx（响应仍完整返回） |
 
-预期内的 4xx 不应被当成失败：给它一条 `status eq 404` 断言，结果会是 `verdict=passed`、`expectedHttpFailure=true`、`code=null`；面板显示 amber「404 · 预期失败」。
+预期内的 4xx/5xx 不应被当成失败，但必须给它一条通过的状态断言：例如 `status eq 404`、`status neq 500` 或 `status in "404,410"`，结果才是 `verdict=passed`、`expectedHttpFailure=true`、`code=null`；面板显示 amber「404 · 预期失败」。只加 body 断言不会改变失败结论。
 
 ## http_visual_save
 

@@ -9,6 +9,15 @@ export const ASSERTION_OPS = [
 ]
 const OPS = new Set(ASSERTION_OPS)
 
+// Status and time assertions have narrower semantics than text/JSON values:
+// status compares the numeric code and time compares elapsed milliseconds.
+export const ASSERTION_TYPE_OPS = {
+  status: ['eq', 'neq', 'in'],
+  time: ['eq', 'neq', 'gt', 'gte', 'lt', 'lte'],
+}
+const STATUS_OPS = new Set(ASSERTION_TYPE_OPS.status)
+const TIME_OPS = new Set(ASSERTION_TYPE_OPS.time)
+
 const MAX_PATH_MATCHES = 1000
 const MAX_PATH_DEPTH = 32
 const MAX_REGEX_LENGTH = 512
@@ -301,17 +310,29 @@ export function evaluateAssertions(assertions, context) {
     }
     if (type === 'status') {
       actual = context.status
+      const statusError = STATUS_OPS.has(op)
+        ? null
+        : 'status 断言不支持操作符: ' + op + '（可用 ' + ASSERTION_TYPE_OPS.status.join('、') + '）'
+      const statusPassed = statusError === null && (op === 'neq'
+        ? !statusMatches(expected, context.status)
+        : statusMatches(expected, context.status))
       results.push({
         index, type, op, expected: String(expected), actual: String(actual),
-        passed: statusMatches(expected, context.status), error: null,
+        passed: statusPassed, error: statusError,
       })
       continue
     }
     if (type === 'time') {
       actual = context.ms
+      const timeError = TIME_OPS.has(op)
+        ? null
+        : 'time 断言不支持操作符: ' + op + '（可用 ' + ASSERTION_TYPE_OPS.time.join('、') + '）'
+      // eq has always meant "within this budget" for time; keep that contract
+      // explicit instead of silently changing existing assertions.
+      const timePassed = timeError === null && applyOp(op === 'eq' ? 'lte' : op, actual, expected, true)
       results.push({
         index, type, op, expected: String(expected), actual: String(actual),
-        passed: applyOp(op === 'eq' ? 'lte' : op, actual, expected, true), error: null,
+        passed: timePassed, error: timeError,
       })
       continue
     }

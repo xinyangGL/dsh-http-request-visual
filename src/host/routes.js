@@ -379,7 +379,7 @@ export function createHandler(options = {}) {
           writeJson(res, 200, { ok: true, project, created: ensured.created })
           return
         }
-        methodNotAllowed(req.method === 'GET' ? 'GET, POST' : 'GET, POST')
+        methodNotAllowed(res, 'GET, POST')
         return
       }
 
@@ -691,6 +691,20 @@ export function createHandler(options = {}) {
           sessionId: body.sessionId || entry.sessionId || '',
         }
         const from = stored === undefined ? 'snapshot' : 'request'
+        if (stored === undefined) {
+          // History deliberately stores a sanitized template, so a snapshot with
+          // masked secrets cannot reproduce an authenticated request. Refusing is
+          // clearer than silently replaying *** and writing a guaranteed 401.
+          const snapshot = JSON.stringify(entry.request === undefined ? {} : entry.request)
+          if (snapshot.includes('***')) {
+            throw new StoreError(
+              'replay_needs_saved_request',
+              '历史快照中的敏感值已脱敏，无法忠实复跑；请从仍存在的已保存请求复跑，或补充变量后重新发送',
+              409,
+              { historyId: entry.id },
+            )
+          }
+        }
         const out = stored === undefined
           ? await performSend({ ...options, request: entry.request })
           : await performSend({ ...options, requestId: stored.id })
@@ -701,7 +715,7 @@ export function createHandler(options = {}) {
           historyId: out.historyId,
           project: out.project,
           revision: out.revision,
-          replay: { from, sourceHistoryId: entry.id, redacted: from === 'snapshot' },
+          replay: { from, sourceHistoryId: entry.id, snapshot: from === 'snapshot' },
         })
         return
       }

@@ -31,12 +31,15 @@ import {
 } from './flows.js'
 import { CLIENT_ID, ROUTE_PREFIX, VERSION } from './version.js'
 import { findProject } from './projects.js'
-import { ASSERTION_OPS } from './assertions.js'
+import { ASSERTION_OPS, ASSERTION_TYPE_OPS } from './assertions.js'
 
 export const name = CLIENT_ID
 export const inject = ['tools']
 
 const BODY_LIMIT = 20000
+// The summary is a human-readable preview; the full body is returned once in
+// result.response. Keeping both at 20k duplicated the payload and headers.
+const SUMMARY_BODY_LIMIT = 2000
 
 function rowList(input) {
   const rows = []
@@ -96,9 +99,14 @@ function assertAssertions(input) {
   if (!Array.isArray(input)) return
   for (const item of input) {
     if (item === null || typeof item !== 'object') continue
+    const type = typeof item.type === 'string' ? item.type.trim() : ''
     const op = typeof item.op === 'string' ? item.op.trim() : ''
     if (op !== '' && !ASSERTION_OPS.includes(op)) {
       throw new StoreError('invalid_arguments', '不支持的断言操作符: ' + op + '（可用 ' + ASSERTION_OPS.join('、') + '）', 400)
+    }
+    const allowed = ASSERTION_TYPE_OPS[type]
+    if (op !== '' && Array.isArray(allowed) && !allowed.includes(op)) {
+      throw new StoreError('invalid_arguments', type + ' 断言不支持操作符: ' + op + '（可用 ' + allowed.join('、') + '）', 400)
     }
   }
 }
@@ -256,7 +264,9 @@ function formatSend(value) {
       lines.push(String(response.bodyBase64 || '').slice(0, 2000))
     } else {
       const body = String(response.bodyText || '')
-      lines.push(body.length > BODY_LIMIT ? body.slice(0, BODY_LIMIT) + '…（已截断）' : body)
+      lines.push(body.length > SUMMARY_BODY_LIMIT
+        ? body.slice(0, SUMMARY_BODY_LIMIT) + '…（摘要已截断，完整正文见 result.response）'
+        : body)
     }
     if (response.truncated) lines.push('…（响应超过展示上限，已截断）')
   }
