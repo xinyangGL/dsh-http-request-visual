@@ -293,6 +293,11 @@ test('send returns one compact result instead of two copies', async () => {
   assert.match(out.result.response.bodyText, /"id":"u1"/)
   assert.match(out.summary, /HTTP 200/)
   assert.match(out.summary, /断言: 1\/1 通过/)
+  assert.equal(out.verdict, 'passed')
+  assert.equal(out.httpOk, true)
+  assert.equal(out.expectedHttpFailure, false)
+  assert.equal(out.details, null)
+  assert.match(out.callId, /^c_[0-9a-f]{16}$/)
 })
 
 test('send accepts object bodies and rejects unknown body types', async () => {
@@ -307,6 +312,10 @@ test('send accepts object bodies and rejects unknown body types', async () => {
   assert.equal(wrapped.ok, true)
   assert.equal(JSON.parse(lastBody.body).a, 1)
 
+  const typedOnly = await send.execute({ project: workspace, method: 'POST', url: targetBase + '/echo-body', body: { type: 'json' } }, exec)
+  assert.equal(typedOnly.ok, true)
+  assert.deepEqual(JSON.parse(lastBody.body), { type: 'json' })
+
   const form = await send.execute({ project: workspace, method: 'POST', url: targetBase + '/echo-body', bodyType: 'urlencoded', body: { a: '1', b: '2' } }, exec)
   assert.equal(form.ok, true)
   assert.match(lastBody.contentType, /application\/x-www-form-urlencoded/)
@@ -315,6 +324,41 @@ test('send accepts object bodies and rejects unknown body types', async () => {
   const invalid = await send.execute({ project: workspace, method: 'POST', url: targetBase + '/echo-body', bodyType: 'yaml', body: 'x' }, exec)
   assert.equal(invalid.ok, false)
   assert.equal(invalid.code, 'invalid_arguments')
+
+  const badAssertion = await send.execute({
+    project: workspace,
+    url: targetBase + '/json',
+    assertions: [{ type: 'status', op: 'equals', expected: '200' }],
+  }, exec)
+  assert.equal(badAssertion.ok, false)
+  assert.equal(badAssertion.code, 'invalid_arguments')
+  assert.match(badAssertion.error, /不支持的断言操作符/)
+
+  const badSave = await tools.get('http_visual_save').execute({
+    project: workspace,
+    name: 'Bad assertion request',
+    url: targetBase + '/json',
+    assertions: [{ type: 'status', op: 'equals', expected: '200' }],
+  }, exec)
+  assert.equal(badSave.ok, false)
+  assert.equal(badSave.code, 'invalid_arguments')
+})
+
+test('list reports totals and select guards missing ids', async () => {
+  const list = tools.get('http_visual_list')
+  const limited = await list.execute({ project: workspace, limit: 1 }, exec)
+  assert.equal(limited.ok, true)
+  assert.ok(limited.total >= 2)
+  assert.equal(limited.requests.length, 1)
+  assert.equal(limited.truncated, true)
+
+  const testTool = tools.get('http_visual_test')
+  const missingCase = await testTool.execute({ project: workspace, suite: 'any-suite', select: 'case' }, exec)
+  assert.equal(missingCase.ok, false)
+  assert.equal(missingCase.code, 'case_id_required')
+  const missingTag = await testTool.execute({ project: workspace, suite: 'any-suite', select: 'tag' }, exec)
+  assert.equal(missingTag.ok, false)
+  assert.equal(missingTag.code, 'tag_required')
 })
 
 test('context registers a new workspace on first use', async () => {

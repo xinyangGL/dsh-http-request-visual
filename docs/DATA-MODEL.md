@@ -8,7 +8,7 @@
 | 测试/隔离 | `DSH_HTTP_VISUAL_DIR` 指向目录 |
 | v1 旧数据 | `$DSH_HOME/postman-desktop/store.json`，只在目标文件不存在时迁移 |
 
-写入流程：`tmp → fsync → rename`，权限 0600；解析失败时把原文件改名为 `store.json.corrupt-<时间戳>`，以空库启动并在 UI 顶部提示。0.10.0 起写操作先在 `store.json.lock` 上取跨进程锁（`open(...,"wx")`，50ms 重试、5s 超时、30s stale），锁内重新读盘再写，CLI 与宿主不会互相覆盖；锁被占用超过 5s 返回 409 `store_busy`。0.11.0 起写入改为异步原子落盘；每次写前执行 8MB 软上限裁剪：先删最旧历史直到至少保留 50 条，再删最旧运行直到至少保留 20 条；裁剪后仍超过 16MB 返回 413 `store_too_large`。
+写入流程：`tmp → fsync → rename`，权限 0600。0.12.0 起读盘失败不再把原文件改名或拿空库覆盖：文件存在但读/解析失败会返回 503 `store_unreadable`，schemaVersion 高于 5 返回 503 `store_schema_unsupported`，两者都保留原文件，修复后即可继续；只有文件不存在才以空库启动。写操作先在 `store.json.lock` 上取跨进程锁（`open(...,"wx")`，50ms 重试、5s 超时、30s stale），锁内重新读盘再写，CLI 与宿主不会互相覆盖；0.12.0 起锁文件带随机 `token` 与 10s 心跳，释放时只删除自己持有的锁，写前再校验所有权，锁被占用或接管返回 409 `store_busy` 并带 `retryAfterMs`。0.11.0 起写入改为异步原子落盘；每次写前执行 8MB 软上限裁剪：先删最旧历史直到至少保留 50 条，再删最旧运行直到至少保留 20 条；若裁剪后仍超过 16MB，会允许下探这两条证据地板继续裁，只有仍超限才返回 413 `store_too_large`（附带已删条数）。
 
 ## 顶层结构（schemaVersion 5）
 
@@ -64,7 +64,7 @@
 | status | `active` / `unbound`（导入但未绑定路径）/ `missing`（路径不存在）/ `conflict`（同 key 多份） |
 | order/createdAt/updatedAt | 排序与时间 |
 
-项目在界面上称为「空间」：工作区空间按 DSH 工作区 1:1 派生（agent 工具用 `workingDirectory.ensure()` 解析会话目录，面板用 bootstrap 的 cwd）；导入空间保留原资产但默认 `unbound`，不自动绑定到任意目录。删除空间会级联删除其集合、请求、环境、流程、运行记录与历史，不留孤儿。0.7.0 起移除业务图，`graphs` 字段不再读写；旧 store 中的该字段原样保留、无需迁移。
+项目在界面上称为「空间」：工作区空间按 DSH 工作区 1:1 派生（agent 工具用 `workingDirectory.ensure()` 解析会话目录，面板用 bootstrap 的 cwd）。0.12.0 起面板打开时先向 DSH 当前会话取 cwd，再请求 `GET /bootstrap?cwd=&ensure=1`：工作区项目不存在就自动创建，已存在则只返回（不重复写 store），前端直接选中它，首次使用无需手填路径。导入空间保留原资产但默认 `unbound`，不自动绑定到任意目录。删除空间会级联删除其集合、请求、环境、流程、运行记录与历史，不留孤儿。0.7.0 起移除业务图，`graphs` 字段不再读写；旧 store 中的该字段原样保留、无需迁移。
 
 ## Request
 
@@ -117,7 +117,8 @@
 - `callId` 与 live 事件、`http_visual_send` 返回一致，可用于把一次调用在历史与右侧栏之间对齐；`ok` 跟随测试结论（有断言时看断言），不是单纯的 HTTP 状态。
 - 响应样本正文最多 4KB，二进制以 base64 存 4KB。
 - 历史里的请求是**模板**（变量未替换、敏感头已打码），用于回填编辑，不复用密钥。
-- `GET /history` 支持 `projectId`/`project`、`limit`（1–1000）、`sessionId`、`callId`、`requestId`、`source`、`ok`（true/false）与 `since`（ISO 时间）；返回 `{ total, hasMore, history }`，`hasMore` 表示过滤后还有超出 `limit` 的条目。
+- `GET /history` 支持 `projectId`/`project`、`limit`（1–1000）、`sessionId`、`callId`、`requestId`、`source`、`ok`（true/false）、`since`（ISO 时间）与 `q`（≤200 字符，匹配证据 id、URL、方法、名称、状态、来源与会话）；返回 `{ total, hasMore, history }`，`hasMore` 表示过滤后还有超出 `limit` 的条目。
+- `POST /history/:id/replay` 重新发送一条历史：`requestId` 仍能在 store 中找到对应请求时复用请求（变量、环境、超时、重定向、TLS 可覆盖），请求已删除时改用历史里的模板快照；响应带 `replay.from`（`request` 或 `snapshot`）、`replay.redacted`（快照为 true）与新的 `callId`/`historyId`，复跑本身也写一条历史。
 - `publicHistory` 对顶层 `url`、`request.url`、请求头、认证与响应头打码，正文样本保留。
 
 ## Evidence

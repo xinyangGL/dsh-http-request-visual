@@ -43,6 +43,37 @@ test('store trimming removes the oldest evidence and keeps a floor', () => {
   assert.equal(runTrim.store.flowRuns.at(-1).id, 'run-099')
 })
 
+test('hard-cap rescue may drop below the soft evidence floor', () => {
+  const history = []
+  for (let i = 0; i < 60; i += 1) {
+    history.push({ id: 'h_' + String(i).padStart(4, '0'), createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString(), response: { bodyText: 'y'.repeat(500) } })
+  }
+  const rescued = store.trimStoreForSize({ projects: [], history, flowRuns: [] }, 1000, { allowBelowFloor: true })
+  assert.ok(rescued.store.history.length < 50)
+  assert.equal(rescued.overLimit, false)
+})
+
+test('unreadable store returns 503 and keeps the original file', () => {
+  store.resetStoreForTests()
+  const file = store.storeFile()
+  writeFileSync(file, '{ not valid json')
+  store.resetStoreForTests()
+  assert.throws(
+    () => store.loadStore({ reload: true }),
+    (error) => {
+      assert.equal(error.code, 'store_unreadable')
+      assert.equal(error.status, 503)
+      assert.equal(error.details.path, file)
+      return true
+    },
+  )
+  assert.equal(existsSync(file), true)
+  assert.equal(readFileSync(file, 'utf8'), '{ not valid json')
+  assert.ok(String(store.lastStoreError()).length > 0)
+  writeFileSync(file, JSON.stringify(store.emptyStore()))
+  store.resetStoreForTests()
+})
+
 test('empty store starts at revision 0 with current schema', () => {
   store.resetStoreForTests()
   const current = store.loadStore()

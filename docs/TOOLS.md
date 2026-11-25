@@ -2,7 +2,7 @@
 
 六个工具都在插件 `apply()` 时注册；每个工具声明 `parameters`（JSON Schema）与 `output.schema`，`render` 返回一段文本摘要供模型直接阅读。
 
-agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_test`（run）时，宿主还会发布只含元数据的 live 事件；DSH 客户端据此自动展开原生右侧栏的「实时接口」页签，默认按当前会话过滤，也可在面板切到全部会话。flow 的 `run.start`/`run.step`/`run.end` 与单请求事件走同一条 feed。事件不保存正文、请求头或密钥，URL 在进入 feed 前脱敏；这是展示层，不改变工具返回或运行引擎。0.9.0 起面板还显示实时通道状态与「当前」调用耗时；清空后可在 8 秒内撤销，宿主通过 `POST /live/undo` 恢复内存事件。0.10.0 起单请求的 start/end 事件与工具返回都带 `callId`，end 在历史写入成功后发布并带 `historyId` 与 `persisted:true`；写入失败发 `persisted:false` 与 `history_write_failed`。流程的 `run.end` 同样带 `persisted`。0.11.0 起面板可在「历史」页签按 `callId`/`requestId`/会话回查已落库调用，打开详情抽屉或导出证据 JSON（`GET /evidence`）；这只是同一批事件的展示与导出，不新增 agent 工具，也不改变工具返回。
+agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_test`（run）时，宿主还会发布只含元数据的 live 事件；DSH 客户端据此自动展开原生右侧栏的「实时接口」页签，默认按当前会话过滤，也可在面板切到全部会话。flow 的 `run.start`/`run.step`/`run.end` 与单请求事件走同一条 feed。事件不保存正文、请求头或密钥，URL 在进入 feed 前脱敏；这是展示层，不改变工具返回或运行引擎。0.9.0 起面板还显示实时通道状态与「当前」调用耗时；清空后可在 8 秒内撤销，宿主通过 `POST /live/undo` 恢复内存事件。0.10.0 起单请求的 start/end 事件与工具返回都带 `callId`，end 在历史写入成功后发布并带 `historyId` 与 `persisted:true`；写入失败发 `persisted:false` 与 `history_write_failed`。流程的 `run.end` 同样带 `persisted`。0.11.0 起面板可在「历史」页签按 `callId`/`requestId`/会话回查已落库调用，打开详情抽屉或导出证据 JSON（`GET /evidence`）；这只是同一批事件的展示与导出，不新增 agent 工具，也不改变工具返回。0.12.0 起历史搜索改由服务端执行（`GET /history?q=`，覆盖 URL、名称、方法、状态与证据 id），详情抽屉可直接「复跑这条请求」（`POST /history/:id/replay`：优先复用已保存请求，请求缺失时用历史里的脱敏快照），复跑结果写入新的历史条目；这仍是面板能力，不新增 agent 工具。
 
 ## http_visual_send
 
@@ -18,7 +18,7 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 | method | string | GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS |
 | url | string | 可含 `{{var}}` |
 | params / headers | array | `[{key,value,enabled}]` |
-| body | object/string | 普通对象按 JSON 序列化；`{type,raw,form}` wrapper；字符串原样。`bodyType` 决定编码 |
+| body | object/string | 普通对象按 JSON 序列化；只有同时含 `type` 与 `raw` 的对象才当 wrapper；字符串原样。`bodyType` 决定编码 |
 | bodyType | string | `json|text|xml|urlencoded|formdata|binary` |
 | form | array/object | `[{key,value}]` 或对象，等价 urlencoded/formdata 字段 |
 | auth | object | `{type,token,username,password,key,value,in}` |
@@ -38,6 +38,9 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
   "code": null,
   "callId": "c_0123456789abcdef",
   "verdict": "passed",
+  "httpOk": true,
+  "expectedHttpFailure": false,
+  "details": null,
   "assertions": { "passed": 1, "total": 1, "results": [] },
   "historyId": "h_...",
   "project": { "id": "p_...", "name": "…" },
@@ -56,9 +59,9 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 }
 ```
 
-0.9.0 起不再同时返回顶层 `request`/`response`，请求与响应只在 `result` 内出现一次。文本正文最多 20000 字符，二进制 base64 最多 2000 字符，被截断时带 `bodyClipped: true`。`assertions[].path` 支持 `$.a.b[0]`、`$["key"]`、`*` 通配与递归 `..`，最多 1000 个匹配、深度 32；正则断言限制 pattern 512 字符、输入 20000 字符。`timeoutMs` 最小 1000、最大 120000。`send` 不跨调用保存 Cookie；需要登录态串联时用流程。`body` 现在也接受普通对象（按 JSON 序列化）与 `{type:"json",raw:"…"}` wrapper；`bodyType` 只接受 `json|text|xml|urlencoded|formdata|binary|none`，未知值返回 400 `invalid_arguments`。`callId` 在历史、live 与工具返回三处一致；`historyId` 只在历史写入成功后出现。
+0.9.0 起不再同时返回顶层 `request`/`response`，请求与响应只在 `result` 内出现一次。文本正文最多 20000 字符，二进制 base64 最多 2000 字符，被截断时带 `bodyClipped: true`。`assertions[].path` 支持 `$.a.b[0]`、`$["key"]`、`*` 通配与递归 `..`，最多 1000 个匹配、深度 32；正则断言限制 pattern 512 字符、输入 20000 字符。`timeoutMs` 最小 1000、最大 120000。`send` 不跨调用保存 Cookie；需要登录态串联时用流程。`body` 接受普通对象（按 JSON 序列化）与 `{type:"json",raw:"…"}` wrapper；只有同时带 `type` 和 `raw` 的对象才按 wrapper 处理，`{type:"json"}` 这类缺 `raw` 的对象仍按普通 JSON body。`bodyType` 只接受 `json|text|xml|urlencoded|formdata|binary|none`，未知值返回 400 `invalid_arguments`。`callId` 在历史、live 与工具返回三处一致；`historyId` 只在历史写入成功后出现。返回顶层还有 `httpOk`（仅 2xx/3xx）、`expectedHttpFailure` 与 `details`；缺变量时 `details.missing` 列出变量名。
 
-结果分两层：`httpOk` 只表示 HTTP 状态是 2xx/3xx；`verdict` 是测试结论。有断言时以断言为准——断言一条 404 通过时 `verdict=passed`、`ok=true`、`expectedHttpFailure=true`、`code=null`，即使 `httpOk=false`；断言失败时 `verdict=failed`、`ok=false`、`code=assertion_failed`。没有断言时才按 HTTP 状态判定：4xx/5xx 为 `verdict=failed`、`code=http_error`。若请求已到达服务器，`response` 仍会返回。
+结果分两层：`httpOk` 只表示 HTTP 状态是 2xx/3xx；`verdict` 是测试结论。有断言时以断言为准——断言一条 404 通过时 `verdict=passed`、`ok=true`、`expectedHttpFailure=true`、`code=null`，即使 `httpOk=false`；断言失败时 `verdict=failed`、`ok=false`、`code=assertion_failed`。没有断言时才按 HTTP 状态判定：4xx/5xx 为 `verdict=failed`、`code=http_error`。若请求已到达服务器，`response` 仍会返回。断言 `op` 只接受 `eq|neq|contains|not_contains|matches|not_matches|gt|gte|lt|lte|exists|type|length|in`；传未知操作符时 `send`/`save` 返回 400 `invalid_arguments` 并列出可用值，运行引擎对历史遗留的未知 `op` 会记为失败并给出「不支持的断言操作符」，不会静默按 `eq` 处理。
 
 | code | 含义 |
 | --- | --- |
@@ -82,11 +85,11 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 
 ## http_visual_list
 
-列项目内请求。`query` 模糊匹配名称/URL/method/purpose/expectation/tag；`tag`、`status`、`stale`（从未验证或超过 30 天）过滤；`detail` 默认 `brief`（id / name / method / url / key / tags / stats），`full` 返回完整请求。默认 50 条、上限 200。没有 `project` 时先按会话工作区找项目，找不到则列出全部项目。secret 已打码。`stats` 包含 `runs / passed / failed / lastStatus / lastMs / p95Ms / lastError / lastRunAt`。
+列项目内请求。`query` 模糊匹配名称/URL/method/purpose/expectation/tag；`tag`、`status`、`stale`（从未验证或超过 30 天）过滤；`detail` 默认 `brief`（id / name / method / url / key / tags / stats），`full` 返回完整请求。默认 50 条、上限 200。没有 `project` 时先按会话工作区找项目，找不到则列出全部项目。secret 已打码。返回含 `total`（过滤后总数）与 `truncated`（是否被 `limit` 截断），便于 agent 判断要不要收窄查询。`stats` 包含 `runs / passed / failed / lastStatus / lastMs / p95Ms / lastError / lastRunAt`。
 
 ## http_visual_flow
 
-列出、保存或运行流程。流程属于项目，步骤引用已保存请求；运行按顺序执行并持久化运行记录。0.3.0 起新资产优先用用例/套件（`http_visual_test`），`http_visual_flow` 保留为流程兼容入口。运行结果含 `runId`，可再用 `http_visual_test action=report` 取报告。
+列出、保存或运行流程。流程属于项目，步骤引用已保存请求；运行按顺序执行并持久化运行记录。0.3.0 起新资产优先用用例/套件（`http_visual_test`），`http_visual_flow` 保留为流程兼容入口。用例/套件是界面维护的回归资产，agent 可以用 `http_visual_test` 运行已有资产，但不能创建它们；需要由 agent 新建可复用测试时，用 `http_visual_flow` 保存流程。运行结果含 `runId`，可再用 `http_visual_test action=report` 取报告。
 
 | 参数 | 类型 | 说明 |
 | --- | --- | --- |
@@ -185,7 +188,8 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 ```
 
 - `action=report` 返回 JSON 报告 schemaVersion 1，含运行、项目、步骤（带 `rowId` / `rowName`）、断言、提取与变量，以及 `baseline` / `comparison` / `flake` 对比信息。
-- 目标不存在：404 `case_not_found` / `suite_not_found`；未给目标：400 `target_required`。
+- 目标不存在：404 `case_not_found` / `suite_not_found`，消息会提示先在界面创建，agent 可改用 `http_visual_flow`；未给目标：400 `target_required`。
+- `select=case` 缺 `caseId` 返回 400 `case_id_required`；`select=tag` 缺 `tag` 返回 400 `tag_required`。
 
 ## CLI：dsh-http-visual-run-suite
 

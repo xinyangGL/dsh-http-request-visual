@@ -3,10 +3,11 @@
 
 import { str, truncateText } from './util.js'
 
-const OPS = new Set([
+export const ASSERTION_OPS = [
   'eq', 'neq', 'contains', 'not_contains', 'matches', 'not_matches',
   'gt', 'gte', 'lt', 'lte', 'exists', 'type', 'length', 'in',
-])
+]
+const OPS = new Set(ASSERTION_OPS)
 
 const MAX_PATH_MATCHES = 1000
 const MAX_PATH_DEPTH = 32
@@ -281,11 +282,23 @@ export function evaluateAssertions(assertions, context) {
   for (let index = 0; index < list.length; index += 1) {
     const assertion = list[index]
     const type = str(assertion.type, '')
-    const op = OPS.has(str(assertion.op, '')) ? assertion.op : 'eq'
+    const rawOp = str(assertion.op, '')
+    // An omitted op keeps the documented default (eq); only an explicit,
+    // unknown operator is an error. Silently coercing a typo like "equals" to
+    // eq hides a broken assertion.
+    const supported = rawOp === '' || OPS.has(rawOp)
+    const op = supported ? (rawOp === '' ? 'eq' : rawOp) : 'eq'
     const expected = assertion.expected === undefined ? '' : assertion.expected
     let found = true
     let actual
     let error = null
+    if (!supported) {
+      results.push({
+        index, type, op: rawOp, expected: String(expected), actual: '',
+        passed: false, error: '不支持的断言操作符: ' + (rawOp === '' ? '(空)' : rawOp),
+      })
+      continue
+    }
     if (type === 'status') {
       actual = context.status
       results.push({

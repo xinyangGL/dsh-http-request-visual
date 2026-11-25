@@ -163,12 +163,19 @@ function parseHistorySince(raw) {
   return parsed
 }
 
+function historySearchText(entry) {
+  const request = entry.request !== null && typeof entry.request === 'object' ? entry.request : {}
+  const parts = [entry.id, entry.callId, entry.requestId, entry.url, entry.method, request.name, request.method, request.url, String(entry.status), entry.sessionId, entry.source]
+  return parts.filter((value) => typeof value === 'string').join(' ').toLowerCase()
+}
+
 function historyMatches(entry, filters) {
   if (filters.sessionId !== '' && entry.sessionId !== filters.sessionId) return false
   if (filters.callId !== '' && entry.callId !== filters.callId) return false
   if (filters.requestId !== '' && entry.requestId !== filters.requestId) return false
   if (filters.source !== '' && entry.source !== filters.source) return false
   if (filters.ok !== null && entry.ok !== filters.ok) return false
+  if (filters.q !== '' && !historySearchText(entry).includes(filters.q.toLowerCase())) return false
   if (filters.since > 0) {
     const at = Date.parse(entry.createdAt)
     if (!Number.isFinite(at) || at < filters.since) return false
@@ -296,8 +303,19 @@ export function createHandler(options = {}) {
       }
 
       if (suffix === '/bootstrap' && method === 'GET') {
-        const info = bootstrapInfo(query.get('cwd') || '')
-        writeJson(res, 200, { ...info, version: options.version || VERSION, routePrefix: ROUTE_PREFIX })
+        const cwd = query.get('cwd') || ''
+        let ensured = null
+        if (query.get('ensure') === '1' && cwd !== '') {
+          const current = resolvedProjectForCwd(cwd).project
+          if (current !== null) {
+            ensured = { project: current, created: false }
+          } else {
+            const result = await ensureProjectByCwd(cwd)
+            ensured = { project: result.project, created: result.created === true }
+          }
+        }
+        const info = bootstrapInfo(cwd)
+        writeJson(res, 200, { ...info, ensured, version: options.version || VERSION, routePrefix: ROUTE_PREFIX })
         return
       }
 
@@ -584,6 +602,7 @@ export function createHandler(options = {}) {
           callId: query.get('callId') || '',
           requestId: query.get('requestId') || '',
           source: query.get('source') || '',
+          q: (query.get('q') || '').slice(0, 200),
           ok: parseHistoryOk(query.get('ok')),
           since: parseHistorySince(query.get('since')),
         }
@@ -646,6 +665,44 @@ export function createHandler(options = {}) {
         }
         const removed = await clearHistory(projectId)
         writeJson(res, 200, { ok: true, ...removed })
+        return
+      }
+
+      match = /^\/history\/([^/]+)\/replay$/.exec(suffix)
+      if (match !== null) {
+        if (method !== 'POST') {
+          methodNotAllowed(res, 'POST')
+          return
+        }
+        const id = decodeId(match[1])
+        const body = await readJson(req)
+        const store = loadStore()
+        const entry = store.history.find((item) => item.id === id)
+        if (entry === undefined) throw new StoreError('history_not_found', '历史记录不存在: ' + id, 404)
+        const stored = entry.requestId === '' ? undefined : store.requests.find((item) => item.id === entry.requestId)
+        const options = {
+          projectRef: entry.projectId,
+          variables: body.variables,
+          environment: body.environment || body.environmentId,
+          timeoutMs: body.timeoutMs,
+          followRedirects: body.followRedirects,
+          verifyTls: body.verifyTls,
+          source: 'panel',
+          sessionId: body.sessionId || entry.sessionId || '',
+        }
+        const from = stored === undefined ? 'snapshot' : 'request'
+        const out = stored === undefined
+          ? await performSend({ ...options, request: entry.request })
+          : await performSend({ ...options, requestId: stored.id })
+        writeJson(res, 200, {
+          ok: out.result.ok,
+          result: out.result,
+          callId: out.callId,
+          historyId: out.historyId,
+          project: out.project,
+          revision: out.revision,
+          replay: { from, sourceHistoryId: entry.id, redacted: from === 'snapshot' },
+        })
         return
       }
 

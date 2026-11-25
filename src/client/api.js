@@ -43,13 +43,58 @@ function query(params) {
   return text === '' ? '' : '?' + text
 }
 
+// The host UI is a DSH page, so the plugin can ask the gateway which working
+// directory this conversation belongs to. This is a best-effort internal read:
+// older hosts, a missing token or a subagent without cwd all fall back to the
+// manual workspace picker instead of blocking the first run.
+export async function sessionCwd(sessionId = '') {
+  let sid = typeof sessionId === 'string' ? sessionId : ''
+  if (sid === '' && typeof window !== 'undefined') {
+    try {
+      const raw = window.localStorage.getItem('dsh.sessions.current')
+      const parsed = raw === null ? null : JSON.parse(raw)
+      if (parsed && typeof parsed.sessionId === 'string') sid = parsed.sessionId
+    } catch {
+      sid = ''
+    }
+  }
+  if (sid === '') return ''
+  try {
+    const res = await fetch('/api/session/list', {
+      method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        type: 'client-request',
+        rpcId: 'hv-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+        method: 'session/list',
+        payload: { args: { _request: {} } },
+      }),
+    })
+    if (!res.ok) return ''
+    const data = await res.json()
+    const items = data && data.result && data.result.value && Array.isArray(data.result.value.items)
+      ? data.result.value.items
+      : []
+    const found = items.find((item) => item && item.sessionId === sid) || null
+    if (found === null) return ''
+    if (typeof found.cwd === 'string' && found.cwd !== '') return found.cwd
+    const values = found.projections && found.projections.values
+    return values && typeof values.workingDirectory === 'string' ? values.workingDirectory : ''
+  } catch {
+    return ''
+  }
+}
+
 export const api = {
   prefix: ROUTE_PREFIX,
+  sessionCwd,
   eventsUrl(projectId) {
     return ROUTE_PREFIX + '/events' + query({ projectId })
   },
-  bootstrap(cwd) {
-    return request('/bootstrap' + query({ cwd }))
+  bootstrap(cwd, ensure = false) {
+    return request('/bootstrap' + query({ cwd, ensure: ensure ? '1' : '' }))
   },
   state(since) {
     return request('/state' + query({ since }))
@@ -107,6 +152,12 @@ export const api = {
   },
   promote(historyId, name) {
     return request('/history/' + encodeURIComponent(historyId) + '/promote', { method: 'POST', body: { name } })
+  },
+  replay(historyId, options = {}) {
+    return request('/history/' + encodeURIComponent(historyId) + '/replay', {
+      method: 'POST',
+      body: { sessionId: options.sessionId, variables: options.variables, environment: options.environment },
+    })
   },
   environments() {
     return request('/environments')

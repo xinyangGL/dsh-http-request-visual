@@ -1,5 +1,13 @@
 # 路线图
 
+## 0.12.0（已发布）
+
+- [x] 零输入首启：客户端通过 DSH session/list 读取当前会话 cwd，打开插件页即调用 `GET /bootstrap?cwd=...&ensure=1` 自动登记并选中工作区项目；读取失败回退手填
+- [x] 历史服务端搜索 `q`（URL/方法/名称/callId/requestId/状态/会话/来源）与 `POST /history/:id/replay`：优先复用已保存请求，缺失时用脱敏快照；详情抽屉一键复跑并提示新状态
+- [x] 契约加固：body wrapper 仅 `type`+`raw`，未知断言 op、非法 `bodyType`、`select=case` 缺 caseId、`select=tag` 缺 tag 均返回 `invalid_arguments`；`send` 顶层补 verdict/httpOk/expectedHttpFailure/details，`list` 返回 total/truncated
+- [x] store 韧性：读失败或 schemaVersion 过高返回 503 且保留原文件；mtime 跨进程刷新；锁带 token 与 10s 心跳且只释放自己的锁；16MB 硬上限可下探证据地板
+- [x] 117 用例、0.12.0 文档、历史/实时截图与发布包
+
 ## 0.11.0（已发布）
 
 - [x] 右侧栏新增「历史」页签：按会话、`callId`、`requestId` 筛选，`GET /history` 返回 `total`/`hasMore`

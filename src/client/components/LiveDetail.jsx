@@ -12,6 +12,21 @@ function shortId(value) {
   return text.slice(0, 9) + '…' + text.slice(-5)
 }
 
+function errorText(value) {
+  if (value === null || value === undefined) return ''
+  if (typeof value === 'string') return value
+  if (typeof value === 'object') {
+    if (typeof value.message === 'string' && value.message !== '') return value.message
+    if (typeof value.code === 'string' && value.code !== '') return value.code
+    try {
+      return JSON.stringify(value)
+    } catch {
+      return String(value)
+    }
+  }
+  return String(value)
+}
+
 function fullTime(value) {
   const at = Date.parse(typeof value === 'string' ? value : '')
   if (!Number.isFinite(at)) return ''
@@ -145,7 +160,7 @@ function AssertionList(props) {
         h('span', null, t('liveDetailExpected') + ' ' + String(row.expected === undefined ? '' : row.expected)),
         h('span', null, t('liveDetailActual') + ' ' + String(row.actual === undefined ? '' : row.actual)),
       ),
-      row.error ? h('span', { className: 'hv-detail-assert-error' }, String(row.error)) : null,
+      row.error ? h('span', { className: 'hv-detail-assert-error' }, errorText(row.error)) : null,
     )
   }))
 }
@@ -231,6 +246,14 @@ export function LiveDetail(props) {
               /* clipboard access can be denied */
             }
           } }, h(Icon, { name: 'copy', size: 11 }), t('liveDetailCopy')),
+          isHistory && typeof props.onReplay === 'function'
+            ? h('button', {
+                type: 'button',
+                className: 'hv-detail-replay',
+                disabled: props.replaying === true,
+                onClick: props.onReplay,
+              }, h(Icon, { name: 'play', size: 11 }), t(props.replaying === true ? 'liveReplaying' : 'liveReplay'))
+            : null,
         ),
         isRun ? h(Section, { title: t('liveDetailRunSteps') }, h(StepList, { steps: item.steps })) : null,
         !isRun ? h(Section, { title: t('liveDetailMeta') },
@@ -266,7 +289,7 @@ export function LiveDetail(props) {
           isHistory ? (responseBody === '' ? h(Empty, {}) : h('pre', { className: 'hv-detail-pre' }, responseBody)) : null,
         ) : null,
         !isRun ? h(Section, { title: t('liveDetailAssertions') }, h(AssertionList, { rows: assertions })) : null,
-        item.error ? h(Section, { title: t('liveDetailError') }, h('div', { className: 'hv-detail-error' }, String(item.error))) : null,
+        item.error ? h(Section, { title: t('liveDetailError') }, h('div', { className: 'hv-detail-error' }, errorText(item.error))) : null,
       ),
     ),
   )

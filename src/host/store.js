@@ -11,6 +11,7 @@ import {
   copyFileSync,
   existsSync,
   fsyncSync,
+  ftruncateSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -20,7 +21,7 @@ import {
   writeSync,
   promises as fsp,
 } from 'node:fs'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import {
@@ -1147,6 +1148,8 @@ function chmodBestEffort(file) {
 }
 
 let cache = null
+let cacheFile = ''
+let cacheMtime = 0
 let loadAttempted = false
 let lastLoadError = null
 const listeners = new Set()
@@ -1154,6 +1157,28 @@ let writeChain = Promise.resolve()
 const LOCK_RETRY_MS = 50
 const LOCK_TIMEOUT_MS = 5000
 const LOCK_STALE_MS = 30000
+const LOCK_HEARTBEAT_MS = 10000
+
+function fileMtime(file) {
+  try {
+    return statSync(file).mtimeMs
+  } catch {
+    return 0
+  }
+}
+
+function rememberCache(store) {
+  cache = store
+  cacheFile = storeFile()
+  cacheMtime = fileMtime(cacheFile)
+  loadAttempted = true
+}
+
+function cacheFresh(file, mtime) {
+  if (cache === null || cacheFile !== file) return false
+  if (mtime === 0) return cacheMtime === 0
+  return mtime === cacheMtime
+}
 
 function lockFile() {
   return storeFile() + '.lock'
@@ -1165,21 +1190,36 @@ function sleep(ms) {
 
 // The desktop host and bin/run-suite.mjs are separate processes. The in-process
 // writeChain below only serializes one of them, so every mutation also takes a
-// small file lock and reloads the store after acquiring it. A crashed writer is
+// small file lock and reloads the store after acquiring it. The lock carries a
+// token so a process can only release its own lock; a crashed writer is
 // recovered by the stale timeout instead of blocking the store forever.
+function readLock(file) {
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'))
+  } catch {
+    return null
+  }
+}
+
+function ownsLock(file, token) {
+  const parsed = readLock(file)
+  return parsed !== null && parsed.token === token
+}
+
 async function acquireStoreLock() {
   const file = lockFile()
+  const token = randomUUID()
   const started = Date.now()
   mkdirSync(dirname(file), { recursive: true })
   for (;;) {
     try {
       const fd = openSync(file, 'wx', 0o600)
       try {
-        writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now() }) + '\n')
+        writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now(), token }) + '\n')
       } finally {
         closeSync(fd)
       }
-      return file
+      return { file, token }
     } catch (error) {
       if (!error || error.code !== 'EEXIST') throw error
       let stale = false
@@ -1201,16 +1241,39 @@ async function acquireStoreLock() {
         continue
       }
       if (Date.now() - started >= LOCK_TIMEOUT_MS) {
-        throw new StoreError('store_busy', 'store 正被另一个进程写入，请稍后重试', 409)
+        throw new StoreError('store_busy', 'store 正被另一个进程写入，请稍后重试', 409, { retryAfterMs: LOCK_RETRY_MS })
       }
       await sleep(LOCK_RETRY_MS)
     }
   }
 }
 
-function releaseStoreLock(file) {
+function touchStoreLock(lock) {
+  if (!ownsLock(lock.file, lock.token)) return
+  let fd = null
   try {
-    unlinkSync(file)
+    fd = openSync(lock.file, 'r+')
+    const payload = JSON.stringify({ pid: process.pid, at: Date.now(), token: lock.token }) + '\n'
+    writeSync(fd, payload)
+    ftruncateSync(fd, Buffer.byteLength(payload, 'utf8'))
+  } catch {
+    /* a heartbeat write is best effort */
+  } finally {
+    if (fd !== null) {
+      try {
+        closeSync(fd)
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+}
+
+function releaseStoreLock(lock) {
+  if (lock === null || lock === undefined) return
+  if (!ownsLock(lock.file, lock.token)) return
+  try {
+    unlinkSync(lock.file)
   } catch {
     /* best effort */
   }
@@ -1221,26 +1284,24 @@ export function lastStoreError() {
 }
 
 export function loadStore(options = {}) {
-  if (cache !== null && options.reload !== true) return cache
-  if (loadAttempted && cache !== null && options.reload !== true) return cache
+  const file = storeFile()
+  const mtime = fileMtime(file)
+  if (cache !== null && options.reload !== true && cacheFresh(file, mtime)) return cache
   loadAttempted = true
   lastLoadError = null
-  const file = storeFile()
   if (existsSync(file)) {
     try {
-      cache = readStoreFile(file)
+      const next = readStoreFile(file)
+      rememberCache(next)
       return cache
     } catch (error) {
       lastLoadError = String(error && error.message ? error.message : error)
-      const corrupt = file + '.corrupt-' + Date.now()
-      try {
-        renameSync(file, corrupt)
-        noteNotice({ code: 'store_corrupt', message: 'store.json 无法解析，已另存为 ' + corrupt })
-      } catch {
-        noteNotice({ code: 'store_corrupt', message: 'store.json 无法解析且无法改名' })
-      }
-      cache = emptyStore()
-      return cache
+      const unsupported = /unsupported store schemaVersion/i.test(lastLoadError)
+      const code = unsupported ? 'store_schema_unsupported' : 'store_unreadable'
+      const message = unsupported
+        ? 'store.json 的 schemaVersion 高于本插件支持的版本，请升级插件；原文件已保留'
+        : 'store.json 无法读取，原文件已保留，请检查文件权限或内容'
+      throw new StoreError(code, message, 503, { path: file, reason: lastLoadError })
     }
   }
   const legacy = legacyStoreFile()
@@ -1255,7 +1316,7 @@ export function loadStore(options = {}) {
         } catch {
           noteNotice({ code: 'legacy_backup_failed', message: '无法备份 v1 store' })
         }
-        cache = result.store
+        rememberCache(result.store)
         persistSync(cache)
         noteNotice({ code: 'migrated_v1', message: '已从发包台 v1 导入数据' })
         return cache
@@ -1266,6 +1327,8 @@ export function loadStore(options = {}) {
     }
   }
   cache = emptyStore()
+  cacheFile = file
+  cacheMtime = 0
   return cache
 }
 
@@ -1280,21 +1343,27 @@ function persistSync(store) {
 export async function saveStore(store) {
   store.updatedAt = nowIso()
   await persist(store)
-  cache = store
+  rememberCache(store)
   return store
 }
 
 export function saveStoreSync(store) {
   store.updatedAt = nowIso()
   persistSync(store)
-  cache = store
+  rememberCache(store)
   return store
 }
 
 // The store is a single JSON document. A soft cap keeps writes bounded; the
 // oldest evidence is trimmed first, but a minimum is retained so the panel
 // never becomes empty. A hard cap rejects the write instead of growing forever.
-export function trimStoreForSize(store, maxBytes = MAX_STORE_BYTES) {
+export function trimStoreForSize(store, maxBytes = MAX_STORE_BYTES, options = {}) {
+  // The soft cap keeps at least a small evidence floor. When the caller is
+  // rescuing a store that has already crossed the hard cap, the floor must not
+  // make the next write fail forever, so it can be dropped to zero.
+  const belowFloor = options.allowBelowFloor === true
+  const minHistory = belowFloor ? 0 : MIN_HISTORY
+  const minRuns = belowFloor ? 0 : MIN_RUNS
   const size = () => Buffer.byteLength(JSON.stringify(store), 'utf8')
   let removedHistory = 0
   let removedRuns = 0
@@ -1304,13 +1373,13 @@ export function trimStoreForSize(store, maxBytes = MAX_STORE_BYTES) {
   const oldestRun = () => store.flowRuns
     .slice()
     .sort((a, b) => String(a.startedAt || a.createdAt || '').localeCompare(String(b.startedAt || b.createdAt || '')))[0]
-  while (size() > maxBytes && store.history.length > MIN_HISTORY) {
+  while (size() > maxBytes && store.history.length > minHistory) {
     const oldest = oldestHistory()
     if (!oldest) break
     store.history = store.history.filter((entry) => entry !== oldest)
     removedHistory += 1
   }
-  while (size() > maxBytes && store.flowRuns.length > MIN_RUNS) {
+  while (size() > maxBytes && store.flowRuns.length > minRuns) {
     const oldest = oldestRun()
     if (!oldest) break
     store.flowRuns = store.flowRuns.filter((run) => run !== oldest)
@@ -1323,6 +1392,8 @@ export function trimStoreForSize(store, maxBytes = MAX_STORE_BYTES) {
 export function mutate(worker, meta = {}) {
   const run = async () => {
     const lock = await acquireStoreLock()
+    const heartbeat = setInterval(() => touchStoreLock(lock), LOCK_HEARTBEAT_MS)
+    if (typeof heartbeat.unref === 'function') heartbeat.unref()
     try {
       // Re-read after the lock: another process may have written since this
       // process last loaded the store.
@@ -1334,9 +1405,25 @@ export function mutate(worker, meta = {}) {
       draft.updatedAt = nowIso()
       pruneHistory(draft)
       pruneRuns(draft)
-      const trimmed = trimStoreForSize(draft, MAX_STORE_BYTES)
+      let trimmed = trimStoreForSize(draft, MAX_STORE_BYTES)
       if (trimmed.bytes > HARD_STORE_BYTES) {
-        throw new StoreError('store_too_large', 'store 超过 16MB 上限，请先清理历史或运行记录', 413)
+        const rescued = trimStoreForSize(draft, HARD_STORE_BYTES, { allowBelowFloor: true })
+        trimmed = {
+          ...rescued,
+          removedHistory: trimmed.removedHistory + rescued.removedHistory,
+          removedRuns: trimmed.removedRuns + rescued.removedRuns,
+        }
+      }
+      if (trimmed.bytes > HARD_STORE_BYTES) {
+        throw new StoreError('store_too_large', 'store 超过 16MB 上限，且没有可继续裁剪的历史或运行记录', 413, {
+          bytes: trimmed.bytes,
+          limit: HARD_STORE_BYTES,
+          removedHistory: trimmed.removedHistory,
+          removedRuns: trimmed.removedRuns,
+        })
+      }
+      if (!ownsLock(lock.file, lock.token)) {
+        throw new StoreError('store_busy', 'store 锁已被另一个进程接管，请重试', 409)
       }
       await saveStore(draft)
       const event = {
@@ -1348,6 +1435,7 @@ export function mutate(worker, meta = {}) {
       emit(event)
       return value === undefined ? { revision: draft.revision } : value
     } finally {
+      clearInterval(heartbeat)
       releaseStoreLock(lock)
     }
   }
@@ -1426,6 +1514,8 @@ export function appendHistory(store, entry) {
 
 export function resetStoreForTests(nextStore) {
   cache = nextStore === undefined ? null : clone(nextStore)
+  cacheFile = nextStore === undefined ? '' : storeFile()
+  cacheMtime = 0
   loadAttempted = nextStore !== undefined
   lastLoadError = null
   notices.length = 0

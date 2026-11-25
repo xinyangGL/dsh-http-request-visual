@@ -162,6 +162,22 @@ test('projects are created once per workspace path', async () => {
   assert.equal(again.json.project.id, projectId)
 })
 
+test('bootstrap can ensure a workspace project once', async () => {
+  const ensureWorkspace = path.join(root, 'ensure-workspace')
+  fs.mkdirSync(ensureWorkspace, { recursive: true })
+  const first = await call('/bootstrap?cwd=' + encodeURIComponent(ensureWorkspace) + '&ensure=1')
+  assert.equal(first.status, 200)
+  assert.ok(first.json.resolved.project)
+  assert.equal(first.json.ensured.created, true)
+  assert.equal(first.json.ensured.project.id, first.json.resolved.project.id)
+  const second = await call('/bootstrap?cwd=' + encodeURIComponent(ensureWorkspace) + '&ensure=1')
+  assert.equal(second.status, 200)
+  assert.equal(second.json.ensured.created, false)
+  assert.equal(second.json.ensured.project.id, first.json.ensured.project.id)
+  const plain = await call('/bootstrap?cwd=' + encodeURIComponent(ensureWorkspace))
+  assert.equal(plain.json.resolved.project.id, first.json.ensured.project.id)
+})
+
 test('environment secrets are masked on read', async () => {
   const created = await call('/environments', {
     method: 'POST',
@@ -515,12 +531,47 @@ test('history filters by session, call id and outcome', async () => {
   assert.ok(failures.json.history.some((entry) => entry.id === failed.historyId))
   assert.equal(failures.json.history.every((entry) => entry.ok === false), true)
 
+  const byQuery = await call('/history?projectId=' + projectId + '&q=SMOKE')
+  assert.equal(byQuery.status, 200)
+  assert.ok(byQuery.json.history.length >= 1)
+  assert.equal(byQuery.json.history.every((entry) => JSON.stringify(entry.request).toLowerCase().includes('smoke') || String(entry.id).toLowerCase().includes('smoke')), true)
+  const noMatch = await call('/history?projectId=' + projectId + '&q=no-such-history-text')
+  assert.equal(noMatch.status, 200)
+  assert.equal(noMatch.json.history.length, 0)
+
   const badOk = await call('/history?ok=maybe')
   assert.equal(badOk.status, 400)
   assert.equal(badOk.json.code, 'invalid_ok')
   const badSince = await call('/history?since=not-a-date')
   assert.equal(badSince.status, 400)
   assert.equal(badSince.json.code, 'invalid_since')
+})
+
+test('history replay reuses saved requests and falls back to snapshots', async () => {
+  const sent = await call('/send', { method: 'POST', body: { requestId } })
+  assert.equal(sent.status, 200)
+  const before = targetHits.json
+  const replayed = await call('/history/' + sent.json.historyId + '/replay', { method: 'POST', body: { sessionId: 's-replay' } })
+  assert.equal(replayed.status, 200)
+  assert.equal(replayed.json.ok, true)
+  assert.equal(replayed.json.replay.from, 'request')
+  assert.equal(replayed.json.replay.redacted, false)
+  assert.equal(replayed.json.replay.sourceHistoryId, sent.json.historyId)
+  assert.notEqual(replayed.json.historyId, sent.json.historyId)
+  assert.equal(targetHits.json, before + 1)
+
+  const snapshotSend = await call('/send', { method: 'POST', body: { projectId, request: { method: 'GET', url: targetBase + '/json?snapshot=1' } } })
+  assert.equal(snapshotSend.status, 200)
+  const beforeSnapshot = targetHits.json
+  const snapshot = await call('/history/' + snapshotSend.json.historyId + '/replay', { method: 'POST', body: {} })
+  assert.equal(snapshot.status, 200)
+  assert.equal(snapshot.json.replay.from, 'snapshot')
+  assert.equal(snapshot.json.replay.redacted, true)
+  assert.equal(targetHits.json, beforeSnapshot + 1)
+
+  const missing = await call('/history/h_missing/replay', { method: 'POST', body: {} })
+  assert.equal(missing.status, 404)
+  assert.equal(missing.json.code, 'history_not_found')
 })
 
 test('evidence export scopes calls and masks secrets', async () => {

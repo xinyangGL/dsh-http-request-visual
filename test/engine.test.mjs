@@ -28,6 +28,28 @@ test('regex assertions reject oversized patterns instead of running them', () =>
   assert.equal(result.passed, 0)
   assert.equal(result.total, 1)
 })
+
+test('unknown assertion operators fail with a clear message', () => {
+  const result = assertions.evaluateAssertions(
+    [{ type: 'status', op: 'equals', expected: '200' }],
+    { status: 200, headers: [], bodyText: 'ok', ms: 1 },
+  )
+  assert.equal(result.passed, 0)
+  assert.equal(result.total, 1)
+  assert.equal(result.results[0].passed, false)
+  assert.match(result.results[0].error, /不支持的断言操作符/)
+})
+
+test('an omitted assertion operator still defaults to eq', () => {
+  const result = assertions.evaluateAssertions(
+    [{ type: 'status', expected: '200' }, { type: 'json', path: '$.ok', expected: 'true' }],
+    { status: 200, headers: [], bodyText: '{"ok":true}', ms: 1 },
+  )
+  assert.equal(result.passed, 2)
+  assert.equal(result.total, 2)
+  assert.equal(result.results[0].op, 'eq')
+  assert.equal(result.results[1].op, 'eq')
+})
 const crossHeaders = { authorization: '' }
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1')

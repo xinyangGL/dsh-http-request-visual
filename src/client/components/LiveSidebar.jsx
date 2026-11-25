@@ -279,6 +279,7 @@ export function LiveSidebar(props) {
   const [historyQuery, setHistoryQuery] = useState('')
   const [historyFilter, setHistoryFilter] = useState('')
   const [historyReload, setHistoryReload] = useState(0)
+  const [replaying, setReplaying] = useState(false)
   const [notice, setNotice] = useState('')
   const undoTimerRef = useRef(null)
   const noticeTimerRef = useRef(null)
@@ -318,6 +319,7 @@ export function LiveSidebar(props) {
     if (!allSessions && sessionId !== '') filters.sessionId = sessionId
     if (historyFilter.startsWith('c_')) filters.callId = historyFilter
     else if (historyFilter.startsWith('r_')) filters.requestId = historyFilter
+    else if (historyFilter !== '') filters.q = historyFilter
     setHistory((previous) => ({ ...previous, loading: true, error: '' }))
     api.history(projectId, 100, filters).then((data) => {
       if (!alive) return
@@ -348,13 +350,7 @@ export function LiveSidebar(props) {
     if (noticeTimerRef.current !== null) clearTimeout(noticeTimerRef.current)
   }, [])
 
-  const historyRows = history.entries.filter((entry) => {
-    const query = historyFilter
-    if (query === '' || query.startsWith('c_') || query.startsWith('r_')) return true
-    const request = entry.request !== null && typeof entry.request === 'object' ? entry.request : {}
-    const haystack = [entry.id, entry.callId, entry.requestId, entry.url, request.name]
-    return haystack.some((value) => typeof value === 'string' && value.toLowerCase().includes(query.toLowerCase()))
-  })
+  const historyRows = history.entries
 
   const showNotice = (text) => {
     setNotice(text)
@@ -455,6 +451,24 @@ export function LiveSidebar(props) {
   }
 
   const onRefresh = () => setHistoryReload((value) => value + 1)
+
+  const onReplay = async (entry) => {
+    if (replaying) return
+    setReplaying(true)
+    try {
+      const out = await api.replay(entry.id, { sessionId: allSessions ? '' : sessionId })
+      const replayStatus = out && out.result && out.result.response ? out.result.response.status : undefined
+      const status = replayStatus !== undefined && replayStatus !== null ? String(replayStatus) : '—'
+      const suffix = out && out.replay && out.replay.redacted === true ? ' · ' + t('liveReplaySnapshot') : ''
+      showNotice(t('liveReplayed', { status }) + suffix)
+      setDetail(null)
+      onRefresh()
+    } catch (error) {
+      showNotice(t('liveReplayFailed') + (error && error.message ? ': ' + error.message : ''))
+    } finally {
+      setReplaying(false)
+    }
+  }
 
   const switchTab = (next) => {
     setTab(next)
@@ -655,6 +669,11 @@ export function LiveSidebar(props) {
     ),
     tab !== 'live' || clearError === '' ? null : h('div', { className: 'hv-live-clear-error' }, clearError),
     notice ? h('div', { className: 'hv-live-notice', role: 'status' }, notice) : null,
-    detail === null ? null : h(LiveDetail, { detail, onClose: closeDetail }),
+    detail === null ? null : h(LiveDetail, {
+      detail,
+      onClose: closeDetail,
+      onReplay: detail.type === 'history' ? () => onReplay(detail.item) : null,
+      replaying,
+    }),
   )
 }

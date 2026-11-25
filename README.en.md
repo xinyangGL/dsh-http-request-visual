@@ -4,7 +4,7 @@ Visual HTTP request testing for DeepSeek Harness. Requests get names, spaces fol
 
 ## Screenshots
 
-![Live requests: history, evidence detail and an expected 404](docs/marketplace-live-011.png)
+![Live requests: history, evidence detail and replay](docs/marketplace-live-012.png)
 
 ![Request workbench](docs/marketplace-requests.png)
 
@@ -18,14 +18,14 @@ dsh plugin --profile desktop add link:C:/workspace/dsh-http-request-visual
 
 # or from a packed tarball (use an absolute path; the command runs in the profile directory)
 npm pack
-dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.11.0.tgz
+dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.12.0.tgz
 ```
 
-Restart the web UI, then open **API Bench** in the sidebar. Requires DSH >= 0.2.2-rc.5; verified against the installed desktop 0.2.2-rc.5. Since 0.6.0, agent tool calls also expand the native DSH right sidebar and open its **Live requests** tab; since 0.6.1 the panel follows the DSH light/dark theme, and Clear lives in the panel header. Since 0.7.0 the React Flow business-graph canvas is gone; flow editing, run timelines and run history remain. Since 0.8.0 a resident **Live requests** action sits in the session header, the panel switches between this session and all sessions, and agent flow steps can pass an inline request; flow runs also stream into the panel. Since 0.8.1 the first `http_visual_context` call registers a new workspace automatically, and the plugin page prefers the project of the latest agent activity. Since 0.8.2 `send` returns `ok=false` with `assertion_failed` when assertions fail, environment secrets are masked on read, flow extraction can use a sensitive response header, cross-origin redirects drop credentials, and the live panel auto-opens only once per session. Since 0.9.0 the live panel shows its connection state and a current-call elapsed bar, clearing the feed is undoable for eight seconds, flow runs share an in-memory cookie jar, flow steps accept timeout/TLS/redirect/retry options, JSON paths support wildcards and recursive descent, `send` returns one compact result, and `flow` defaults to `verbosity=summary` without bodies. Since 0.10.0 every send carries a `callId` and `historyId`, live events are published only after the history entry is written (`persisted`), and the panel shows assertion counts, absolute time and an explicit "not recorded" state; expected 4xx responses render as amber instead of red. `send` accepts object bodies, writes require the plugin header and a local Host, and the store uses a cross-process lock. Since 0.11.0 the panel has a **History** tab with `callId` / `requestId` / session filters, a detail drawer for request, response and assertion evidence, and one-click JSON export; the page and the sidebar share one SSE connection with exponential backoff, and store writes are asynchronous with an 8MB soft cap (oldest history and runs trimmed, 50/20 minimum) and a 16MB hard limit.
+Restart the web UI, then open **API Bench** in the sidebar. Requires DSH >= 0.2.2-rc.5; verified against the installed desktop 0.2.2-rc.5. Since 0.6.0, agent tool calls also expand the native DSH right sidebar and open its **Live requests** tab; since 0.6.1 the panel follows the DSH light/dark theme, and Clear lives in the panel header. Since 0.7.0 the React Flow business-graph canvas is gone; flow editing, run timelines and run history remain. Since 0.8.0 a resident **Live requests** action sits in the session header, the panel switches between this session and all sessions, and agent flow steps can pass an inline request; flow runs also stream into the panel. Since 0.8.1 the first `http_visual_context` call registers a new workspace automatically, and the plugin page prefers the project of the latest agent activity. Since 0.8.2 `send` returns `ok=false` with `assertion_failed` when assertions fail, environment secrets are masked on read, flow extraction can use a sensitive response header, cross-origin redirects drop credentials, and the live panel auto-opens only once per session. Since 0.9.0 the live panel shows its connection state and a current-call elapsed bar, clearing the feed is undoable for eight seconds, flow runs share an in-memory cookie jar, flow steps accept timeout/TLS/redirect/retry options, JSON paths support wildcards and recursive descent, `send` returns one compact result, and `flow` defaults to `verbosity=summary` without bodies. Since 0.10.0 every send carries a `callId` and `historyId`, live events are published only after the history entry is written (`persisted`), and the panel shows assertion counts, absolute time and an explicit "not recorded" state; expected 4xx responses render as amber instead of red. `send` accepts object bodies, writes require the plugin header and a local Host, and the store uses a cross-process lock. Since 0.11.0 the panel has a **History** tab with `callId` / `requestId` / session filters, a detail drawer for request, response and assertion evidence, and one-click JSON export; the page and the sidebar share one SSE connection with exponential backoff, and store writes are asynchronous with an 8MB soft cap (oldest history and runs trimmed, 50/20 minimum) and a 16MB hard limit. Since 0.12.0 the plugin resolves the current conversation workspace from DSH and creates/selects its project on first open; History adds server-side keyword search and **Replay this call** (saved request when available, redacted snapshot otherwise). Unknown assertion operators, invalid body types and a missing `caseId` for `select=case` return `invalid_arguments`, `send` also returns top-level `verdict` / `httpOk` / `expectedHttpFailure` / `details`, and `list` returns `total` / `truncated`. Store read failures return 503 without touching the original file; the lock carries a token and heartbeat, and the 16MB cap may trim below the evidence floor instead of rejecting forever.
 
 ## First request
 
-1. Pick the auto-created project (named after the workspace) or press **+** and enter a path.
+1. The plugin opens on the project for the current conversation workspace and creates it on first use; switch projects or add a path from the dropdown.
 2. **New request** → paste a URL → **Send**.
 3. Status, timing, size, headers, body and assertions appear below.
 4. **Save** stores it in the project.
@@ -69,7 +69,7 @@ Cases and suites reuse the same run engine and run records as flows; agents can 
 4. The panel defaults to the current DSH session and can switch to **All sessions** to include other sessions and subagents; **Clear** follows that scope and asks the host to delete only those in-memory events via `DELETE /live`. Events live in memory (latest 120) and disappear when the host restarts.
 5. Since 0.9.0 the live pill distinguishes connecting, live, reconnecting, polling and offline; a current-call bar shows the running method, name and elapsed seconds, and Clear can be undone for eight seconds.
 6. Since 0.10.0 each direct-request node carries a short `callId` and `historyId` so the same call can be found in history; flow-run nodes are marked "not recorded" when the write fails. Assertions show passed/total, failures render up to two lines with a copy action. Expected 4xx responses (for example a 404 assertion) render as amber "expected 4xx · assertions passed".
-7. Since 0.11.0 the header switches between **Live** and **History**. History filters by `callId`, `requestId` and session; a row opens a detail drawer with request/response headers and bodies, assertion expected/actual and errors. Copy the evidence or export the current scope as JSON; live nodes open the same drawer for metadata.
+7. Since 0.11.0 the header switches between **Live** and **History**. History filters by `callId`, `requestId` and session; a row opens a detail drawer with request/response headers and bodies, assertion expected/actual and errors. Copy the evidence or export the current scope as JSON; live nodes open the same drawer for metadata. Since 0.12.0 keyword search runs on the host across URL, method, name, `callId` and `requestId`, and the detail drawer adds **Replay this call**: it reuses the saved request when it still exists and otherwise replays the redacted history snapshot, then reports the new HTTP status.
 
 ## Spaces and flows
 
@@ -88,7 +88,7 @@ Flows are not a low-code workflow platform: no conditions, branches or parallel/
 - Bodies: JSON, text, XML, urlencoded, formdata, binary.
 - Auth: Bearer, Basic, API key in header or query.
 - Assertions: status / JSON path / body / header / time.
-- History per project (200 entries, 4KB response samples, `agent` or `panel` badge) with `callId` / `requestId` / session filters and a JSON evidence export (`GET /evidence`).
+- History per project (200 entries, 4KB response samples, `agent` or `panel` badge) with `callId` / `requestId` / session filters, server-side keyword search, one-click replay and a JSON evidence export (`GET /evidence`).
 - cURL import/export, Postman Collection v2 import.
 - Ordered flows over saved requests: step-level variables, extra assertions, delay, timeout, TLS/redirect options, fixed retries, stop-on-failure, a per-run cookie jar, cross-step variable extraction and persisted run timelines (request, response, assertions, extracted values, errors).
 - Cases and suites: a case is one request plus assertions, extraction and variables; a suite is ordered case or request steps with run-all, failed-only, tag selection and stop-on-failure. All three targets share one run engine.
@@ -98,16 +98,16 @@ Flows are not a low-code workflow platform: no conditions, branches or parallel/
 - Memory on requests, cases and suites: `key`, `tags`, `status`, `notes` and `lastVerifiedAt` (written only by passing runs); the project memory summary lists recent changes, failures and stale assets.
 - Memory suggestions: missing stable keys and tags are proposed from method, path and name, then applied one at a time after confirmation; nothing is written automatically.
 - Flow run timeline: every run persists each step's request, response, assertions, extracted values and error; live runs append steps, and **Run history** reopens any of the latest 20 snapshots without resending.
-- **Live requests in the native right sidebar**: agent tool calls expand a companion panel with request and run-step metadata, connection state, a current-call elapsed bar, a call id and history id on direct requests, an explicit not-recorded state, assertion counts, amber expected-4xx results, per-session or all-session scope, undoable clear, redaction before publishing, and no persistence. Since 0.11.0 the same panel has a History tab, a detail drawer and JSON evidence export, and the page shares one SSE connection.
+- **Live requests in the native right sidebar**: agent tool calls expand a companion panel with request and run-step metadata, connection state, a current-call elapsed bar, a call id and history id on direct requests, an explicit not-recorded state, assertion counts, amber expected-4xx results, per-session or all-session scope, undoable clear, redaction before publishing, and no persistence. Since 0.11.0 the same panel has a History tab, a detail drawer and JSON evidence export, and the page shares one SSE connection. Since 0.12.0 history search runs on the host and a detail row can be replayed from its saved request or redacted snapshot.
 - Secrets are masked in every read path; store file is 0600.
 
 ## Agent tools
 
 | Tool | Purpose |
 | --- | --- |
-| `http_visual_send` | Send by `requestId` or inline, record history, return one compact `result` (body capped at 20000 characters) plus `callId`, `historyId` and `verdict` |
+| `http_visual_send` | Send by `requestId` or inline, record history, return one compact `result` (body capped at 20000 characters) plus `callId`, `historyId`, `verdict`, `httpOk`, `expectedHttpFailure` and `details` |
 | `http_visual_save` | Save a request with key / tags / status / notes and create / update / upsert; duplicate name or key returns 409 |
-| `http_visual_list` | List requests, filter by tag / status / stale; brief fields by default |
+| `http_visual_list` | List requests, filter by tag / status / stale; brief fields plus `total` / `truncated` |
 | `http_visual_flow` | List, save or run a flow; `verbosity` defaults to summary without bodies; returns per-step results, extracted variables and failure reasons |
 | `http_visual_context` | Project memory summary: counts, tags, recent changes/failures, stale assets and suggestions (≤2KB) |
 | `http_visual_test` | Run, list or report cases and suites; summary returns counts plus the first failure, report is JSON |
@@ -116,7 +116,7 @@ See [docs/TOOLS.md](docs/TOOLS.md) for the full contract and error codes, and [d
 
 ## Data
 
-`~/.dsh/http-request-visual/store.json` (override with `DSH_HTTP_VISUAL_DIR`). The plugin migrates the old `~/.dsh/postman-desktop/store.json` once and keeps a `.v1.bak` copy; schema v4→v5 keeps a `.v4.bak` before adding cases, suites and memory fields. Writes are atomic and asynchronous; an 8MB soft cap trims the oldest history (minimum 50) and runs (minimum 20), and a 16MB hard cap returns 413 `store_too_large`. No telemetry, no network calls except the requests you send.
+`~/.dsh/http-request-visual/store.json` (override with `DSH_HTTP_VISUAL_DIR`). The plugin migrates the old `~/.dsh/postman-desktop/store.json` once and keeps a `.v1.bak` copy; schema v4→v5 keeps a `.v4.bak` before adding cases, suites and memory fields. Writes are atomic and asynchronous; an 8MB soft cap trims the oldest history (minimum 50) and runs (minimum 20), and a 16MB hard cap may trim below those floors before returning 413 `store_too_large`. An unreadable file or a newer schema returns 503 (`store_unreadable` / `store_schema_unsupported`) and keeps the original file. The store lock carries a token and a 10s heartbeat. No telemetry, no network calls except the requests you send.
 
 ## Development
 
@@ -127,7 +127,7 @@ npm test
 npm run smoke
 ```
 
-Host code lives in `src/host/`, the panel in `src/client/` (bundled to `client.js` by esbuild). The only build dependency is esbuild; the bundle is about 255KB, and installs never build it.
+Host code lives in `src/host/`, the panel in `src/client/` (bundled to `client.js` by esbuild). The only build dependency is esbuild; the bundle is about 258KB, and installs never build it.
 
 ## License
 

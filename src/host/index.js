@@ -31,6 +31,7 @@ import {
 } from './flows.js'
 import { CLIENT_ID, ROUTE_PREFIX, VERSION } from './version.js'
 import { findProject } from './projects.js'
+import { ASSERTION_OPS } from './assertions.js'
 
 export const name = CLIENT_ID
 export const inject = ['tools']
@@ -91,6 +92,17 @@ function rowsFromObject(value) {
   }))
 }
 
+function assertAssertions(input) {
+  if (!Array.isArray(input)) return
+  for (const item of input) {
+    if (item === null || typeof item !== 'object') continue
+    const op = typeof item.op === 'string' ? item.op.trim() : ''
+    if (op !== '' && !ASSERTION_OPS.includes(op)) {
+      throw new StoreError('invalid_arguments', '不支持的断言操作符: ' + op + '（可用 ' + ASSERTION_OPS.join('、') + '）', 400)
+    }
+  }
+}
+
 function bodyFromArgs(args) {
   const requested = typeof args.bodyType === 'string' ? args.bodyType : ''
   if (requested !== '' && !BODY_TYPES.includes(requested)) {
@@ -100,7 +112,7 @@ function bodyFromArgs(args) {
   // object, and occasionally a plain JSON object. All three are normalized here
   // so a valid-looking call is never silently sent with an empty body.
   const wrapper = bodyObject(args.body)
-  const wrapped = wrapper !== null && typeof wrapper.type === 'string'
+  const wrapped = wrapper !== null && typeof wrapper.type === 'string' && Object.prototype.hasOwnProperty.call(wrapper, 'raw')
   const wrappedType = wrapped ? wrapper.type : ''
   if (wrapped && !BODY_TYPES.includes(wrappedType)) {
     throw new StoreError('invalid_arguments', 'body.type 不支持: ' + wrappedType, 400)
@@ -136,6 +148,7 @@ function bodyFromArgs(args) {
 }
 
 function buildRequest(args, fallbackName) {
+  assertAssertions(args.assertions)
   const body = bodyFromArgs(args)
   return {
     name: String(args.name || fallbackName || '').trim(),
@@ -160,6 +173,7 @@ function buildRequest(args, fallbackName) {
 }
 
 function buildPatch(args) {
+  assertAssertions(args.assertions)
   const patch = {}
   if (typeof args.method === 'string' && args.method !== '') patch.method = args.method
   if (typeof args.url === 'string' && args.url !== '') patch.url = args.url
@@ -219,7 +233,10 @@ function formatSend(value) {
   } else {
     lines.push('请求失败: [' + String(result.code || value.code || 'error') + '] ' + String(result.message || value.error || ''))
     if (result.error && typeof result.error === 'object' && result.error.message) lines.push(String(result.error.message))
-    if (Array.isArray(result.error && result.error.missing)) lines.push('缺失变量: ' + result.error.missing.join(', '))
+    const missing = result.details && Array.isArray(result.details.missing)
+      ? result.details.missing
+      : (Array.isArray(result.error && result.error.missing) ? result.error.missing : [])
+    if (missing.length > 0) lines.push('缺失变量: ' + missing.join(', '))
   }
   if (result.assertions && result.assertions.total > 0) {
     lines.push('断言: ' + result.assertions.passed + '/' + result.assertions.total + ' 通过')
@@ -352,6 +369,10 @@ function makeSendTool(ctx) {
         assertions: { type: 'object' },
         callId: { type: 'string' },
         historyId: { type: 'string' },
+        verdict: {},
+        httpOk: { type: 'boolean' },
+        expectedHttpFailure: { type: 'boolean' },
+        details: {},
         project: { type: 'object' },
         revision: { type: 'integer' },
         savedRequest: {},
@@ -394,6 +415,10 @@ function makeSendTool(ctx) {
           assertions: result.assertions,
           callId: out.callId,
           historyId: out.historyId,
+          verdict: result.verdict || null,
+          httpOk: result.httpOk === true,
+          expectedHttpFailure: result.expectedHttpFailure === true,
+          details: result.details || null,
           project: out.project,
           revision: out.revision,
           savedRequest: out.savedRequest,
@@ -512,6 +537,7 @@ function makeListTool(ctx) {
       schema: outputObject({
         projectId: {},
         total: { type: 'integer' },
+        truncated: { type: 'boolean' },
         requests: { type: 'array', items: { type: 'object' } },
       }),
       render: renderSummary,
@@ -537,11 +563,11 @@ function makeListTool(ctx) {
         const limit = Math.max(1, Math.min(Number(args.limit) || 50, 200))
         const staleBefore = Date.now() - 30 * 24 * 60 * 60 * 1000
         const raw = listRequests(projectId, typeof args.query === 'string' ? args.query : '', 200)
-        const requests = raw
+        const filtered = raw
           .filter((request) => typeof args.tag !== 'string' || args.tag === '' || (request.tags || []).includes(args.tag))
           .filter((request) => typeof args.status !== 'string' || args.status === '' || request.status === args.status)
           .filter((request) => args.stale !== true || request.lastVerifiedAt === '' || Date.parse(request.lastVerifiedAt) < staleBefore)
-          .slice(0, limit)
+        const requests = filtered.slice(0, limit)
         const lines = []
         lines.push(projectId !== '' ? '项目 ' + projectName + ' 的接口（' + requests.length + '）' : '全部接口（' + requests.length + '）')
         for (const request of requests) {
@@ -571,7 +597,8 @@ function makeListTool(ctx) {
         return {
           ok: true,
           projectId: projectId || null,
-          total: requests.length,
+          total: filtered.length,
+          truncated: filtered.length > requests.length,
           requests: view,
           summary: lines.join('\n'),
         }
@@ -672,6 +699,7 @@ async function flowStepsFromArgs(args, store, projectId, context = {}) {
       }
     }
     if (requestId === null) throw new StoreError('request_required', '步骤 ' + position + ' 需要 requestId 或 request 对象', 400)
+    assertAssertions(raw.assertions)
     steps.push({
       requestId,
       name: typeof raw.name === 'string' ? raw.name : '',
@@ -1009,7 +1037,7 @@ function makeTestTool(ctx) {
   return {
     name: 'http_visual_test',
     description:
-      '运行或查看「接口台」的用例/套件测试。action=run 运行套件（select=all|failed|tag|case）或用例；action=list 列出最近运行；action=report 取 JSON 报告。默认 verbosity=summary 只返回计数与首个失败步骤，避免把完整响应体塞进上下文。',
+      '运行或查看「接口台」的用例/套件测试。action=run 运行套件（select=all|failed|tag|case）或用例；action=list 列出最近运行；action=report 取 JSON 报告。默认 verbosity=summary 只返回计数与首个失败步骤，避免把完整响应体塞进上下文。用例/套件是界面里维护的回归资产；agent 需要新建可复用测试时用 http_visual_flow 保存并运行流程，不要假设本工具能创建用例或套件。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -1066,12 +1094,18 @@ function makeTestTool(ctx) {
         if (typeof args.case === 'string' && args.case.trim() !== '') {
           const needle = args.case.trim().toLowerCase()
           const found = listCases(projectId, '', 200).find((item) => item.id === args.case || (item.key || '').toLowerCase() === needle || item.name.toLowerCase() === needle)
-          if (found === undefined) return failure(new StoreError('case_not_found', '用例不存在: ' + args.case, 404))
+          if (found === undefined) return failure(new StoreError('case_not_found', '用例不存在: ' + args.case + '；用例需先在界面创建，agent 可改用 http_visual_flow 运行流程', 404))
           out = await runCase({ caseId: found.id, environment: args.environment, source: 'agent', sessionId: sessionIdOf(exec) })
         } else if (typeof args.suite === 'string' && args.suite.trim() !== '') {
+          if (args.select === 'case' && (typeof args.caseId !== 'string' || args.caseId.trim() === '')) {
+            return failure(new StoreError('case_id_required', 'select=case 需要 caseId', 400))
+          }
+          if (args.select === 'tag' && (typeof args.tag !== 'string' || args.tag.trim() === '')) {
+            return failure(new StoreError('tag_required', 'select=tag 需要 tag', 400))
+          }
           const needle = args.suite.trim().toLowerCase()
           const found = listSuites(projectId, '', 200).find((item) => item.id === args.suite || (item.key || '').toLowerCase() === needle || item.name.toLowerCase() === needle)
-          if (found === undefined) return failure(new StoreError('suite_not_found', '套件不存在: ' + args.suite, 404))
+          if (found === undefined) return failure(new StoreError('suite_not_found', '套件不存在: ' + args.suite + '；套件需先在界面创建，agent 可改用 http_visual_flow 运行流程', 404))
           out = await runSuite({
             suiteId: found.id,
             select: args.select,

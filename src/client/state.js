@@ -204,9 +204,13 @@ export function useApp() {
     let alive = true
     ;(async () => {
       try {
-        const boot = await api.bootstrap()
+        const cwd = await api.sessionCwd()
+        const boot = await api.bootstrap(cwd, cwd !== '')
         if (!alive) return
         applySnapshot(boot.state, boot.revision)
+        if (boot.ensured && boot.ensured.created && boot.ensured.project) {
+          notify(t('autoProjectCreated', { name: boot.ensured.project.name }), 'info')
+        }
         let stored = ''
         try {
           stored = window.localStorage.getItem(STORAGE.project) || ''

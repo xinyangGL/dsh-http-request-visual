@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.12.0 - 2026-11-25
+
+- First open no longer asks for a workspace path. The client reads the
+  current conversation directory through DSH's session/list gateway RPC and
+  calls `GET /bootstrap?cwd=...&ensure=1`; the host returns the matching
+  project, creating it once when absent. The selector lands on it and the
+  panel reports the automatic creation. Hosts without the RPC still fall
+  back to the manual picker.
+- History search is server-side: `GET /history?q=` matches URL, method,
+  name, id, callId, requestId, status, session and source. `POST
+  /history/:id/replay` sends the saved request when `requestId` still
+  resolves, otherwise the redacted history snapshot, with optional variables
+  and environment; the response reports `replay.from` and `redacted`. The
+  detail drawer adds "Replay this call" and reports the new status, and
+  structured assertion/error objects render as readable text.
+- Contract hardening: an object is a body wrapper only when it has both
+  `type` and `raw`; a plain object is JSON. Unknown assertion operators are
+  rejected with 400 `invalid_arguments` in send/save/flow save instead of
+  falling back to `eq`. `send` exposes top-level `verdict`, `httpOk`,
+  `expectedHttpFailure` and `details`; `list` returns `total` and
+  `truncated`; `test` requires `caseId` for `select=case` and `tag` for
+  `select=tag`, and points agents at `http_visual_flow` when a case/suite
+  does not exist.
+- Store resilience: unreadable files and newer schema versions return 503
+  (`store_unreadable` / `store_schema_unsupported`) and keep the original
+  file instead of renaming it and starting empty. Reads refresh on mtime, the
+  cross-process lock carries a token with a 10s heartbeat and only releases
+  its own lock, and the 16MB hard cap can trim below the 50/20 evidence
+  floors before rejecting, avoiding a permanently stuck store.
+- Tests: 117 cases across 12 files. Bundle: 263783 bytes, sha256
+  11c57a6d46170f582ad91d468b1af2b63a2e06fac4de3252ca8a6bc4745a92db.
+
 ## 0.11.0 - 2026-11-25
 
 - The live panel now has a **History** tab next to **Live**. It loads the

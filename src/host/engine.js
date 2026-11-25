@@ -476,7 +476,8 @@ function buildResultError(code, message, extra = {}) {
     assertions: { passed: 0, total: 0, results: [] },
     timing: { ms: 0 },
     warnings: extra.warnings || [],
-    error: { code, message },
+    error: { code, message, ...(extra.details ? { details: extra.details } : {}) },
+    details: extra.details || null,
     historyRequest: extra.historyRequest || null,
   }
 }
@@ -509,6 +510,7 @@ export async function executeRequest(options) {
     return buildResultError('missing_variables', message, {
       warnings,
       historyRequest: historyTemplate,
+      details: { missing },
     })
   }
   let url
