@@ -373,10 +373,18 @@ export async function performSend(options) {
   // could describe a different secret value.
   const v2EnvironmentChanged = (entry) => {
     if (entry.requestFingerprint !== previousV2Fingerprint) return false
+    const currentId = String(resolvedEnvironmentFingerprint.id || '')
     const recorded = entry.environment
-    if (!recorded || recorded.id !== resolvedEnvironmentFingerprint.id) return false
-    if (recorded.rev === null || recorded.rev === undefined) return false
-    return Number(recorded.rev) !== resolvedEnvironmentFingerprint.rev
+    if (!recorded) return currentId !== ''
+    const recordedId = typeof recorded === 'string' ? recorded : String(recorded.id || '')
+    if (recordedId !== currentId) return true
+    // 0.14.0 did not record a revision. If an environment is resolved, its
+    // variables may have changed since then, so the evidence cannot be reused
+    // safely; only the no-environment case stays compatible.
+    if (currentId === '') return false
+    const recordedRev = typeof recorded === 'object' && recorded !== null ? recorded.rev : null
+    if (recordedRev === null || recordedRev === undefined) return true
+    return Number(recordedRev) !== resolvedEnvironmentFingerprint.rev
   }
   if (typeof idempotencyKey === 'string' && idempotencyKey !== '') {
     const key = idempotencyKey.slice(0, 128)

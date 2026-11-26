@@ -1,5 +1,13 @@
 # 路线图
 
+## 0.14.4（已发布）
+
+- [x] URL 路径凭据（Slack webhook、bot token、长随机段）在 /state、报告与导出中打码；自定义敏感 query 名参与导出
+- [x] XML 属性值与自闭合敏感标签打码；/state 历史断言 expected/actual 与 failedAssertions 按项目敏感名打码
+- [x] history get 与 send historyId 强制项目归属，跨项目 404 history_project_mismatch；assets 无项目 400 project_required
+- [x] 旧 http_visual_test action 不再执行（400 deprecated_action）；/events 先读 store；删用例 UI 提示受影响套件；v2: 缺 rev 不复用
+- [x] 141 用例（自动发现 142）；docs/e2e/0.14.4.json
+
 ## 0.14.3（已发布）
 
 - [x] 脱敏覆盖数组/嵌套对象、带属性与 CDATA 的 XML、短 token，以及 `privateKey`/`signingKey`/`accessToken` 断言路径；Bearer 只保留 scheme

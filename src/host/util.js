@@ -175,21 +175,72 @@ const SENSITIVE_PARAM_NAMES = new Set([
   'code',
 ])
 
-export function isSensitiveName(name) {
-  return SENSITIVE_PARAM_NAMES.has(String(name || '').trim().toLowerCase())
+export function isSensitiveName(name, extra = []) {
+  const lower = String(name || '').trim().toLowerCase()
+  if (lower === '') return false
+  if (SENSITIVE_PARAM_NAMES.has(lower)) return true
+  return Array.isArray(extra) && extra.some((item) => String(item || '').trim().toLowerCase() === lower)
 }
 
-export function redactUrl(value) {
+// URL path segments can carry credentials too (Slack webhooks, /bot<token>/,
+// signed download paths). Mask only values that look like credentials so normal
+// resource ids and kebab-case slugs stay readable in evidence.
+function looksSecretPathSegment(segment) {
+  if (segment === '' || segment.includes('{{')) return false
+  let probe = segment
+  try {
+    probe = decodeURIComponent(segment)
+  } catch {
+    probe = segment
+  }
+  if (probe === '' || probe.includes('{{')) return false
+  if (/^[0-9]+$/.test(probe)) return false
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(probe)) return false
+  if (/^[a-z0-9]+(?:-[a-z0-9]+)+$/.test(probe) && !/[A-Z]/.test(probe) && probe.length < 40) return false
+  if (/(?:tok|sk|pk|rk|ghp|gho|ghs|github_pat|xox[baprs])[-_][A-Za-z0-9._-]{4,}/i.test(probe)) return true
+  if (/^eyJ[A-Za-z0-9_-]{5,}\./.test(probe)) return true
+  if (/^AKIA[0-9A-Z]{16}$/.test(probe)) return true
+  if (/^[A-Fa-f0-9]{32,}$/.test(probe)) return true
+  if (/^[A-Z0-9]{8,}$/.test(probe)) return true
+  return probe.length >= 24 && /[0-9]/.test(probe) && /[A-Za-z]/.test(probe)
+}
+
+export function redactUrlPath(value) {
+  const text = str(value, '')
+  if (text === '') return text
+  const scheme = text.indexOf('://')
+  const authorityStart = scheme >= 0 ? scheme + 3 : 0
+  const pathStart = text.indexOf('/', authorityStart)
+  if (pathStart < 0) return text
+  const head = text.slice(0, pathStart)
+  let path = text.slice(pathStart)
+  const before = path
+  path = path.replace(/(^|\/)bot\d+:[^/]+/g, '$1bot***')
+  const segments = path.split('/')
+  const slack = /^\/services\//.test(path)
+  let changed = path !== before
+  for (let index = 0; index < segments.length; index += 1) {
+    const segment = segments[index]
+    if (segment === '' || segment.includes('{{')) continue
+    const slackPart = slack && index >= 2 && index <= 4 && segment.length >= 6
+    if (!slackPart && !looksSecretPathSegment(segment)) continue
+    segments[index] = '***'
+    changed = true
+  }
+  return changed ? head + segments.join('/') : text
+}
+
+export function redactUrl(value, extraSensitive = []) {
   const text = str(value, '')
   if (text === '') return text
   const hashIndex = text.indexOf('#')
   const beforeHash = hashIndex >= 0 ? text.slice(0, hashIndex) : text
   const hash = hashIndex >= 0 ? text.slice(hashIndex) : ''
   const queryIndex = beforeHash.indexOf('?')
-  if (queryIndex < 0) return text
-  const base = beforeHash.slice(0, queryIndex)
-  const query = beforeHash.slice(queryIndex + 1)
-  let changed = false
+  const rawBase = queryIndex < 0 ? beforeHash : beforeHash.slice(0, queryIndex)
+  const base = redactUrlPath(rawBase)
+  const query = queryIndex < 0 ? '' : beforeHash.slice(queryIndex + 1)
+  let changed = base !== rawBase
   const parts = query.split('&').map((part) => {
     if (part === '') return part
     const eq = part.indexOf('=')
@@ -200,29 +251,29 @@ export function redactUrl(value) {
     } catch {
       name = rawName
     }
-    if (!isSensitiveName(name)) return part
+    if (!isSensitiveName(name, extraSensitive)) return part
     changed = true
     return eq < 0 ? rawName : rawName + '=***'
   })
   if (!changed) return text
-  return base + '?' + parts.join('&') + hash
+  return base + (queryIndex >= 0 ? '?' + parts.join('&') : '') + hash
 }
 
 // Same idea as redactUrl, but preserves {{variable}} placeholders so a history
 // template can still be edited and promoted when the credential is a variable.
 // Literal credential text is replaced with ***; the caller uses the returned
 // string unchanged to detect whether anything was actually masked.
-export function redactUrlTemplate(value) {
+export function redactUrlTemplate(value, extraSensitive = []) {
   const text = str(value, '')
   if (text === '') return text
   const hashIndex = text.indexOf('#')
   const beforeHash = hashIndex >= 0 ? text.slice(0, hashIndex) : text
   const hash = hashIndex >= 0 ? text.slice(hashIndex) : ''
   const queryIndex = beforeHash.indexOf('?')
-  if (queryIndex < 0) return text
-  const base = beforeHash.slice(0, queryIndex)
-  const query = beforeHash.slice(queryIndex + 1)
-  let changed = false
+  const rawBase = queryIndex < 0 ? beforeHash : beforeHash.slice(0, queryIndex)
+  const base = redactUrlPath(rawBase)
+  const query = queryIndex < 0 ? '' : beforeHash.slice(queryIndex + 1)
+  let changed = base !== rawBase
   const parts = query.split('&').map((part) => {
     if (part === '') return part
     const eq = part.indexOf('=')
@@ -236,13 +287,13 @@ export function redactUrlTemplate(value) {
     } catch {
       name = rawName
     }
-    if (!isSensitiveName(name)) return part
+    if (!isSensitiveName(name, extraSensitive)) return part
     const redacted = redactHeaderValue(rawValue)
     if (redacted !== rawValue) changed = true
     return rawName + '=' + redacted
   })
   if (!changed) return text
-  return base + '?' + parts.join('&') + hash
+  return base + (queryIndex >= 0 ? '?' + parts.join('&') : '') + hash
 }
 
 export function redactVariables(input) {

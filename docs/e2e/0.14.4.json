@@ -1,0 +1,89 @@
+{
+  "version": "0.14.4",
+  "generatedAt": "2026-11-26T09:42:00.000Z",
+  "bundle": {
+    "path": "client.js",
+    "bytes": 269800,
+    "sha256": "822a307f4c21514eef4bd95ba56746412a2825464e6b2f8a420e86afd5a5695d"
+  },
+  "tests": {
+    "files": 12,
+    "cases": 141,
+    "passed": 141,
+    "failed": 0,
+    "durationMs": 6350.4243,
+    "autoDiscoveryCases": 142,
+    "command": "npm test"
+  },
+  "smoke": {
+    "tools": 8,
+    "routes": 1,
+    "command": "node test/smoke.mjs"
+  },
+  "host": {
+    "version": "0.14.4",
+    "baseUrl": "http://127.0.0.1:60990",
+    "profile": "http-visual-e2e",
+    "revision": 393,
+    "storeBytes": 421278,
+    "projects": 8,
+    "history": 54
+  },
+  "demo": {
+    "projectId": "p_208a48a51dd31e45",
+    "environmentId": "e_dfd45f4d66294ae2",
+    "targetBaseUrl": "http://127.0.0.1:28301"
+  },
+  "evidence": {
+    "leakRequestBodyId": "r_41765650aba455ff",
+    "historyId": "h_3644445111fb148f",
+    "botHistoryId": "h_c4539aa7ffb765cc",
+    "sessionId": "session-e2e-0144",
+    "workspaceFormatVersion": 2,
+    "workspaceDigest": "548a21eefe1665f9ec450c61eb15e11520ef6bef36b6932a3f9b78b67886589c",
+    "workspaceBytes": 12175,
+    "workspaceRequests": 9
+  },
+  "screenshots": [
+    {
+      "path": "docs/marketplace-live-0140.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 101810,
+      "sha256": "eb903c6d48b2d6ad98dcff9a6b23b8236d8b7017ac6014fdd4b04a1830ff4702",
+      "note": "0.14.0 panel reused; 0.14.1-0.14.4 changes are export/report hardening, visual unchanged"
+    },
+    {
+      "path": "docs/marketplace-live-0130-active.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 25914,
+      "sha256": "216271558674a7d67f85a2c663a54a700df039c3e76f5cab2b090db85e34c9fd",
+      "note": "live run panel reused"
+    }
+  ],
+  "checks": [
+    "PATCH /projects/:id applies sensitiveHeaders [x-trace], captureBodyBytes 4096 and maxHistory 250",
+    "workspace export keeps {{sk-live}} and redacts Slack webhook and /bot<id>:<token> paths, XML attribute values, self-closing password tags, nested privateKey values and short tok- tokens",
+    "workspace export is byte-identical across two GETs, reports formatVersion 2 and bodyRedacted true, omits project.path and masks assertions[].expected for a sensitive $.privateKey path",
+    "GET /state history entries mask sensitive assertion expected/actual and failedAssertions, and never expose trace-header-secret, state-secret or state-query-secret",
+    "send to /trace fails the x-trace assertion without leaking trace-header-secret, expected-private, pk-e2e4-secret or xml-attr-value-secret into the Markdown report",
+    "Markdown report contains 10 redaction markers and the evidence section; HTML report contains table and pre/code blocks",
+    "GET /evidence/report without projectId/sessionId returns 400 project_required",
+    "export CLI --out - matches the HTTP export byte for byte; --help exits 0; no project with an isolated DSH_HOME exits 2 with project_required"
+  ],
+  "unitChecks": [
+    "history get and send historyId are project-scoped: missing project returns 400 project_required, cross-project returns 404 history_project_mismatch",
+    "deprecated http_visual_test actions return 400 deprecated_action without executing replay/promote/delete",
+    "v2: idempotency fingerprints recorded without an environment revision return 409 after an environment is activated",
+    "deleting a case disables every affected suite step, including request-backed steps, and returns affectedSuites",
+    "XML attribute/self-closing tags, Slack webhook and bot paths are masked in exports and /state",
+    "project-sensitive query names are masked on the top-level history URL as well as request.url"
+  ],
+  "reproduction": [
+    "npm test",
+    "node build.mjs",
+    "node test/smoke.mjs",
+    "node bin/export-workspace.mjs --project p_208a48a51dd31e45 --out -"
+  ]
+}

@@ -59,6 +59,39 @@ function maskJsonValue(value, inheritedSensitive = false) {
   return out
 }
 
+function maskXmlAttributes(attributes, force) {
+  return String(attributes || '').replace(/([A-Za-z_:][\w:.-]*)(\s*=\s*)(?:"([^"]*)"|'([^']*)')/g, (match, name, separator, doubleQuoted, singleQuoted) => {
+    const value = doubleQuoted !== undefined ? doubleQuoted : singleQuoted
+    if (!force && !sensitiveKey(name) && !isSensitiveHeader(name)) return match
+    const redacted = redactHeaderValue(value)
+    if (redacted === value) return match
+    const quote = doubleQuoted !== undefined ? '"' : "'"
+    return name + separator + quote + redacted + quote
+  })
+}
+
+function maskXmlTags(text) {
+  let out = text.replace(/<([A-Za-z][\w.:-]{0,63})([^<>]*)>([\s\S]*?)<\/\1>/g, (match, tag, attributes, inner) => {
+    const sensitive = sensitiveKey(tag)
+    const maskedAttributes = maskXmlAttributes(attributes, sensitive)
+    let maskedInner = inner
+    if (sensitive) {
+      maskedInner = /^<!\[CDATA\[[\s\S]*\]\]>$/.test(inner.trim())
+        ? '<![CDATA[' + redactHeaderValue(inner.trim().slice(9, -3)) + ']]>'
+        : redactHeaderValue(inner)
+    } else if (inner.includes('<')) {
+      maskedInner = maskXmlTags(inner)
+    }
+    if (maskedAttributes === attributes && maskedInner === inner) return match
+    return '<' + tag + maskedAttributes + '>' + maskedInner + '</' + tag + '>'
+  })
+  out = out.replace(/<([A-Za-z][\w.:-]{0,63})([^<>]*?)\s*\/>/g, (match, tag, attributes) => {
+    const maskedAttributes = maskXmlAttributes(attributes, sensitiveKey(tag))
+    return maskedAttributes === attributes ? match : '<' + tag + maskedAttributes + '/>'
+  })
+  return out
+}
+
 function maskLooseText(text) {
   let out = text.replace(/\b(Bearer|Basic)\s+([A-Za-z0-9._~+/=-]{6,})/gi, (match, scheme, value) => {
     if (value.includes('{{')) return match
@@ -68,17 +101,7 @@ function maskLooseText(text) {
     if (!sensitiveKey(key) || /^(Bearer|Basic)$/i.test(value)) return match
     return quote + key + quote + separator + valueQuote + redactHeaderValue(value) + valueQuote
   })
-  out = out.replace(/<([A-Za-z][\w.:-]{0,63})([^<>]*)>([\s\S]{1,2048}?)<\/\1>/g, (match, tag, attributes, value) => {
-    if (!sensitiveKey(tag)) {
-      if (!value.includes('<')) return match
-      const nested = maskLooseText(value)
-      return nested === value ? match : '<' + tag + attributes + '>' + nested + '</' + tag + '>'
-    }
-    const inner = /^<!\[CDATA\[[\s\S]*\]\]>$/.test(value.trim())
-      ? '<![CDATA[' + redactHeaderValue(value.trim().slice(9, -3)) + ']]>'
-      : redactHeaderValue(value)
-    return '<' + tag + attributes + '>' + inner + '</' + tag + '>'
-  })
+  out = maskXmlTags(out)
   // Bare credentials that are not attached to a key: short provider prefixes,
   // AWS access keys and JWTs. Protect {{variable}} placeholders first so a
   // value such as {{sk-live}} stays editable after export.

@@ -971,12 +971,19 @@ export function useApp() {
 
   const removeCase = useCallback(async (id) => {
     try {
-      await api.deleteCase(id)
+      const out = await api.deleteCase(id)
       if (id === caseId) {
         setCaseId('')
         setCaseDraft(null)
       }
-      notify(t('deleted'))
+      const affected = Array.isArray(out && out.affectedSuites) ? out.affectedSuites : []
+      if (affected.length > 0) {
+        const names = affected.map((item) => item.name || item.id).join('、')
+        const count = affected.reduce((total, item) => total + (Array.isArray(item.steps) ? item.steps.filter((step) => step.disabled === true).length : 0), 0)
+        notify(t('caseDeletedAffected', { suites: names, count }), 'warn')
+      } else {
+        notify(t('deleted'))
+      }
       await refresh()
       await loadContext(projectRef.current)
     } catch (err) {

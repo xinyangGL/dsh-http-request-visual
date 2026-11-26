@@ -109,10 +109,10 @@ function requestForExport(request, store) {
     collectionId: request.collectionId,
     name: request.name,
     method: request.method,
-    url: redactUrlTemplate(request.url),
+    url: redactUrlTemplate(request.url, extra),
     params: (Array.isArray(request.params) ? request.params : []).map((row) => ({
       key: String(row.key || ''),
-      value: isSensitiveName(row.key) ? redactHeaderValue(row.value) : String(row.value === undefined || row.value === null ? '' : row.value),
+      value: isSensitiveName(row.key, extra) ? redactHeaderValue(row.value) : String(row.value === undefined || row.value === null ? '' : row.value),
       enabled: row.enabled !== false,
       description: String(row.description || ''),
     })),

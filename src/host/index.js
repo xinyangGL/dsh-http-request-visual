@@ -264,6 +264,29 @@ async function sessionCwd(ctx, exec) {
   }
 }
 
+// Tools that read or replay an existing asset must resolve one project first.
+// list/session may opt into the explicit project=all view; get/replay may not,
+// otherwise an agent in one workspace could read or re-send another project's
+// evidence.
+function resolveToolProject(store, projectRef, cwd, options = {}) {
+  const action = String(options.action || '该操作')
+  const allowAll = options.allowAll === true
+  const ref = typeof projectRef === 'string' ? projectRef.trim() : ''
+  if (ref !== '' && ref !== 'all') {
+    const project = findProject(store, ref)
+    if (project === null) throw new StoreError('project_not_found', '项目不存在: ' + ref, 404)
+    return project
+  }
+  if (ref === 'all') {
+    if (allowAll) return null
+    throw new StoreError('project_required', action + ' 需要明确项目，不能用 project=all 跨项目读取或执行；请传 project=<id|名称|工作区>', 400, { action })
+  }
+  if (cwd === '') throw new StoreError('project_required', '无法定位当前会话的工作区；请传 project=<id|名称|工作区>，或先用 http_visual_context 登记当前工作区', 400, { action })
+  const project = findProject(store, cwd)
+  if (project === null) throw new StoreError('project_not_found', '当前工作区还没有登记项目：' + cwd + '；请先用 http_visual_context 登记，或传 project', 404, { action })
+  return project
+}
+
 function headersToList(headers) {
   if (Array.isArray(headers)) return headers.map((row) => [String(row.key), String(row.value)])
   if (headers !== null && typeof headers === 'object') return Object.entries(headers).map(([key, value]) => [key, String(value)])
@@ -555,6 +578,15 @@ function makeSendTool(ctx) {
         }
         if (historyId !== '' && options.dryRun === true) {
           return failure(new StoreError('invalid_arguments', 'historyId 与 dryRun 不能同时使用；需要预演请给 requestId 或内联请求', 400))
+        }
+        if (historyId !== '') {
+          const replayStore = loadStore()
+          const replayProject = resolveToolProject(replayStore, args.project, cwd, { action: 'historyId 复跑' })
+          const replayEntry = replayStore.history.find((entry) => entry.id === historyId)
+          if (replayEntry === undefined) return failure(new StoreError('history_not_found', '历史记录不存在: ' + historyId, 404))
+          if (replayEntry.projectId !== replayProject.id) {
+            return failure(new StoreError('history_project_mismatch', '历史证据不属于当前项目: ' + historyId + '；请切换到它所属的项目再复跑', 404, { historyId }))
+          }
         }
         if (historyId === '') {
           if (options.requestId !== undefined) {
@@ -1307,31 +1339,22 @@ function makeHistoryTool(ctx) {
       try {
         const action = ['get', 'list', 'session'].includes(args.action) ? args.action : 'list'
         const store = loadStore()
+        const cwd = await sessionCwd(ctx, exec)
         if (action === 'get') {
           if (typeof args.id !== 'string' || args.id === '') return failure(new StoreError('history_id_required', 'action=get 需要 id（historyId）', 400))
-          const item = store.history.find((entry) => entry.id === args.id)
-          if (item === undefined) return failure(new StoreError('history_not_found', '历史记录不存在: ' + args.id, 404))
-          if (typeof args.project === 'string' && args.project !== '' && args.project !== 'all') {
-            const scopedProject = findProject(store, args.project)
-            if (scopedProject === null) return failure(new StoreError('project_not_found', '项目不存在: ' + args.project, 404))
-            if (item.projectId !== scopedProject.id) return failure(new StoreError('history_not_found', '历史记录不存在: ' + args.id, 404))
+          const scopedProject = resolveToolProject(store, args.project, cwd, { action: 'history get' })
+          const item = store.history.find((entry) => entry.id === args.id && entry.projectId === scopedProject.id)
+          if (item === undefined) {
+            const foreign = store.history.some((entry) => entry.id === args.id)
+            if (foreign) return failure(new StoreError('history_project_mismatch', '历史证据不属于当前项目: ' + args.id + '；请切换到它所属的项目再读取', 404, { historyId: args.id }))
+            return failure(new StoreError('history_not_found', '历史记录不存在: ' + args.id, 404))
           }
           const entry = clipHistoryEntry(publicHistory(item, store), args.maxBodyChars)
           const view = Array.isArray(args.fields) && args.fields.length > 0 ? pickFields(entry, args.fields) : entry
           return { ok: true, entry: view, summary: '证据 ' + entry.id + '\n' + historySummary(entry) }
         }
-        const cwd = await sessionCwd(ctx, exec)
-        let projectId = ''
-        if (typeof args.project === 'string' && args.project !== '' && args.project !== 'all') {
-          const project = findProject(store, args.project)
-          if (project === null) return failure(new StoreError('project_not_found', '项目不存在: ' + args.project, 404))
-          projectId = project.id
-        } else if (args.project !== 'all') {
-          if (cwd === '') return failure(new StoreError('project_required', '无法定位当前会话的工作区；请传 project，或传 project=all 查看全部项目', 400))
-          const project = findProject(store, cwd)
-          if (project === null) return failure(new StoreError('project_not_found', '当前工作区还没有登记项目（history 不会静默跨项目）：' + cwd + '；请先用 http_visual_context 登记，或传 project=all 查看全部', 404))
-          projectId = project.id
-        }
+        const project = resolveToolProject(store, args.project, cwd, { allowAll: true, action: 'history list' })
+        const projectId = project === null ? '' : project.id
         const sessionId = action === 'session'
           ? (typeof args.sessionId === 'string' && args.sessionId !== '' ? args.sessionId : sessionIdOf(exec))
           : (typeof args.sessionId === 'string' ? args.sessionId : '')
@@ -1625,8 +1648,11 @@ function makeTestTool(ctx) {
     },
     async execute(args, exec) {
       try {
-        const allowed = ['run', 'list', 'report', 'replay', 'promote', 'history', 'cases', 'suites', 'save_case', 'update_case', 'delete_case', 'save_suite', 'update_suite', 'delete_suite']
-        const action = allowed.includes(args.action) ? args.action : 'run'
+        const requested = typeof args.action === 'string' && args.action !== '' ? args.action : 'run'
+        if (!['run', 'list', 'report'].includes(requested)) {
+          return failure(new StoreError('deprecated_action', 'http_visual_test action=' + requested + ' 已不再执行；请改用 http_visual_history（读取证据）、http_visual_assets（用例/套件/请求管理）或 http_visual_send historyId（复跑）', 400, { action: requested }))
+        }
+        const action = requested
         const cwd = await sessionCwd(ctx, exec)
         const store = loadStore()
         const explicit = typeof args.project === 'string' && args.project.trim() !== '' ? args.project.trim() : ''

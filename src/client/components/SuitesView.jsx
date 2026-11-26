@@ -150,6 +150,7 @@ export function SuitesView({ app }) {
             h('label', { className: 'hv-test-check' },
               h('input', { type: 'checkbox', checked: step.enabled !== false, onChange: (event) => setSteps((draft.steps || []).map((item, position) => position === index ? { ...item, enabled: event.target.checked } : item)) }),
               t('stepEnabled')),
+            step.enabled === false ? h('span', { className: 'hv-hint hv-step-disabled' }, t('stepDisabledHint')) : null,
             h(TextInput, { className: 'hv-delay-input', type: 'number', min: 0, value: step.delayMs || 0, onChange: (event) => setSteps((draft.steps || []).map((item, position) => position === index ? { ...item, delayMs: Number(event.target.value) || 0 } : item)) }),
             h('button', { type: 'button', className: 'hv-iconbtn', title: t('removeStep'), onClick: () => setSteps((draft.steps || []).filter((item, position) => position !== index)) }, h(Icon, { name: 'trash', size: 14 })),
           )),

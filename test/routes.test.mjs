@@ -953,9 +953,10 @@ test('workspace export redacts bodies and project deletion cascades assets', asy
           privateKey: 'pk-live-body',
           signingKey: 'sk-live-body',
           xml: '<password>xml-body-secret</password>',
-          xmlAttr: '<password type="text">xml-attributed-secret</password>',
+          xmlAttr: '<password type="text" value="xml-attr-value-secret">xml-attributed-secret</password>',
           xmlNested: '<root><password>xml-nested-secret</password></root>',
           xmlCdata: '<password><![CDATA[xml-cdata-secret]]></password>',
+          xmlSelfClosing: '<password value="xml-self-secret"/>',
           tokens: ['tok-live-array-secret'],
           nested: { privateKey: { value: 'nested-object-secret' } },
           short: 'tok-3',
@@ -971,6 +972,21 @@ test('workspace export redacts bodies and project deletion cascades assets', asy
     body: { projectId, name: 'Binary body', method: 'POST', url: targetBase + '/echo', body: { type: 'binary', binaryBase64: 'c2VjcmV0' } },
   })
   assert.equal(binary.status, 200)
+  const webhook = await call('/requests', {
+    method: 'POST',
+    body: {
+      projectId,
+      name: 'Webhook path',
+      method: 'POST',
+      url: 'https://hooks.slack.com/services/' + 'T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX',
+    },
+  })
+  assert.equal(webhook.status, 200)
+  const botPath = await call('/requests', {
+    method: 'POST',
+    body: { projectId, name: 'Bot path', method: 'GET', url: targetBase + '/bot123456:route-secret/send' },
+  })
+  assert.equal(botPath.status, 200)
 
   const exported = await call('/workspace/export?projectId=' + projectId)
   const pack = JSON.parse(exported.text)
@@ -986,6 +1002,8 @@ test('workspace export redacts bodies and project deletion cascades assets', asy
   assert.equal(body.body.raw.includes('xml-attributed-secret'), false)
   assert.equal(body.body.raw.includes('xml-nested-secret'), false)
   assert.equal(body.body.raw.includes('xml-cdata-secret'), false)
+  assert.equal(body.body.raw.includes('xml-attr-value-secret'), false)
+  assert.equal(body.body.raw.includes('xml-self-secret'), false)
   assert.equal(body.body.raw.includes('tok-live-array-secret'), false)
   assert.equal(body.body.raw.includes('nested-object-secret'), false)
   assert.equal(body.body.raw.includes('tok-3'), false)
@@ -995,6 +1013,12 @@ test('workspace export redacts bodies and project deletion cascades assets', asy
   const binaryOut = pack.requests.find((item) => item.id === binary.json.request.id)
   assert.equal(binaryOut.body.binaryBase64, '')
   assert.equal(binaryOut.body.binaryOmitted, true)
+  const webhookOut = pack.requests.find((item) => item.id === webhook.json.request.id)
+  assert.equal(webhookOut.url.includes('XXXX'), false)
+  assert.match(webhookOut.url, /\/services\/\*\*\*\/\*\*\*\/\*\*\*/)
+  const botOut = pack.requests.find((item) => item.id === botPath.json.request.id)
+  assert.equal(botOut.url.includes('route-secret'), false)
+  assert.match(botOut.url, /bot\*\*\*\//)
 
   await performSend({
     projectRef: projectId,
@@ -1021,6 +1045,22 @@ test('workspace export redacts bodies and project deletion cascades assets', asy
       ],
     },
   })
+  const botSend = await call('/send', {
+    method: 'POST',
+    body: { projectId, request: { method: 'GET', url: targetBase + '/bot123456:state-secret/send?x-trace=state-query-secret' } },
+  })
+  assert.equal(botSend.status, 200)
+  const state = await call('/state')
+  const stateEntry = state.json.state.history.find((item) => item.id === botSend.json.historyId)
+  assert.equal(stateEntry.request.url.includes('state-secret'), false)
+  assert.equal(stateEntry.request.url.includes('state-query-secret'), false)
+  assert.equal(stateEntry.url.includes('state-query-secret'), false)
+  assert.match(stateEntry.request.url, /bot\*\*\*\//)
+  const traceState = state.json.state.history.find((item) => item.request.url.endsWith('/trace'))
+  assert.equal(traceState.request.assertions[1].expected, '***')
+  assert.equal(traceState.assertions.results[1].expected, '***')
+  assert.equal(JSON.stringify(traceState).includes('trace-secret-42'), false)
+  assert.equal(JSON.stringify(traceState.error || {}).includes('trace-secret-42'), false)
   const report = await call('/evidence/report?projectId=' + projectId + '&format=md')
   assert.equal(report.status, 200)
   assert.equal(report.text.includes('report-body-secret'), false)

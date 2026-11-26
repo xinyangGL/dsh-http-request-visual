@@ -39,6 +39,7 @@ import {
   str,
   uniqueName,
 } from './util.js'
+import { assertionSensitive } from './redaction.js'
 
 export const SCHEMA_VERSION = 6
 export const HISTORY_LIMIT = 200
@@ -576,9 +577,54 @@ export function publicRequest(request, store = null) {
         : { ...variable }))
     : []
   const extraSensitive = store === null ? [] : sensitiveHeadersFor(store, request.projectId)
-  const publicValue = { ...request, url: redactUrl(request.url), auth, variables, headers: redactHeaders(request.headers, extraSensitive) }
+  const publicValue = { ...request, url: redactUrl(request.url, extraSensitive), auth, variables, headers: redactHeaders(request.headers, extraSensitive) }
   if (store !== null) publicValue.stats = requestStats(store, request.id)
   return publicValue
+}
+
+function publicAssertion(assertion, extraSensitive) {
+  if (!isObject(assertion)) return assertion
+  const out = { ...assertion }
+  if (assertionSensitive(out, extraSensitive)) {
+    if (out.expected !== undefined) out.expected = '***'
+    if (out.actual !== undefined) out.actual = '***'
+  }
+  return out
+}
+
+function publicAssertions(value, extraSensitive) {
+  if (Array.isArray(value)) return value.map((item) => publicAssertion(item, extraSensitive))
+  if (!isObject(value)) return value
+  const out = { ...value }
+  if (Array.isArray(value.results)) {
+    out.results = value.results.map((item) => publicAssertion(item, extraSensitive))
+  }
+  return out
+}
+
+function publicHistoryError(error, extraSensitive, ...contexts) {
+  if (!isObject(error)) return error
+  const mask = (item) => {
+    if (!isObject(item)) return item
+    const source = contexts
+      .flatMap((list) => (Array.isArray(list) ? list : []))
+      .find((candidate) => Number.isInteger(item.index) && candidate && candidate.index === item.index)
+    if (source && assertionSensitive(source, extraSensitive)) {
+      return { ...item, expected: item.expected === undefined ? item.expected : '***', actual: item.actual === undefined ? item.actual : '***' }
+    }
+    return publicAssertion(item, extraSensitive)
+  }
+  const out = { ...error }
+  if (Array.isArray(out.failedAssertions)) {
+    out.failedAssertions = out.failedAssertions.map(mask)
+  }
+  if (isObject(out.details)) {
+    out.details = { ...out.details }
+    if (Array.isArray(out.details.failedAssertions)) {
+      out.details.failedAssertions = out.details.failedAssertions.map(mask)
+    }
+  }
+  return out
 }
 
 export function publicHistory(entry, store = null) {
@@ -587,7 +633,7 @@ export function publicHistory(entry, store = null) {
   const request = isObject(entry.request)
     ? {
         ...entry.request,
-        url: redactUrl(entry.request.url),
+        url: redactUrl(entry.request.url, extraSensitive),
         headers: redactHeaders(entry.request.headers, extraSensitive),
         auth: isObject(entry.request.auth)
           ? {
@@ -597,6 +643,7 @@ export function publicHistory(entry, store = null) {
               value: entry.request.auth.value ? '***' : '',
             }
           : entry.request.auth,
+        assertions: publicAssertions(entry.request.assertions, extraSensitive),
       }
     : entry.request
   const response = isObject(entry.response)
@@ -611,7 +658,20 @@ export function publicHistory(entry, store = null) {
   // template scan replay/promote use, so the UI agrees with their 409 behavior.
   const masked = entry.masked === true
     || (entry.masked === undefined && JSON.stringify(entry.request || {}).includes('***'))
-  return { ...entry, url: redactUrl(entry.url), request, response, masked }
+  return {
+    ...entry,
+    url: redactUrl(entry.url, extraSensitive),
+    request,
+    response,
+    assertions: publicAssertions(entry.assertions, extraSensitive),
+    error: publicHistoryError(
+      entry.error,
+      extraSensitive,
+      isObject(entry.assertions) ? entry.assertions.results : [],
+      isObject(entry.request) ? entry.request.assertions : [],
+    ),
+    masked,
+  }
 }
 
 export function publicFlow(flow) {
@@ -765,7 +825,7 @@ export function publicStore(store) {
     collections: store.collections.map((collection) => ({ ...collection })),
     requests: store.requests.map((request) => publicRequest(request, store)),
     environments: store.environments.map(publicEnvironment),
-    history: store.history.map(publicHistory),
+    history: store.history.map((entry) => publicHistory(entry, store)),
     flows: (store.flows || []).map(publicFlow),
     cases: (store.cases || []).map(publicCase),
     suites: (store.suites || []).map(publicSuite),

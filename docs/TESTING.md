@@ -45,6 +45,8 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 
 0.14.3 新增覆盖：导出/报告识别数组与嵌套对象中的 secret、带属性与 CDATA 的 XML 密码标签、`tok-3` 短 token，并在打码后保留 `{{sk-live}}`；项目 `sensitiveHeaders` 自定义头断言（`$.privateKey`、`x-trace`）在 Markdown 报告中 expected/actual 为 `***`，导出的 `assertions[].expected` 同样打码；`assets` 在 `project=all` 时 get 与 `save historyId` 返回 `project_required`；`/evidence/report` 无 projectId/sessionId 返回 400；导出 CLI 无参数在空 store 下 exit 2 并返回 `project_required`。0.14.3 E2E 证据：`docs/e2e/0.14.3.json` 钉住 bundle/host revision、真实导出的 digest/bytes、报告与导出脱敏检查，以及 CLI 与 HTTP 导出字节一致。
 
+0.14.4 新增覆盖：URL 路径凭据（`/services/<ws>/<ch>/<token>` 与 `/bot<id>:<token>`）在 `/state`、报告与导出中保留主机但打码路径；XML 属性值与自闭合敏感标签输出 `***`；`/state` 历史里敏感断言的 expected/actual 与 `failedAssertions` 按 index 关联原断言打码；`history get` 无项目/跨项目、`send historyId` 跨项目分别返回 `project_required`/`history_project_mismatch`；`assets` 无项目返回 `project_required`；旧 `http_visual_test` action 返回 400 `deprecated_action`；`deleteCase` 后套件步骤显示禁用提示。0.14.4 E2E 证据：`docs/e2e/0.14.4.json` 钉住 bundle/host revision、导出 digest/bytes、报告与 `/state` 脱敏检查。
+
 ## 约定
 
 - 每个测试文件使用独立的 `DSH_HTTP_VISUAL_DIR` / `DSH_HOME` 临时目录，动态 `import()` 模块以避开模块级缓存。
@@ -155,3 +157,5 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 99. 0.14.2 升级与限域：0.14.0 写入的 `v2:` 指纹同键同请求仍 `idempotent:true`；`assets` 用工作区项目读取其他项目请求返回 404 `asset_project_mismatch`；`maxHistory:250` 注入 255 条后保留 250；schema v5 加载后 `schemaVersion:6`、有 `.v5.bak` 与默认 settings；HTML 报告含 `<table>` 与 `<pre>`；`docs/e2e/0.14.1.json` 可解析且截图/哈希与当前构建一致。
 100. 0.14.3 脱敏边界：正文数组 `["tok-live-array"]`、嵌套 `privateKey.value`、带属性的 `<password x="1">...</password>`、CDATA 密码与 `tok-3` 导出后均不出现原值，`{{sk-live}}` 仍在；项目 `sensitiveHeaders: ["x-trace"]` 时 `/trace` 断言失败的报告与导出中 expected/actual 均为 `***`。
 101. 0.14.3 作用域与幂等：`assets project=all` 的 get 与 `save historyId` 返回 400 `project_required`；无 scope 的 `/evidence/report` 返回 400；`v2:` 指纹在环境 rev 变化后同 key 返回 409；`export-workspace --help` exit 0，无项目 exit 2。
+102. 0.14.4 路径与状态脱敏：Slack webhook 与 `/bot<id>:<token>/...` 导出后路径为 `***` 且不含 token；`<password value="...">` 与 `<password value="..."/>` 均不出现原值；`GET /state` 中敏感断言的 expected/actual 与失败详情同样为 `***`。
+103. 0.14.4 作用域与旧动作：`history get` 不带项目返回 400，跨项目 404 `history_project_mismatch`；`send historyId` 跨项目同样 404；旧 `http_visual_test action=replay` 返回 400 `deprecated_action` 且不执行；删除被套件引用的用例后套件步骤 `enabled:false` 并在界面显示锁定说明。

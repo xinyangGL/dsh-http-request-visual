@@ -43,7 +43,7 @@ await new Promise((resolve) => target.listen(0, '127.0.0.1', resolve))
 const targetBase = 'http://127.0.0.1:' + target.address().port
 
 const mod = await import('../src/host/index.js')
-const { createCase, createSuite, v2Fingerprint } = await import('../src/host/service.js')
+const { activateEnvironment, createCase, createEnvironment, createSuite, v2Fingerprint } = await import('../src/host/service.js')
 const { loadStore, mutate } = await import('../src/host/store.js')
 
 const tools = new Map()
@@ -503,9 +503,11 @@ test('failed sends put the status, error and response preview in the summary', a
   assert.doesNotMatch(expected.summary, /响应正文/)
 })
 
-test('the test tool creates, updates and runs agent-owned cases and suites', async () => {
+test('asset tools create, update, run and delete cases and suites', async () => {
   const save = tools.get('http_visual_save')
   const testTool = tools.get('http_visual_test')
+  const assets = tools.get('http_visual_assets')
+  const historyTool = tools.get('http_visual_history')
   const saved = await save.execute({
     project: workspace,
     name: 'Agent asset request',
@@ -514,48 +516,53 @@ test('the test tool creates, updates and runs agent-owned cases and suites', asy
   }, exec)
   const requestId = saved.request.id
 
-  const createdCase = await testTool.execute({
+  const createdCase = await assets.execute({
     project: workspace,
-    action: 'save_case',
+    kind: 'case',
+    action: 'save',
     input: { name: 'Agent case', requestId },
   }, exec)
   assert.equal(createdCase.ok, true)
   assert.equal(createdCase.case.name, 'Agent case')
   const caseId = createdCase.case.id
 
-  const missingRequest = await testTool.execute({
+  const missingRequest = await assets.execute({
     project: workspace,
-    action: 'save_case',
+    kind: 'case',
+    action: 'save',
     input: { name: 'No request' },
   }, exec)
   assert.equal(missingRequest.ok, false)
   assert.equal(missingRequest.code, 'request_id_required')
 
-  const cases = await testTool.execute({ project: workspace, action: 'cases' }, exec)
+  const cases = await assets.execute({ project: workspace, kind: 'case', action: 'list' }, exec)
   assert.equal(cases.ok, true)
   assert.ok(cases.cases.some((item) => item.id === caseId))
 
-  const updatedCase = await testTool.execute({
+  const updatedCase = await assets.execute({
     project: workspace,
-    action: 'update_case',
+    kind: 'case',
+    action: 'update',
     id: caseId,
     input: { name: 'Agent case v2' },
   }, exec)
   assert.equal(updatedCase.ok, true)
   assert.equal(updatedCase.case.name, 'Agent case v2')
 
-  const createdSuite = await testTool.execute({
+  const createdSuite = await assets.execute({
     project: workspace,
-    action: 'save_suite',
+    kind: 'suite',
+    action: 'save',
     input: { name: 'Agent suite', steps: [{ caseId }] },
   }, exec)
   assert.equal(createdSuite.ok, true)
   assert.equal(createdSuite.suite.name, 'Agent suite')
   const suiteId = createdSuite.suite.id
 
-  const updatedSuite = await testTool.execute({
+  const updatedSuite = await assets.execute({
     project: workspace,
-    action: 'update_suite',
+    kind: 'suite',
+    action: 'update',
     id: suiteId,
     input: { name: 'Agent suite v2' },
   }, exec)
@@ -572,32 +579,32 @@ test('the test tool creates, updates and runs agent-owned cases and suites', asy
 
   const sent = await tools.get('http_visual_send').execute({ project: workspace, requestId }, exec)
   assert.equal(sent.ok, true)
-  const replayed = await testTool.execute({ project: workspace, action: 'replay', historyId: sent.historyId }, exec)
+  const replayed = await tools.get('http_visual_send').execute({ project: workspace, historyId: sent.historyId, select: 'summary' }, exec)
   assert.equal(replayed.ok, true)
   assert.equal(replayed.replay.from, 'request')
-  assert.match(replayed.summary, /复跑/)
+  assert.equal(replayed.replay.sourceHistoryId, sent.historyId)
 
-  const promoted = await testTool.execute({ project: workspace, action: 'promote', historyId: sent.historyId, name: 'Promoted by agent' }, exec)
+  const promoted = await assets.execute({ project: workspace, kind: 'request', action: 'promote', historyId: sent.historyId, name: 'Promoted by agent' }, exec)
   assert.equal(promoted.ok, true)
   assert.equal(promoted.request.name, 'Promoted by agent')
 
-  const suites = await testTool.execute({ project: workspace, action: 'suites' }, exec)
+  const suites = await assets.execute({ project: workspace, kind: 'suite', action: 'list' }, exec)
   assert.equal(suites.ok, true)
   assert.ok(suites.suites.some((item) => item.id === suiteId))
 
-  const history = await testTool.execute({ project: workspace, action: 'history', limit: 5 }, exec)
+  const history = await historyTool.execute({ project: workspace, action: 'list', limit: 5 }, exec)
   assert.equal(history.ok, true)
-  assert.ok(history.history.length > 0)
-  assert.ok(history.history.some((item) => item.id === sent.historyId))
-  const historyEntry = history.history.find((item) => item.id === sent.historyId)
+  assert.ok(history.entries.length > 0)
+  assert.ok(history.entries.some((item) => item.id === sent.historyId))
+  const historyEntry = history.entries.find((item) => item.id === sent.historyId)
   assert.equal(historyEntry.response, undefined)
   assert.equal(historyEntry.request.headers, undefined)
   assert.equal(typeof historyEntry.request.name, 'string')
 
-  const deniedCase = await testTool.execute({ project: workspace, action: 'delete_case', id: caseId }, exec)
+  const deniedCase = await assets.execute({ project: workspace, kind: 'case', action: 'delete', id: caseId }, exec)
   assert.equal(deniedCase.ok, false)
   assert.equal(deniedCase.code, 'confirm_required')
-  const deletedCase = await testTool.execute({ project: workspace, action: 'delete_case', id: caseId, confirm: true }, exec)
+  const deletedCase = await assets.execute({ project: workspace, kind: 'case', action: 'delete', id: caseId, confirm: true }, exec)
   assert.equal(deletedCase.ok, true)
   assert.ok(deletedCase.affectedSuites.some((item) => item.id === suiteId))
   const affectedSuite = deletedCase.affectedSuites.find((item) => item.id === suiteId)
@@ -605,10 +612,10 @@ test('the test tool creates, updates and runs agent-owned cases and suites', asy
   assert.equal(affectedSuite.steps[0].disabled, true)
   assert.equal(affectedSuite.steps[0].keptRequest, false)
 
-  const deniedSuite = await testTool.execute({ project: workspace, action: 'delete_suite', id: suiteId }, exec)
+  const deniedSuite = await assets.execute({ project: workspace, kind: 'suite', action: 'delete', id: suiteId }, exec)
   assert.equal(deniedSuite.ok, false)
   assert.equal(deniedSuite.code, 'confirm_required')
-  const deletedSuite = await testTool.execute({ project: workspace, action: 'delete_suite', id: suiteId, confirm: true }, exec)
+  const deletedSuite = await assets.execute({ project: workspace, kind: 'suite', action: 'delete', id: suiteId, confirm: true }, exec)
   assert.equal(deletedSuite.ok, true)
 })
 
@@ -695,6 +702,27 @@ test('send supports projections, dry runs and idempotency', async () => {
   assert.equal(v2Again.idempotent, true)
   assert.equal(v2Again.historyId, v2First.historyId)
   assert.equal(targetHits, v2Hits + 1)
+
+  // A 0.14.0 row has no environment revision. Once an environment is active,
+  // that evidence cannot be treated as fresh; the same key must conflict.
+  const projectRow = loadStore().projects.find((item) => item.id === v2Entry.projectId)
+  const previousActive = projectRow.activeEnvironmentId || ''
+  const createdEnv = await createEnvironment(workspace, { name: 'Idempotency env', variables: [{ key: 'tenant', value: 'a' }] }, workspace)
+  await activateEnvironment(projectRow.id, createdEnv.environment.id)
+  const envFirst = await send.execute({ project: workspace, url: targetBase + '/json?v2rev=1', idempotencyKey: 'idem-v2-norev' }, exec)
+  assert.equal(envFirst.ok, true)
+  const envStored = loadStore().history.find((item) => item.idempotencyKey === 'idem-v2-norev')
+  const envFingerprint = v2Fingerprint(envStored.request, { environmentId: createdEnv.environment.id, variables: {} })
+  await mutate((draft) => {
+    const target = draft.history.find((item) => item.id === envStored.id)
+    target.requestFingerprint = envFingerprint
+    target.environment = { id: createdEnv.environment.id, name: createdEnv.environment.name }
+    return { ok: true }
+  }, { domains: ['history'] })
+  const envConflict = await send.execute({ project: workspace, url: targetBase + '/json?v2rev=1', idempotencyKey: 'idem-v2-norev' }, exec)
+  assert.equal(envConflict.ok, false)
+  assert.equal(envConflict.code, 'idempotency_conflict')
+  await activateEnvironment(projectRow.id, previousActive)
 
   const summary = await send.execute({ project: workspace, url: targetBase + '/large', select: 'summary' }, exec)
   assert.equal(summary.ok, true)
@@ -815,6 +843,19 @@ test('assets manages requests, cases and suites end to end', async () => {
   const allScopeHistory = await assets.execute({ project: 'all', kind: 'request', action: 'save', historyId: sent.historyId }, exec)
   assert.equal(allScopeHistory.ok, false)
   assert.equal(allScopeHistory.code, 'project_required')
+  const historyTool = tools.get('http_visual_history')
+  const foreignHistory = await historyTool.execute({ project: workspace, action: 'get', id: seed.historyId }, exec)
+  assert.equal(foreignHistory.ok, false)
+  assert.equal(foreignHistory.code, 'history_project_mismatch')
+  const unscopedHistory = await historyTool.execute({ action: 'get', id: seed.historyId }, exec)
+  assert.equal(unscopedHistory.ok, false)
+  assert.equal(unscopedHistory.code, 'project_required')
+  const foreignReplay = await sendTool.execute({ project: workspace, historyId: seed.historyId }, exec)
+  assert.equal(foreignReplay.ok, false)
+  assert.equal(foreignReplay.code, 'history_project_mismatch')
+  const allScopeReplay = await sendTool.execute({ project: 'all', historyId: seed.historyId }, exec)
+  assert.equal(allScopeReplay.ok, false)
+  assert.equal(allScopeReplay.code, 'project_required')
   const deletedCase = await assets.execute({ project: workspace, kind: 'case', action: 'delete', id: caseId, confirm: true }, exec)
   assert.equal(deletedCase.ok, true)
   assert.ok(deletedCase.affectedSuites.some((item) => item.id === suiteId))
@@ -858,9 +899,11 @@ test('agent tools replay evidence, guard scope and hand off deprecated actions',
   assert.ok(String(fromHistory.request.id).startsWith('r_'))
 
   const deprecated = await tools.get('http_visual_test').execute({ project: workspace, action: 'replay', historyId: first.historyId }, exec)
-  assert.equal(deprecated.ok, true)
-  assert.match(deprecated.deprecated, /弃用/)
-  assert.match(deprecated.deprecated, /http_visual_send historyId/)
+  assert.equal(deprecated.ok, false)
+  assert.equal(deprecated.code, 'deprecated_action')
+  assert.match(deprecated.error, /不再执行/)
+  assert.match(deprecated.error, /http_visual_send historyId/)
+  assert.equal(deprecated.result, undefined)
 
   const bare = await history.execute({ action: 'list' }, exec)
   assert.equal(bare.ok, false)

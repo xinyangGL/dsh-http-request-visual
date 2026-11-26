@@ -124,7 +124,7 @@
 - 历史里的请求是**模板**（变量未替换）。0.12.4 起快照在写入前就会打码字面 Authorization/Cookie/x-api-key、敏感 query 与 auth 值（`{{var}}` 占位符保留），已保存请求模板仍保留原值以支持复跑，读取投影继续打码。0.12.2 起每条历史还记录 `environment: { id, name, rev } | null`、`variables`（只含非 secret 值）、`secretKeys`（本次用到的 secret 变量名）与 `masked`；`promote` 会把该历史链到新请求（回写 `requestId` 并返回 `historyId`），之后复跑走已保存请求。0.12.3 起若原始模板仍含 `***`，promote 返回 409 `promote_masked_snapshot` 并带 `secretKeys`，避免保存一个会复跑占位凭据的请求；变量型模板（如 `Bearer {{token}}`）仍可保存。
 - `GET /history` 支持 `projectId`/`project`、`limit`（1–1000）、`sessionId`、`callId`、`requestId`、`source`、`ok`（true/false）、`since`（ISO 时间）与 `q`（≤200 字符，匹配证据 id、URL、方法、名称、状态、来源与会话）；返回 `{ total, hasMore, history }`，`hasMore` 表示过滤后还有超出 `limit` 的条目。
 - `POST /history/:id/replay` 重新发送一条历史：`requestId` 仍能在 store 中找到对应请求时复用请求（变量、环境、超时、重定向、TLS 可覆盖），请求已删除时改用历史里的模板快照。0.12.2 起复跑默认沿用记录里的环境与变量；记录环境已被删除返回 409 `replay_environment_missing`，环境 rev 已变且该历史用过 secret 变量返回 409 `replay_environment_changed`，两者都不发送、不写历史；0.12.3 起 `replay` 可带 `confirm: true` 在环境变更后按当前值继续。响应带 `replay.from`（`request` 或 `snapshot`）、`replay.snapshot`、`replay.environmentChanged`、`replay.overridden` 与新的 `callId`/`historyId`，复跑本身也写一条历史；快照仍含 `***` 时返回 409 `replay_needs_saved_request`；历史完全没有请求模板时返回 409 `replay_snapshot_unavailable`，promote 对应返回 `promote_snapshot_unavailable`。
-- `publicHistory` 对顶层 `url`、`request.url`、请求头、认证与响应头打码，正文样本保留。
+- `publicHistory` 对顶层 `url`、`request.url`、请求头、认证与响应头打码，正文样本保留。0.14.4 起 URL 路径中的 webhook/bot 凭据也打码；`request.assertions`、运行结果里的 `assertions.results` 与 `error.failedAssertions` 按项目 `sensitiveHeaders` 判定，敏感断言的 `expected`/`actual` 输出 `***`。
 
 ## Evidence
 
@@ -140,7 +140,7 @@
 
 ### 会话证据报告
 
-`GET /evidence/report?projectId=&sessionId=&limit=&format=md|html` 在同一份证据上生成会话级报告：Markdown 或自包含 HTML，含项目/会话/生成时间、证据计数、最近请求表格、失败详情（状态、判定、耗时、错误、失败断言与 2000 字响应预览）、运行与基线表、`comparison`（新增失败/已修复/仍失败/新增步骤/移除步骤/耗时变化）以及复现命令。报告只读，不发送网络，也不写 store；0.14.1 起响应正文与断言 actual/expected 会先脱敏，未知 `projectId` 返回 404 `project_not_found`。
+`GET /evidence/report?projectId=&sessionId=&limit=&format=md|html` 在同一份证据上生成会话级报告：Markdown 或自包含 HTML，含项目/会话/生成时间、证据计数、最近请求表格、失败详情（状态、判定、耗时、错误、失败断言与 2000 字响应预览）、运行与基线表、`comparison`（新增失败/已修复/仍失败/新增步骤/移除步骤/耗时变化）以及复现命令。报告只读，不发送网络，也不写 store；0.14.1 起响应正文与断言 actual/expected 会先脱敏，未知 `projectId` 返回 404 `project_not_found`。0.14.4 起 URL 路径凭据与 XML 属性/自闭合敏感标签同样打码，敏感断言的 expected/actual 一律 `***`。
 
 ### 工作区导出
 
@@ -159,8 +159,8 @@
 ```
 
 - 资产按 id 排序，丢弃 `createdAt`/`updatedAt`/`rev`/`lastRun`/`stats`/`lastVerifiedAt`/`ownerSessionId` 等易变字段；用例的 `sourceHistoryId` 与套件的 `baselineRunId` 也不导出（历史与运行不在包内）。
-- URL 的敏感 query、敏感头、param 与 `auth.token/password/value` 在导出时打码并保留 `{{var}}`；环境与请求变量中的 `secret` 值置空、保留 `secret: true`。
-- 0.14.2 起 `formatVersion` 为 2：流程/套件步骤统一输出 `enabled`；正文 JSON 中的敏感键（`password`/`token`/`secret`/`*_key`/camelCase `privateKey` 等）打码并标记 `bodyRedacted`，urlencoded/formdata 敏感行打码，binary 正文置空并标记 `binaryOmitted`；`project.path` 不导出，流程/套件步骤统一输出 `enabled`。0.14.3 起断言 path/header 命中敏感名（含项目 `sensitiveHeaders`）时，`assertions[].expected` 输出 `***`；导出报告同样按项目敏感头判定。
+- URL 的敏感 query、路径凭据、敏感头、param 与 `auth.token/password/value` 在导出时打码并保留 `{{var}}`；环境与请求变量中的 `secret` 值置空、保留 `secret: true`。
+- 0.14.2 起 `formatVersion` 为 2：流程/套件步骤统一输出 `enabled`；正文 JSON 中的敏感键（`password`/`token`/`secret`/`*_key`/camelCase `privateKey` 等）打码并标记 `bodyRedacted`，urlencoded/formdata 敏感行打码，binary 正文置空并标记 `binaryOmitted`；`project.path` 不导出，流程/套件步骤统一输出 `enabled`。0.14.3 起断言 path/header 命中敏感名（含项目 `sensitiveHeaders`）时，`assertions[].expected` 输出 `***`；导出报告同样按项目敏感头判定。0.14.4 起正文中的 XML 属性值与自闭合敏感标签输出 `***`，Slack webhook 与 `/bot<id>:<token>` 路径保留主机但打码凭据；`GET /state` 的历史投影也按项目敏感头打码断言与失败详情。
 - `digest` 是去掉 `digest` 后 canonical JSON 的 sha256；同一 store 重复导出字节一致，可用于 diff 与回归比对。
 
 ## Flow

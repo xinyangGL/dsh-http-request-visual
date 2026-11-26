@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.14.4 - 2026-11-26
+
+- URL 路径凭据也进入脱敏：/services/<workspace>/<channel>/<token> 这类 Slack webhook、/bot<id>:<token>/...、长随机段在 /state、证据报告与工作区导出中保留主机但打码路径；项目 sensitiveHeaders 之外的自定义敏感 query 名也参与导出打码。
+- XML 脱敏补齐属性与自闭合标签：<password value="..."> 的属性值、<password value="..."/> 都输出 ***，不再出现 bodyRedacted:false 但正文仍带明文。
+- /state 与历史投影按项目敏感名打码断言的 expected/actual 和 failedAssertions（按 index 关联原断言），与报告、导出一致；自定义敏感头也应用到 /state。
+- 作用域收紧：http_visual_history get 与 http_visual_send historyId 必须解析到明确项目，跨项目返回 404 history_project_mismatch；assets 的 get/update/delete/promote 与 save historyId 缺项目时 400 project_required；0.14.0 v2: 指纹缺环境 rev 时不再静默复用。
+- http_visual_test 的旧 14 个 action 不再执行，直接返回 400 deprecated_action 并指向 history/assets/send；/events 先加载 store 再写 200；删除用例后界面提示受影响的套件并禁用步骤显示锁定说明。
+- 141 tests（node --test 自动发现 142），bundle 269800 bytes / sha256 822a307f4c21514eef4bd95ba56746412a2825464e6b2f8a420e86afd5a5695d。
+
 ## 0.14.3 - 2026-11-26
 
 - 脱敏补齐复审缺口：数组元素、嵌套对象值、带属性/CDATA 的 XML 密码标签、`tok-3` 这类短前缀 token，以及 `privateKey`/`signingKey`/`accessToken` 断言 path；`Authorization: Bearer ...` 只保留 scheme。
