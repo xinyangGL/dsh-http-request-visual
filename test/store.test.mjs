@@ -326,7 +326,7 @@ test('legacy v1 store migrates into an unpinned project with backup', () => {
   assert.equal(second.store.projects.length, 1)
 })
 
-test('schema v2 store upgrades to v5 with empty flow state', async () => {
+test('schema v2 store upgrades to v6 with empty flow state', async () => {
   const v2Root = mkdtempSync(join(tmpdir(), 'hrv-v2-'))
   process.env.DSH_HOME = join(v2Root, 'dsh')
   process.env.DSH_HTTP_VISUAL_DIR = join(v2Root, 'data')
@@ -374,7 +374,7 @@ test('schema v2 store upgrades to v5 with empty flow state', async () => {
 
   store.resetStoreForTests()
   const migrated = store.loadStore()
-  assert.equal(migrated.schemaVersion, 5)
+  assert.equal(migrated.schemaVersion, 6)
   assert.equal(migrated.revision, 9)
   assert.deepEqual(migrated.flows, [])
   assert.deepEqual(migrated.flowRuns, [])
@@ -387,12 +387,12 @@ test('schema v2 store upgrades to v5 with empty flow state', async () => {
     return { ok: true }
   })
   const persisted = JSON.parse(readFileSync(store.storeFile(), 'utf8'))
-  assert.equal(persisted.schemaVersion, 5)
+  assert.equal(persisted.schemaVersion, 6)
   assert.deepEqual(persisted.flows, [])
   assert.deepEqual(persisted.flowRuns, [])
 })
 
-test('schema v3 store upgrades to v5 with a backup and space metadata', async () => {
+test('schema v3 store upgrades to v6 with a backup and space metadata', async () => {
   const v3Root = mkdtempSync(join(tmpdir(), 'hrv-v3-'))
   process.env.DSH_HOME = join(v3Root, 'dsh')
   process.env.DSH_HTTP_VISUAL_DIR = join(v3Root, 'data')
@@ -427,7 +427,7 @@ test('schema v3 store upgrades to v5 with a backup and space metadata', async ()
 
   store.resetStoreForTests()
   const migrated = store.loadStore()
-  assert.equal(migrated.schemaVersion, 5)
+  assert.equal(migrated.schemaVersion, 6)
   assert.equal(migrated.revision, 12)
   assert.equal(migrated.projects.length, 2)
   assert.equal(migrated.projects[0].kind, 'imported')
@@ -526,6 +526,37 @@ test('case data rows normalize, cap and mask secret values', () => {
   assert.equal(normalized.rows[1].variables[0].value, 's3cret')
 })
 
+test('project settings clamp capture bytes, headers and retention', async () => {
+  store.resetStoreForTests()
+  await store.mutate((state) => {
+    state.projects.push({
+      id: 'p_settings', key: 'c:/settings', path: 'C:/settings', name: 'Settings',
+      createdAt: '2026-01-01T00:00:00.000Z', lastSeenAt: '2026-01-01T00:00:00.000Z',
+      settings: {
+        captureBodyBytes: 999999,
+        sensitiveHeaders: [' Authorization ', 'X-Api-Key', '', 42],
+        retention: { historyDays: -3, maxHistory: 99999 },
+      },
+    })
+    state.projects.push({
+      id: 'p_defaults', key: 'c:/defaults', path: 'C:/defaults', name: 'Defaults',
+      createdAt: '2026-01-01T00:00:00.000Z', lastSeenAt: '2026-01-01T00:00:00.000Z',
+    })
+  })
+  const loaded = store.loadStore({ reload: true })
+  assert.deepEqual(loaded.projects.find((project) => project.id === 'p_settings').settings, {
+    captureBodyBytes: 65536,
+    sensitiveHeaders: ['authorization', 'x-api-key', '42'],
+    retention: { historyDays: 0, maxHistory: 1000 },
+  })
+  assert.deepEqual(loaded.projects.find((project) => project.id === 'p_defaults').settings, {
+    captureBodyBytes: 4096,
+    sensitiveHeaders: [],
+    retention: { historyDays: 0, maxHistory: 200 },
+  })
+  store.resetStoreForTests()
+})
+
 test('a held store lock reports store_busy with a retry hint', async () => {
   const lock = store.storeFile() + '.lock'
   writeFileSync(lock, JSON.stringify({ pid: process.pid, at: new Date().toISOString(), token: 'other' }))
@@ -541,7 +572,7 @@ test('a held store lock reports store_busy with a retry hint', async () => {
   }
 })
 
-test('schema v4 store upgrades to v5 with a backup and memory defaults', async () => {
+test('schema v4 store upgrades to v6 with a backup and memory defaults', async () => {
   const v4Root = mkdtempSync(join(tmpdir(), 'hrv-v4-'))
   process.env.DSH_HOME = join(v4Root, 'dsh')
   process.env.DSH_HTTP_VISUAL_DIR = join(v4Root, 'data')
@@ -587,7 +618,7 @@ test('schema v4 store upgrades to v5 with a backup and memory defaults', async (
 
   store.resetStoreForTests()
   const migrated = store.loadStore()
-  assert.equal(migrated.schemaVersion, 5)
+  assert.equal(migrated.schemaVersion, 6)
   assert.equal(migrated.revision, 21)
   assert.deepEqual(migrated.cases, [])
   assert.deepEqual(migrated.suites, [])

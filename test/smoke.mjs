@@ -53,8 +53,8 @@ const ctx = {
 
 mod.apply(ctx)
 
-assert.equal(tools.length, 6)
-assert.deepEqual(tools.map((tool) => tool.name).sort(), ['http_visual_context', 'http_visual_flow', 'http_visual_list', 'http_visual_save', 'http_visual_send', 'http_visual_test'])
+assert.equal(tools.length, 8)
+assert.deepEqual(tools.map((tool) => tool.name).sort(), ['http_visual_assets', 'http_visual_context', 'http_visual_flow', 'http_visual_history', 'http_visual_list', 'http_visual_save', 'http_visual_send', 'http_visual_test'])
 for (const tool of tools) {
   assert.equal(typeof tool.description, 'string')
   assert.equal(tool.parameters.type, 'object')
@@ -76,4 +76,4 @@ for (const dispose of disposers) {
 }
 
 fs.rmSync(root, { recursive: true, force: true })
-console.log('smoke ok: 6 tools, 1 web route at ' + ROUTE_PREFIX)
+console.log('smoke ok: 8 tools, 1 web route at ' + ROUTE_PREFIX)

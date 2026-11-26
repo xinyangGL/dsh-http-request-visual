@@ -6,7 +6,7 @@ import https from 'node:https'
 import zlib from 'node:zlib'
 import { URL } from 'node:url'
 import { lookup } from 'node:dns/promises'
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { performance } from 'node:perf_hooks'
 import { evaluateAssertions } from './assertions.js'
 import { VERSION } from './version.js'
@@ -528,6 +528,7 @@ export async function executeRequest(options) {
     allowPrivateNetwork,
     cookieJar = null,
     signal,
+    dryRun = false,
   } = options
   const warnings = []
   const collected = collectVariables(store, projectId, environmentId)
@@ -603,6 +604,34 @@ export async function executeRequest(options) {
   }
   if (finalUrl.protocol === 'http:' && !privateLiteral) {
     warnings.push('请求使用明文 HTTP。')
+  }
+  if (dryRun === true) {
+    // Dry run stops after variable resolution, URL validation and body
+    // encoding: no socket, no live frame, no history row. The caller sees the
+    // exact method/URL/headers/body it would send.
+    return {
+      ok: true,
+      dryRun: true,
+      code: null,
+      message: 'dry run',
+      request: {
+        method: normalizeMethod(resolvedInfo.request.method),
+        url: finalUrl.toString(),
+        headers: redactHeaders(Object.entries(headers).map(([key, value]) => ({ key, value, enabled: true }))),
+        bodyPreview: prepared.buffer === null ? '' : truncateText(prepared.buffer.toString('utf8'), 2000).text,
+        bodyBytes: prepared.buffer === null ? 0 : prepared.buffer.length,
+        bodyType: resolvedInfo.request.body.type,
+      },
+      response: null,
+      assertions: { passed: 0, total: 0, results: [] },
+      timing: { ms: 0, timeout: null },
+      warnings,
+      error: null,
+      details: null,
+      failure: null,
+      trace,
+      historyRequest: historyTemplate,
+    }
   }
   const timeout = Math.min(Math.max(Number(timeoutMs) || DEFAULT_TIMEOUT_MS, 1000), MAX_TIMEOUT_MS)
   const follow = followRedirects !== false
@@ -803,19 +832,29 @@ export async function executeRequest(options) {
   return result
 }
 
-export function historyResponseSample(result) {
+export function historyResponseSample(result, captureBytes = 4096) {
   if (!result.response) return null
+  const limit = Number.isFinite(Number(captureBytes)) ? Math.max(0, Math.min(Math.trunc(Number(captureBytes)), 65536)) : 4096
+  const bodyText = String(result.response.bodyText || '')
+  const bodyBase64 = String(result.response.bodyBase64 || '')
+  const hashed = result.response.binary === true
+    ? Buffer.from(bodyBase64, 'base64')
+    : Buffer.from(bodyText, 'utf8')
   return {
     status: result.response.status,
     statusText: result.response.statusText,
     headers: redactHeaders(result.response.headers),
-    bodyText: truncateText(result.response.bodyText, 4096).text,
-    bodyBase64: truncateText(result.response.bodyBase64, 4096).text,
+    bodyText: truncateText(bodyText, limit).text,
+    bodyBase64: truncateText(bodyBase64, limit).text,
     binary: result.response.binary,
     contentType: result.response.contentType,
     size: result.response.size,
     ms: result.response.ms,
-    truncated: result.response.bodyText.length > 4096 || result.response.truncated,
+    bodySha256: createHash('sha256').update(hashed).digest('hex'),
+    bodyBytes: hashed.length,
+    bodyTruncated: bodyText.length > limit || bodyBase64.length > limit || result.response.truncated === true,
+    captureBytes: limit,
+    truncated: bodyText.length > limit || bodyBase64.length > limit || result.response.truncated === true,
     redirects: result.response.redirects,
   }
 }

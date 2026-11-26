@@ -213,6 +213,7 @@ export function LiveDetail(props) {
   const item = detail && detail.item ? detail.item : null
   const isHistory = Boolean(detail && detail.type === 'history')
   const closeRef = useRef(null)
+  const [reportCopied, setReportCopied] = useState(false)
   useEffect(() => {
     if (closeRef.current && typeof closeRef.current.focus === 'function') closeRef.current.focus()
     const onKey = (event) => {
@@ -239,6 +240,28 @@ export function LiveDetail(props) {
     ? { status: item.status, ok: item.ok, verdict: item.verdict, expectedHttpFailure: item.expectedHttpFailure, kind: 'request' }
     : item
   const evidence = isHistory ? item : { ...item }
+  const copyReport = async () => {
+    try {
+      if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') return
+      const lines = [
+        '## ' + (item.name || item.url || 'HTTP'),
+        '- method: ' + String(item.method || 'GET'),
+        '- url: ' + String(item.url || ''),
+        '- callId: ' + callId,
+        '- historyId: ' + historyId,
+        '- status: ' + (item.status === null || item.status === undefined ? 'none' : String(item.status)),
+        '- verdict: ' + String(item.verdict || ''),
+        '- error: ' + errorText(item.error),
+      ]
+      for (const row of assertions) lines.push('- assertion ' + row.type + ' ' + row.op + ': ' + (row.passed ? 'passed' : 'failed') + ' expected ' + row.expected + ' actual ' + row.actual)
+      lines.push('', '### Request', '```json', JSON.stringify(item.request || {}, null, 2).slice(0, 8000), '```')
+      lines.push('', '### Response', '```json', JSON.stringify(item.response || {}, null, 2).slice(0, 8000), '```')
+      await navigator.clipboard.writeText(lines.join('\n'))
+      setReportCopied(true)
+    } catch {
+      /* clipboard access can be denied */
+    }
+  }
 
   return h('div', { className: 'hv-detail-wrap' },
     h('div', { className: 'hv-detail-backdrop', onClick: props.onClose }),
@@ -266,6 +289,17 @@ export function LiveDetail(props) {
               /* clipboard access can be denied */
             }
           } }, h(Icon, { name: 'copy', size: 11 }), t('liveDetailCopy')),
+          isHistory
+            ? h('button', { type: 'button', className: 'hv-detail-report', onClick: copyReport }, h(Icon, { name: reportCopied ? 'check' : 'copy', size: 11 }), t(reportCopied ? 'liveDetailReportCopied' : 'liveDetailReport'))
+            : null,
+          isHistory && typeof props.onCreateCase === 'function' && typeof item.requestId === 'string' && item.requestId !== ''
+            ? h('button', {
+                type: 'button',
+                className: 'hv-detail-case',
+                disabled: props.creatingCase === true,
+                onClick: props.onCreateCase,
+              }, h(Icon, { name: 'plus', size: 11 }), t(props.creatingCase === true ? 'liveCreatingCase' : 'liveDetailCase'))
+            : null,
           isHistory && typeof props.onPromote === 'function'
             ? h('button', {
                 type: 'button',

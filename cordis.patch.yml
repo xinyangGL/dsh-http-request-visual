@@ -1,7 +1,8 @@
 # dsh-http-request-visual bundle patch —— 可视化 HTTP 接口测试台。
 #
 # 行是裸包名。本包同时提供 host 半（exports "."：/api/dsh-http-visual 路由 +
-# http_visual_send / http_visual_save / http_visual_list / http_visual_flow / http_visual_test / http_visual_context 六个工具）与 client 半
+# http_visual_send / http_visual_save / http_visual_list / http_visual_flow / http_visual_test / http_visual_context /
+# http_visual_history / http_visual_assets 八个工具）与 client 半
 # （dsh.client 声明的 ./client）。
 - insert:
     - id: dsh-http-request-visual

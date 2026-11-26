@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.13.0 - 2026-11-26
+
+- Evidence read path: new read-only `http_visual_history` with `get`,
+  `list` and `session`; it never sends a request, writes the store or
+  publishes a live event. `get` returns the request fingerprint, response
+  `bodySha256` / `bodyBytes` / `bodyTruncated` / `contentType`, tool and
+  parent history, and clips bodies with `maxBodyChars` / `fields`.
+- Send controls: `http_visual_send` accepts `select` (`summary` / `body` /
+  `headers` / `all`), `fields`, `maxBodyChars`, `dryRun` and
+  `idempotencyKey`. A dry run resolves variables, checks the network policy
+  and returns the prepared request without sending or writing history. The
+  same idempotency key reuses the original evidence without another network
+  call; a different request under that key returns 409
+  `idempotency_conflict`. `next` points an agent at history and promote.
+- Asset management: new `http_visual_assets` covers requests, cases and
+  suites with `list/get/save/update/delete/promote`; deletes require
+  `confirm: true`, and promote turns a history row into a reusable request.
+  `http_visual_test` is narrowed to `run/list/report`; its old case/suite and
+  replay/promote actions remain as deprecated aliases.
+- History provenance: entries now record `tool`, `runId`,
+  `parentHistoryId`, idempotency key, request fingerprint, response body hash
+  and byte count, body truncation state, content type and timings.
+- Store schema v6 adds project `settings.captureBodyBytes`,
+  `settings.sensitiveHeaders`, `settings.retention`, case
+  `sourceHistoryId` and suite `baselineRunId`; v5 stores are backed up as
+  `.v5.bak` before migration.
+- Evidence drawer: copy a bug report from any history row; a row linked to a
+  saved request can create a case directly.
+- Tests: 131 cases across 12 files. Bundle: 268712 bytes, sha256
+  de61170d861fbea96962a884a7527f0f55854abfdd750cfd465e0768b7aa5e33.
+
 ## 0.12.4 - 2026-11-26
 
 - History masking at write time: literal Authorization/Cookie/x-api-key

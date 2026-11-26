@@ -8,13 +8,13 @@
 | 测试/隔离 | `DSH_HTTP_VISUAL_DIR` 指向目录 |
 | v1 旧数据 | `$DSH_HOME/postman-desktop/store.json`，只在目标文件不存在时迁移 |
 
-写入流程：`tmp → fsync → rename`，权限 0600。0.12.0 起读盘失败不再把原文件改名或拿空库覆盖：文件存在但读/解析失败会返回 503 `store_unreadable`，schemaVersion 高于 5 返回 503 `store_schema_unsupported`，两者都保留原文件，修复后即可继续；只有文件不存在才以空库启动。写操作先在 `store.json.lock` 上取跨进程锁（`open(...,"wx")`，50ms 重试、5s 超时、30s stale），锁内重新读盘再写，CLI 与宿主不会互相覆盖；0.12.0 起锁文件带随机 `token` 与 10s 心跳，释放时只删除自己持有的锁，写前再校验所有权，锁被占用或接管返回 409 `store_busy` 并带 `retryAfterMs`。0.12.1 起配额按实际写盘的 pretty JSON 字节计算（不再用 compact JSON 低估约 4.5%）；锁文件为零字节时按 mtime 判断是否 stale，避免创建后写入前的窗口被其他进程误删。0.11.0 起写入改为异步原子落盘；每次写前执行 8MB 软上限裁剪：先删最旧历史直到至少保留 50 条，再删最旧运行直到至少保留 20 条；若裁剪后仍超过 16MB，会允许下探这两条证据地板继续裁，只有仍超限才返回 413 `store_too_large`（附带已删条数）。
+写入流程：`tmp → fsync → rename`，权限 0600。0.12.0 起读盘失败不再把原文件改名或拿空库覆盖：文件存在但读/解析失败会返回 503 `store_unreadable`，schemaVersion 高于 6 返回 503 `store_schema_unsupported`，两者都保留原文件，修复后即可继续；只有文件不存在才以空库启动。写操作先在 `store.json.lock` 上取跨进程锁（`open(...,"wx")`，50ms 重试、5s 超时、30s stale），锁内重新读盘再写，CLI 与宿主不会互相覆盖；0.12.0 起锁文件带随机 `token` 与 10s 心跳，释放时只删除自己持有的锁，写前再校验所有权，锁被占用或接管返回 409 `store_busy` 并带 `retryAfterMs`。0.12.1 起配额按实际写盘的 pretty JSON 字节计算（不再用 compact JSON 低估约 4.5%）；锁文件为零字节时按 mtime 判断是否 stale，避免创建后写入前的窗口被其他进程误删。0.11.0 起写入改为异步原子落盘；每次写前执行 8MB 软上限裁剪：先删最旧历史直到至少保留 50 条，再删最旧运行直到至少保留 20 条；若裁剪后仍超过 16MB，会允许下探这两条证据地板继续裁，只有仍超限才返回 413 `store_too_large`（附带已删条数）。
 
-## 顶层结构（schemaVersion 5）
+## 顶层结构（schemaVersion 6）
 
 ```json
 {
-  "schemaVersion": 5,
+  "schemaVersion": 6,
   "revision": 12,
   "updatedAt": "2026-11-20T05:00:00.000Z",
   "projects": [],
@@ -63,8 +63,9 @@
 | kind | `workspace`（工作区自动派生）/ `imported`（旧数据导入）/ `manual`（手工创建） |
 | status | `active` / `unbound`（导入但未绑定路径）/ `missing`（路径不存在）/ `conflict`（同 key 多份） |
 | order/createdAt/updatedAt | 排序与时间 |
+| settings | 0.13.0 起可配 `captureBodyBytes`（历史响应样本上限，默认 4096，0–65536）、`sensitiveHeaders`（额外敏感头，小写、最多 32 个）与 `retention`（`historyDays` 0–3650 默认 0 表示不按天淘汰，`maxHistory` 50–1000 默认 200） |
 
-项目在界面上称为「空间」：工作区空间按 DSH 工作区 1:1 派生（agent 工具用 `workingDirectory.ensure()` 解析会话目录，面板用 bootstrap 的 cwd）。0.12.0 起面板打开时先向 DSH 当前会话取 cwd，再请求 `GET /bootstrap?cwd=&ensure=1`：工作区项目不存在就自动创建，已存在则只返回（不重复写 store），前端直接选中它，首次使用无需手填路径。导入空间保留原资产但默认 `unbound`，不自动绑定到任意目录。删除空间会级联删除其集合、请求、环境、流程、运行记录与历史，不留孤儿。0.7.0 起移除业务图，`graphs` 字段不再读写；旧 store 中的该字段原样保留、无需迁移。
+项目在界面上称为「空间」：工作区空间按 DSH 工作区 1:1 派生（agent 工具用 `workingDirectory.ensure()` 解析会话目录，面板用 bootstrap 的 cwd）。0.12.0 起面板打开时先向 DSH 当前会话取 cwd，再请求 `GET /bootstrap?cwd=&ensure=1`：工作区项目不存在就自动创建，已存在则只返回（不重复写 store），前端直接选中它，首次使用无需手填路径。导入空间保留原资产但默认 `unbound`，不自动绑定到任意目录。删除空间会级联删除其集合、请求、环境、流程、运行记录与历史，不留孤儿。0.7.0 起移除业务图，`graphs` 字段不再读写；旧 store 中的该字段原样保留、无需迁移。0.13.0 起项目 `settings.captureBodyBytes` 决定历史响应正文的保存上限（CLI 与宿主共用）；`settings.retention` 目前是显式配置项，按天淘汰在 0.15.0 的保留策略里执行。
 
 ## Request
 
@@ -109,13 +110,17 @@
 
 ```json
 { "id": "h_...", "projectId": "p_...", "requestId": "r_...", "callId": "c_...", "method": "GET", "url": "...", "status": 200, "ms": 42,
-  "ok": true, "source": "agent", "request": { "...模板..." }, "response": { "status": 200, "bodyText": "…≤4KB" },
-  "assertions": { "passed": 1, "total": 1, "results": [] }, "createdAt": "..." }
+  "ok": true, "source": "agent", "tool": "http_visual_send", "runId": null, "parentHistoryId": null,
+  "idempotencyKey": null, "requestFingerprint": "sha256…",
+  "request": { "...模板..." },
+  "response": { "status": 200, "bodyText": "…", "bodySha256": "sha256…", "bodyBytes": 12, "bodyTruncated": false, "contentType": "application/json" },
+  "assertions": { "passed": 1, "total": 1, "results": [] }, "timings": { "ms": 42, "timeout": 30000 },
+  "captureBytes": 4096, "createdAt": "..." }
 ```
 
 - `source`：`agent | panel | curl | postman`。
 - `callId` 与 live 事件、`http_visual_send` 返回一致，可用于把一次调用在历史与右侧栏之间对齐；`ok` 跟随测试结论（有断言时看断言），不是单纯的 HTTP 状态。
-- 响应样本正文最多 4KB，二进制以 base64 存 4KB。
+- 响应样本正文默认最多 4KB（`project.settings.captureBodyBytes`，0–65536），二进制以 base64 存同样字节数；0.13.0 起同时记录原始正文的 `bodySha256`、`bodyBytes`、`bodyTruncated`、`contentType` 与 `timings`，因此即使样本被裁剪也能证明服务端实际返回了什么。历史条目还记录 `tool`、`runId`、`parentHistoryId`、`idempotencyKey` 与 `requestFingerprint`：`tool` 是发起调用的工具名，`parentHistoryId` 指向复跑来源，`requestFingerprint` 用于幂等键冲突检测。
 - 历史里的请求是**模板**（变量未替换）。0.12.4 起快照在写入前就会打码字面 Authorization/Cookie/x-api-key、敏感 query 与 auth 值（`{{var}}` 占位符保留），已保存请求模板仍保留原值以支持复跑，读取投影继续打码。0.12.2 起每条历史还记录 `environment: { id, name, rev } | null`、`variables`（只含非 secret 值）、`secretKeys`（本次用到的 secret 变量名）与 `masked`；`promote` 会把该历史链到新请求（回写 `requestId` 并返回 `historyId`），之后复跑走已保存请求。0.12.3 起若原始模板仍含 `***`，promote 返回 409 `promote_masked_snapshot` 并带 `secretKeys`，避免保存一个会复跑占位凭据的请求；变量型模板（如 `Bearer {{token}}`）仍可保存。
 - `GET /history` 支持 `projectId`/`project`、`limit`（1–1000）、`sessionId`、`callId`、`requestId`、`source`、`ok`（true/false）、`since`（ISO 时间）与 `q`（≤200 字符，匹配证据 id、URL、方法、名称、状态、来源与会话）；返回 `{ total, hasMore, history }`，`hasMore` 表示过滤后还有超出 `limit` 的条目。
 - `POST /history/:id/replay` 重新发送一条历史：`requestId` 仍能在 store 中找到对应请求时复用请求（变量、环境、超时、重定向、TLS 可覆盖），请求已删除时改用历史里的模板快照。0.12.2 起复跑默认沿用记录里的环境与变量；记录环境已被删除返回 409 `replay_environment_missing`，环境 rev 已变且该历史用过 secret 变量返回 409 `replay_environment_changed`，两者都不发送、不写历史；0.12.3 起 `replay` 可带 `confirm: true` 在环境变更后按当前值继续。响应带 `replay.from`（`request` 或 `snapshot`）、`replay.snapshot`、`replay.environmentChanged`、`replay.overridden` 与新的 `callId`/`historyId`，复跑本身也写一条历史；快照仍含 `***` 时返回 409 `replay_needs_saved_request`；历史完全没有请求模板时返回 409 `replay_snapshot_unavailable`，promote 对应返回 `promote_snapshot_unavailable`。
@@ -170,7 +175,7 @@
 ```json
 {
   "id": "c_...", "projectId": "p_...", "key": "login-smoke", "name": "登录冒烟",
-  "requestId": "r_login", "tags": ["smoke", "auth"], "status": "active",
+  "requestId": "r_login", "sourceHistoryId": "h_...", "tags": ["smoke", "auth"], "status": "active",
   "assertions": [{ "type": "status", "op": "eq", "expected": "200" }],
   "extract": [{ "variable": "token", "from": "json", "path": "token" }],
   "variables": [], "notes": [], "purpose": "", "expectation": "", "description": "",
@@ -182,7 +187,7 @@
 }
 ```
 
-- `key` 项目内唯一（409 `duplicate_key`）；`name` 可重复。
+- `key` 项目内唯一（409 `duplicate_key`）；`name` 可重复。0.13.0 起 `sourceHistoryId` 记录用例由哪条历史创建（界面「创建用例」会写入），便于从证据回溯。
 - 运行用例走与流程相同的运行引擎，run 的 `targetKind` 为 `case`，`flowId` 指向用例 id。
 - `rows` 可选：每行一组变量，用例运行与套件引用都按行展开为独立步骤，`stepId` 为 `<base>__<rowId>`，运行与报告带 `rowId` / `rowName`。最多 50 行、每行 30 个变量；无变量的行忽略；secret 值读取时打码，PATCH 回写掩码时保留原值。无 `rows` 时保持单步行为。
 
@@ -193,7 +198,7 @@
 ```json
 {
   "id": "su_...", "projectId": "p_...", "key": "regression", "name": "回归套件",
-  "description": "", "tags": ["regression"], "status": "active",
+  "description": "", "tags": ["regression"], "status": "active", "baselineRunId": "",
   "variables": [], "notes": [], "stopOnFailure": true,
   "steps": [
     { "id": "s_...", "caseId": "c_login", "requestId": "r_login", "name": "", "enabled": true,
@@ -204,7 +209,7 @@
 }
 ```
 
-- 每步二选一：`caseId` 引用用例，或 `requestId` 直接引用请求；用例步骤的断言/提取与步骤级覆盖合并。
+- 每步二选一：`caseId` 引用用例，或 `requestId` 直接引用请求；用例步骤的断言/提取与步骤级覆盖合并。0.13.0 起 `baselineRunId` 可固定对比基线（为空时沿用最近一次完整运行），供报告与后续基线比较使用。
 - `POST /suites/:id/run` 的 `select` 支持 `all | failed | tag | case`；`failed` 只重跑上次失败的步骤（按稳定 `step.id` 匹配），`tag` 按用例 tag 过滤，`case` 必须给 `caseId`。`failed` 的基线取最近一次 `all` / `failed` 运行；`case` 或 `tag` 部分运行不会覆盖失败基线。
 - 套件运行同样是单一 `flowRuns` 实体，`targetKind` 为 `suite`，`suiteId` / `suiteName` 记录来源，`suiteSelection` 记录 `all | failed | tag | case`，步骤带 `caseId`。只有 `select=all` 且全部启用步骤成功时才写套件级 `lastVerifiedAt`；部分运行只更新 `lastRun`。
 
@@ -283,17 +288,21 @@ CLI 的 `--format html` 用同一份报告渲染自包含 HTML（内联 CSS、�
 - 敏感请求头（authorization、cookie、x-api-key、x-auth、x-token、proxy-authorization 等）：值变 `***`；若值中含 `{{var}}` 模板，模板保留、其余片段打码，保证变量依赖仍可派生；
 - 面板提交 `***` 时，服务端按同键还原原值（`preserveMasked`），避免保存把密钥写成星号。
 
-## v4 → v5 迁移
+## v5 → v6 迁移
 
-读取到 `schemaVersion: 4` 时先把原文件复制为 `store.json.v4.bak`，再原地升级：补空 `cases` / `suites` 数组、请求补 `key` / `tags` / `status` / `notes` / `lastVerifiedAt` 的缺省值，落盘为 v5，并提示 `migrated_v4`。旧流程与运行记录原样保留，仍可回看和运行。
+读取到 `schemaVersion: 5` 时先把原文件复制为 `store.json.v5.bak`，再原地升级：项目补 `settings`（`captureBodyBytes` / `sensitiveHeaders` / `retention`），历史补 `tool` / `runId` / `parentHistoryId` / `idempotencyKey` / `requestFingerprint` / 响应指纹 / `timings` / `captureBytes`，用例补 `sourceHistoryId`，套件补 `baselineRunId`，落盘为 v6，并提示 `migrated_v5`。旧字段与运行记录原样保留。
 
-## v3 → v5 迁移
+## v4 → v6 迁移
 
-读取到 `schemaVersion: 3` 时先把原文件复制为 `store.json.v3.bak`，再原地升级：先补项目 `kind` / `status`（`alias: "legacy-v1"` 的旧导入标为 `imported` / `unbound`，其余为 `workspace` / `active`），再补空 `cases` / `suites` 与请求记忆字段，落盘为 v5，并提示 `migrated_v3`。同 `key` 多份项目时，资产最多者保持 `active`，其余标 `conflict`。
+读取到 `schemaVersion: 4` 时先把原文件复制为 `store.json.v4.bak`，再原地升级：补空 `cases` / `suites` 数组、请求补 `key` / `tags` / `status` / `notes` / `lastVerifiedAt` 的缺省值，随后继续 v5→v6 的字段回填，落盘为 v6，并提示 `migrated_v4`。旧流程与运行记录原样保留，仍可回看和运行。
 
-## v2 → v5 迁移
+## v3 → v6 迁移
 
-读取到 `schemaVersion: 2` 时原地升级：补空 `flows` / `flowRuns` / `cases` / `suites`，settings 缺省键回填，请求补记忆字段，落盘为 v5，并提示 `migrated_v2`。旧字段不删除，可回退读取。
+读取到 `schemaVersion: 3` 时先把原文件复制为 `store.json.v3.bak`，再原地升级：先补项目 `kind` / `status`（`alias: "legacy-v1"` 的旧导入标为 `imported` / `unbound`，其余为 `workspace` / `active`），再补空 `cases` / `suites` 与请求记忆字段，随后继续升级到 v6，并提示 `migrated_v3`。同 `key` 多份项目时，资产最多者保持 `active`，其余标 `conflict`。
+
+## v2 → v6 迁移
+
+读取到 `schemaVersion: 2` 时原地升级：补空 `flows` / `flowRuns` / `cases` / `suites`，settings 缺省键回填，请求补记忆字段，随后继续升级到 v6，并提示 `migrated_v2`。旧字段不删除，可回退读取。
 
 ## v1 迁移
 

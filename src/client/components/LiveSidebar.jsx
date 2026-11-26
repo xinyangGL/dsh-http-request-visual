@@ -281,6 +281,7 @@ export function LiveSidebar(props) {
   const [historyReload, setHistoryReload] = useState(0)
   const [replaying, setReplaying] = useState(false)
   const [promoting, setPromoting] = useState(false)
+  const [creatingCase, setCreatingCase] = useState(false)
   const [notice, setNotice] = useState('')
   const undoTimerRef = useRef(null)
   const noticeTimerRef = useRef(null)
@@ -488,6 +489,24 @@ export function LiveSidebar(props) {
     }
   }
 
+  const onCreateCase = async (entry) => {
+    if (creatingCase) return
+    setCreatingCase(true)
+    try {
+      const name = entry && entry.request && typeof entry.request.name === 'string' && entry.request.name !== ''
+        ? entry.request.name
+        : 'Evidence ' + String(entry && entry.id ? entry.id : '')
+      const out = await api.createCase({ name, requestId: entry.requestId })
+      showNotice(t('liveCaseCreated', { name: out && out.case ? out.case.name : name }))
+      setDetail(null)
+      onRefresh()
+    } catch (error) {
+      showNotice(t('liveCaseFailed') + (error && error.message ? ': ' + error.message : ''))
+    } finally {
+      setCreatingCase(false)
+    }
+  }
+
   const switchTab = (next) => {
     setTab(next)
     setDetail(null)
@@ -692,8 +711,10 @@ export function LiveSidebar(props) {
       onClose: closeDetail,
       onReplay: detail.type === 'history' ? () => onReplay(detail.item) : null,
       onPromote: detail.type === 'history' ? () => onPromote(detail.item) : null,
+      onCreateCase: detail.type === 'history' && detail.item && typeof detail.item.requestId === 'string' && detail.item.requestId !== '' ? () => onCreateCase(detail.item) : null,
       replaying,
       promoting,
+      creatingCase,
     }),
   )
 }

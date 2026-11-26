@@ -12,7 +12,9 @@ const workspace = path.join(root, 'workspace')
 fs.mkdirSync(workspace, { recursive: true })
 
 const lastBody = { body: '', contentType: '' }
+let targetHits = 0
 const target = http.createServer((req, res) => {
+  targetHits += 1
   if (req.url.startsWith('/large')) {
     res.writeHead(200, { 'content-type': 'text/plain' })
     res.end('y'.repeat(8000))
@@ -608,3 +610,173 @@ test('the test tool creates, updates and runs agent-owned cases and suites', asy
   const deletedSuite = await testTool.execute({ project: workspace, action: 'delete_suite', id: suiteId, confirm: true }, exec)
   assert.equal(deletedSuite.ok, true)
 })
+
+test('history reads evidence without sending or writing', async () => {
+  const history = tools.get('http_visual_history')
+  const send = tools.get('http_visual_send')
+  const before = await history.execute({ project: workspace, limit: 100 }, exec)
+  assert.equal(before.ok, true)
+  const hits = targetHits
+  const sent = await send.execute({ project: workspace, url: targetBase + '/json?ev=1', sessionId: 'sess_tools' }, exec)
+  assert.equal(sent.ok, true)
+  assert.ok(sent.next && sent.next.historyId === sent.historyId)
+  const hitsAfterSend = targetHits
+  const entry = await history.execute({ project: workspace, action: 'get', id: sent.historyId, maxBodyChars: 5 }, exec)
+  assert.equal(entry.ok, true)
+  assert.equal(entry.entry.id, sent.historyId)
+  assert.equal(entry.entry.tool, 'http_visual_send')
+  assert.equal(entry.entry.response.status, 200)
+  assert.match(entry.entry.response.bodySha256, /^[0-9a-f]{64}$/)
+  assert.ok(entry.entry.response.bodyBytes > 0)
+  assert.match(entry.entry.requestFingerprint, /^[0-9a-f]{64}$/)
+  assert.equal(targetHits, hitsAfterSend)
+  const fields = await history.execute({ project: workspace, action: 'get', id: sent.historyId, fields: ['id', 'status'] }, exec)
+  assert.deepEqual(Object.keys(fields.entry).sort(), ['id', 'status'])
+  const byCall = await history.execute({ project: workspace, q: sent.callId }, exec)
+  assert.ok(byCall.entries.some((item) => item.id === sent.historyId))
+  const session = await history.execute({ project: workspace, action: 'session', sessionId: 'sess_tools' }, exec)
+  assert.ok(session.entries.length > 0)
+  assert.ok(session.entries.every((item) => item.sessionId === 'sess_tools'))
+  const missing = await history.execute({ project: workspace, action: 'get', id: 'h_missing' }, exec)
+  assert.equal(missing.ok, false)
+  assert.equal(missing.code, 'history_not_found')
+  const after = await history.execute({ project: workspace, limit: 100 }, exec)
+  assert.equal(after.total, before.total + 1)
+  assert.equal(targetHits, hitsAfterSend)
+})
+
+test('send supports projections, dry runs and idempotency', async () => {
+  const send = tools.get('http_visual_send')
+  const hits = targetHits
+  const dry = await send.execute({
+    project: workspace,
+    method: 'POST',
+    url: targetBase + '/json?dry=1',
+    body: { a: 1 },
+    dryRun: true,
+  }, exec)
+  assert.equal(dry.ok, true)
+  assert.equal(dry.dryRun, true)
+  assert.equal(dry.historyId, null)
+  assert.equal(dry.next, null)
+  assert.equal(dry.result.response, null)
+  assert.match(dry.summary, /Dry run/)
+  assert.equal(targetHits, hits)
+
+  const idemHits = targetHits
+  const first = await send.execute({ project: workspace, url: targetBase + '/json?idem=1', idempotencyKey: 'idem-tools-1' }, exec)
+  const again = await send.execute({ project: workspace, url: targetBase + '/json?idem=1', idempotencyKey: 'idem-tools-1' }, exec)
+  assert.equal(first.ok, true)
+  assert.equal(again.ok, true)
+  assert.equal(again.idempotent, true)
+  assert.equal(again.historyId, first.historyId)
+  assert.equal(targetHits, idemHits + 1)
+  const conflict = await send.execute({ project: workspace, url: targetBase + '/large', idempotencyKey: 'idem-tools-1' }, exec)
+  assert.equal(conflict.ok, false)
+  assert.equal(conflict.code, 'idempotency_conflict')
+
+  const summary = await send.execute({ project: workspace, url: targetBase + '/large', select: 'summary' }, exec)
+  assert.equal(summary.ok, true)
+  assert.equal(summary.result.response.bodyText, undefined)
+  assert.equal(summary.result.response.bodyOmitted, true)
+  assert.equal(summary.result.request.headers, undefined)
+
+  const headers = await send.execute({ project: workspace, url: targetBase + '/large', select: 'headers' }, exec)
+  assert.equal(headers.ok, true)
+  assert.equal(headers.result.response.bodyText, '')
+  assert.equal(headers.result.response.bodyOmitted, true)
+  assert.ok(Array.isArray(headers.result.response.headers))
+
+  const body = await send.execute({ project: workspace, url: targetBase + '/large', select: 'body', maxBodyChars: 10 }, exec)
+  assert.equal(body.ok, true)
+  assert.equal(body.result.response.bodyText.length, 10)
+  assert.equal(body.result.response.bodyClipped, true)
+  assert.equal(body.result.response.headers.length, 0)
+
+  const only = await send.execute({
+    project: workspace,
+    url: targetBase + '/json?fields=1',
+    fields: ['result.response.status', 'historyId', 'ok'],
+  }, exec)
+  assert.deepEqual(Object.keys(only).sort(), ['historyId', 'ok', 'result', 'summary'])
+  assert.equal(only.result.response.status, 200)
+})
+
+test('assets manages requests, cases and suites end to end', async () => {
+  const assets = tools.get('http_visual_assets')
+  const saved = await assets.execute({
+    project: workspace,
+    kind: 'request',
+    action: 'save',
+    input: {
+      name: 'Assets request',
+      method: 'GET',
+      url: targetBase + '/json',
+      assertions: [{ type: 'status', op: 'eq', expected: '200' }],
+    },
+  }, exec)
+  assert.equal(saved.ok, true)
+  assert.match(saved.request.id, /^r_/)
+  const requestId = saved.request.id
+
+  const requests = await assets.execute({ project: workspace, kind: 'request', q: 'Assets request' }, exec)
+  assert.equal(requests.ok, true)
+  assert.ok(requests.requests.some((item) => item.id === requestId))
+  const request = await assets.execute({ project: workspace, kind: 'request', action: 'get', id: requestId }, exec)
+  assert.equal(request.ok, true)
+  assert.equal(request.request.name, 'Assets request')
+  const renamed = await assets.execute({ project: workspace, kind: 'request', action: 'update', id: requestId, input: { name: 'Assets request v2' } }, exec)
+  assert.equal(renamed.ok, true)
+  assert.equal(renamed.request.name, 'Assets request v2')
+
+  const createdCase = await assets.execute({
+    project: workspace,
+    kind: 'case',
+    action: 'save',
+    input: { name: 'Assets case', requestId },
+  }, exec)
+  assert.equal(createdCase.ok, true)
+  const caseId = createdCase.case.id
+  const gotCase = await assets.execute({ project: workspace, kind: 'case', action: 'get', id: caseId }, exec)
+  assert.equal(gotCase.ok, true)
+  assert.equal(gotCase.case.requestId, requestId)
+  const cases = await assets.execute({ project: workspace, kind: 'case', q: 'Assets case' }, exec)
+  assert.equal(cases.ok, true)
+  assert.ok(cases.cases.some((item) => item.id === caseId))
+
+  const createdSuite = await assets.execute({
+    project: workspace,
+    kind: 'suite',
+    action: 'save',
+    input: { name: 'Assets suite', steps: [{ caseId }] },
+  }, exec)
+  assert.equal(createdSuite.ok, true)
+  const suiteId = createdSuite.suite.id
+  const gotSuite = await assets.execute({ project: workspace, kind: 'suite', action: 'get', id: suiteId }, exec)
+  assert.equal(gotSuite.ok, true)
+  assert.equal(gotSuite.suite.steps.length, 1)
+  const updatedSuite = await assets.execute({ project: workspace, kind: 'suite', action: 'update', id: suiteId, input: { name: 'Assets suite v2' } }, exec)
+  assert.equal(updatedSuite.ok, true)
+  assert.equal(updatedSuite.suite.name, 'Assets suite v2')
+  const suites = await assets.execute({ project: workspace, kind: 'suite', q: 'Assets suite' }, exec)
+  assert.equal(suites.ok, true)
+  assert.ok(suites.suites.some((item) => item.id === suiteId))
+
+  const sent = await tools.get('http_visual_send').execute({ project: workspace, url: targetBase + '/json?promote=1' }, exec)
+  const promoted = await assets.execute({ project: workspace, kind: 'request', action: 'promote', historyId: sent.historyId, name: 'Promoted asset' }, exec)
+  assert.equal(promoted.ok, true)
+  assert.equal(promoted.request.name, 'Promoted asset')
+  assert.equal(promoted.historyId, sent.historyId)
+
+  const deniedSuite = await assets.execute({ project: workspace, kind: 'suite', action: 'delete', id: suiteId }, exec)
+  assert.equal(deniedSuite.ok, false)
+  assert.equal(deniedSuite.code, 'confirm_required')
+  const deletedCase = await assets.execute({ project: workspace, kind: 'case', action: 'delete', id: caseId, confirm: true }, exec)
+  assert.equal(deletedCase.ok, true)
+  assert.ok(deletedCase.affectedSuites.some((item) => item.id === suiteId))
+  const deletedSuite = await assets.execute({ project: workspace, kind: 'suite', action: 'delete', id: suiteId, confirm: true }, exec)
+  assert.equal(deletedSuite.ok, true)
+  const deletedRequest = await assets.execute({ project: workspace, kind: 'request', action: 'delete', id: requestId, confirm: true }, exec)
+  assert.equal(deletedRequest.ok, true)
+})
+

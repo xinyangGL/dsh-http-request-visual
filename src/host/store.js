@@ -1,6 +1,6 @@
 // Persistent store for the visual HTTP workbench.
 //
-// Layout: <DSH_HOME>/http-request-visual/store.json, schemaVersion 5.
+// Layout: <DSH_HOME>/http-request-visual/store.json, schemaVersion 6.
 // Every mutation runs through a single-writer queue, bumps a revision and
 // substitutes the file atomically, so concurrent panel and agent writes are
 // serialized instead of overwriting each other.
@@ -40,7 +40,7 @@ import {
   uniqueName,
 } from './util.js'
 
-export const SCHEMA_VERSION = 5
+export const SCHEMA_VERSION = 6
 export const HISTORY_LIMIT = 200
 export const RESPONSE_SAMPLE_BYTES = 4096
 export const MAX_STORE_BYTES = 8 * 1024 * 1024
@@ -360,6 +360,7 @@ export function normalizeCase(input, defaults = {}) {
     expectation: str(source.expectation, ''),
     description: str(source.description, ''),
     lastVerifiedAt: str(source.lastVerifiedAt, ''),
+    sourceHistoryId: str(source.sourceHistoryId, ''),
     lastRun: isObject(source.lastRun) ? { ...source.lastRun } : null,
     createdAt: str(source.createdAt, nowIso()),
     updatedAt: nowIso(),
@@ -398,6 +399,7 @@ export function normalizeSuite(input, defaults = {}) {
     stopOnFailure: source.stopOnFailure !== false,
     steps,
     lastVerifiedAt: str(source.lastVerifiedAt, ''),
+    baselineRunId: str(source.baselineRunId, ''),
     lastRun: isObject(source.lastRun) ? { ...source.lastRun } : null,
     createdAt: str(source.createdAt, nowIso()),
     updatedAt: nowIso(),
@@ -764,6 +766,26 @@ export function publicStore(store) {
   }
 }
 
+function normalizeProjectSettings(input) {
+  const settings = isObject(input) ? input : {}
+  const capture = Number(settings.captureBodyBytes)
+  const retention = isObject(settings.retention) ? settings.retention : {}
+  const historyDays = Number(retention.historyDays)
+  const maxHistory = Number(retention.maxHistory)
+  const sensitiveHeaders = (Array.isArray(settings.sensitiveHeaders) ? settings.sensitiveHeaders : [])
+    .map((item) => String(item).trim().toLowerCase())
+    .filter((item) => item !== '')
+    .slice(0, 32)
+  return {
+    captureBodyBytes: Number.isFinite(capture) ? Math.min(Math.max(Math.trunc(capture), 0), 65536) : RESPONSE_SAMPLE_BYTES,
+    sensitiveHeaders,
+    retention: {
+      historyDays: Number.isFinite(historyDays) ? Math.min(Math.max(Math.trunc(historyDays), 0), 3650) : 0,
+      maxHistory: Number.isFinite(maxHistory) ? Math.min(Math.max(Math.trunc(maxHistory), 50), 1000) : HISTORY_LIMIT,
+    },
+  }
+}
+
 function normalizeProject(input) {
   const source = isObject(input) ? input : {}
   return {
@@ -780,6 +802,7 @@ function normalizeProject(input) {
       : (source.alias === 'legacy-v1' ? 'unbound' : 'active'),
     createdAt: str(source.createdAt, nowIso()),
     lastSeenAt: str(source.lastSeenAt, str(source.createdAt, nowIso())),
+    settings: normalizeProjectSettings(source.settings),
     rev: 1,
   }
 }
@@ -808,6 +831,18 @@ function markProjectConflicts(store) {
     ))
     if (list[0].status === 'unbound') list[0].status = 'active'
     for (const project of list.slice(1)) project.status = 'conflict'
+  }
+}
+
+function normalizeHistoryResponse(input) {
+  if (!isObject(input)) return null
+  const bodyBytes = Number(input.bodyBytes)
+  return {
+    ...input,
+    bodySha256: str(input.bodySha256, ''),
+    bodyBytes: Number.isFinite(bodyBytes) ? Math.max(0, Math.trunc(bodyBytes)) : null,
+    bodyTruncated: input.bodyTruncated === true,
+    contentType: str(input.contentType, ''),
   }
 }
 
@@ -851,6 +886,11 @@ function normalizeStore(input) {
       callId: str(item.callId, ''),
       source: ['panel', 'agent', 'mcp', 'import'].includes(item.source) ? item.source : 'panel',
       sessionId: str(item.sessionId, ''),
+      tool: str(item.tool, '').slice(0, 64),
+      runId: str(item.runId, ''),
+      parentHistoryId: str(item.parentHistoryId, ''),
+      idempotencyKey: str(item.idempotencyKey, '').slice(0, 128),
+      requestFingerprint: str(item.requestFingerprint, ''),
       createdAt: str(item.createdAt, nowIso()),
       method: normalizeMethod(item.method || item.request?.method),
       url: str(item.url, str(item.request?.url, '')),
@@ -862,7 +902,9 @@ function normalizeStore(input) {
       expectedHttpFailure: item.expectedHttpFailure === true,
       error: item.error === undefined ? null : item.error,
       request: isObject(item.request) ? normalizeRequest({ ...item.request, projectId: item.projectId }) : null,
-      response: isObject(item.response) ? item.response : null,
+      response: normalizeHistoryResponse(item.response),
+      timings: isObject(item.timings) ? { ...item.timings } : null,
+      captureBytes: Number.isInteger(item.captureBytes) ? item.captureBytes : 0,
       assertions: isObject(item.assertions) ? item.assertions : { passed: 0, total: 0, results: [] },
       environment: isObject(item.environment) && str(item.environment.id, '') !== ''
         ? {
@@ -1095,13 +1137,22 @@ function readStoreFile(file) {
   const parsed = JSON.parse(text)
   if (!isObject(parsed)) throw new Error('store root is not an object')
   if (parsed.schemaVersion === SCHEMA_VERSION) return normalizeStore(parsed)
+  if (parsed.schemaVersion === 5) {
+    try {
+      copyFileSync(file, file + '.v5.bak')
+    } catch {
+      /* backup is best effort */
+    }
+    noteNotice({ code: 'migrated_v5', message: 'store 已升级到 schema v6（新增历史工具溯源与响应指纹）' })
+    return normalizeStore(parsed)
+  }
   if (parsed.schemaVersion === 4) {
     try {
       copyFileSync(file, file + '.v4.bak')
     } catch {
       /* backup is best effort */
     }
-    noteNotice({ code: 'migrated_v4', message: 'store 已升级到 schema v5（新增用例、套件与接口记忆）' })
+    noteNotice({ code: 'migrated_v4', message: 'store 已升级到 schema v6（新增用例、套件、接口记忆与历史溯源）' })
     return normalizeStore(parsed)
   }
   if (parsed.schemaVersion === 3) {
@@ -1110,11 +1161,11 @@ function readStoreFile(file) {
     } catch {
       /* backup is best effort */
     }
-    noteNotice({ code: 'migrated_v3', message: 'store 已升级到 schema v5（新增用例、套件与接口记忆）' })
+    noteNotice({ code: 'migrated_v3', message: 'store 已升级到 schema v6（新增用例、套件、接口记忆与历史溯源）' })
     return normalizeStore(parsed)
   }
   if (parsed.schemaVersion === 2) {
-    noteNotice({ code: 'migrated_v2', message: 'store 已升级到 schema v5（新增用例、套件与接口记忆）' })
+    noteNotice({ code: 'migrated_v2', message: 'store 已升级到 schema v6（新增用例、套件、接口记忆与历史溯源）' })
     return normalizeStore(parsed)
   }
   if (parsed.version === 1 && parsed.schemaVersion === undefined) {
@@ -1534,6 +1585,11 @@ export function appendHistory(store, entry) {
     callId: str(entry.callId, ''),
     source: entry.source || 'panel',
     sessionId: entry.sessionId || '',
+    tool: str(entry.tool, '').slice(0, 64),
+    runId: str(entry.runId, ''),
+    parentHistoryId: str(entry.parentHistoryId, ''),
+    idempotencyKey: str(entry.idempotencyKey, '').slice(0, 128),
+    requestFingerprint: str(entry.requestFingerprint, ''),
     createdAt: entry.createdAt || nowIso(),
     method: normalizeMethod(entry.method),
     url: str(entry.url, ''),
@@ -1545,7 +1601,9 @@ export function appendHistory(store, entry) {
     expectedHttpFailure: entry.expectedHttpFailure === true,
     error: entry.error === undefined ? null : entry.error,
     request: entry.request || null,
-    response: entry.response || null,
+    response: normalizeHistoryResponse(entry.response),
+    timings: isObject(entry.timings) ? { ...entry.timings } : null,
+    captureBytes: Number.isInteger(entry.captureBytes) ? entry.captureBytes : 0,
     assertions: entry.assertions || { passed: 0, total: 0, results: [] },
     environment: entry.environment || null,
     variables: entry.variables || {},

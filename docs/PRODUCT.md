@@ -82,8 +82,8 @@ http_visual_flow { action: "run", flow: "登录后创建订单" }
 
 ```text
 DSH host
-├── src/host/index.js     插件入口：6 个工具 + web 路由
-├── src/host/store.js     schema v5、原子写、串行 mutate、v1/v2/v3/v4 迁移、订阅
+├── src/host/index.js     插件入口：8 个工具 + web 路由
+├── src/host/store.js     schema v6、原子写、串行 mutate、v1–v5 迁移、订阅
 ├── src/host/service.js   业务用例（空间/请求/环境/发送/历史）
 ├── src/host/flows.js     流程编排、跨步骤提取、顺序执行与运行记录
 ├── src/host/cookies.js   流程内 RFC 6265 Cookie jar（仅内存）

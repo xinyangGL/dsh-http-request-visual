@@ -1,5 +1,15 @@
 # 路线图
 
+## 0.13.0（已发布）
+
+- [x] 只读证据工具 `http_visual_history`：get/list/session，不发送网络、不写 store、不发 live；get 带响应指纹、字节数、截断、工具与父证据
+- [x] `http_visual_send` 增加 select/fields/maxBodyChars/dryRun/idempotencyKey/next；dryRun 不发网络不写历史，幂等键复用原证据，不同请求 409
+- [x] 资产工具 `http_visual_assets`：请求/用例/套件的 list/get/save/update/delete/promote；删除必须 confirm，promote 把历史变成可复用请求
+- [x] `http_visual_test` 收缩为 run/list/report，旧 action 保留为 deprecated 别名
+- [x] 历史新增 tool/runId/parentHistoryId/幂等键/请求指纹/响应 sha256/字节/截断/耗时；store schema v6 与 v5 备份
+- [x] 证据抽屉新增「复制 bug 报告」；历史链到请求后可直接「创建用例」
+- [x] 131 用例、0.13.0 文档与发布包
+
 ## 0.12.4（已发布）
 
 - [x] 历史快照写入前打码明文 Authorization/query/auth（保留 `{{var}}`），已保存请求模板保留原值，读取接口继续打码；README 区分两者

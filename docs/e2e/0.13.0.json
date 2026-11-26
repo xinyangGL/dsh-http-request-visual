@@ -1,0 +1,106 @@
+{
+  "version": "0.13.0",
+  "generatedAt": "2026-11-26T13:28:30+08:00",
+  "repository": "C:/workspace/dsh-http-request-visual",
+  "source": "0.13.0 release worktree",
+  "bundle": {
+    "path": "client.js",
+    "bytes": 268712,
+    "sha256": "de61170d861fbea96962a884a7527f0f55854abfdd750cfd465e0768b7aa5e33"
+  },
+  "tests": {
+    "command": "node --test test/*.test.mjs",
+    "files": 12,
+    "tests": 131,
+    "passed": 131,
+    "failed": 0,
+    "durationMs": 4099.2968
+  },
+  "smoke": {
+    "command": "node test/smoke.mjs",
+    "tools": 8,
+    "webRoutes": 1
+  },
+  "host": {
+    "version": "0.13.0",
+    "baseUrl": "http://127.0.0.1:60990",
+    "storeRevision": 253,
+    "projects": 8,
+    "history": 4,
+    "sseClients": 1
+  },
+  "scenario": {
+    "projectId": "p_208a48a51dd31e45",
+    "projectName": "marketplace-0130",
+    "workdir": "C:/workspace/marketplace-0130",
+    "environmentId": "e_dfd45f4d66294ae2",
+    "environmentName": "演示环境 0.13.0",
+    "targetBaseUrl": "http://127.0.0.1:28301",
+    "history": [
+      "h_65ae108a6bd087ec",
+      "h_dde5e7271e3d02e3",
+      "h_55c7c46f7e9098a2",
+      "h_892fffcd835fbfd5"
+    ]
+  },
+  "screenshots": [
+    {
+      "path": "docs/marketplace-live-0130.png",
+      "bytes": 90977,
+      "width": 863,
+      "height": 851,
+      "sha256": "23fd3780635679d4ebf04db28e425054e2242d2e3d5175670d9da1d6f83579ab",
+      "capturedAt": "2026-11-26T13:25:35+08:00",
+      "shows": "history tab with four calls, failed 500 detail, environment/variables, copy bug report and create case buttons"
+    },
+    {
+      "path": "docs/marketplace-live-0130-active.png",
+      "bytes": 25914,
+      "width": 863,
+      "height": 851,
+      "sha256": "216271558674a7d67f85a2c663a54a700df039c3e76f5cab2b090db85e34c9fd",
+      "capturedAt": "2026-11-26T13:26:53+08:00",
+      "shows": "live current-call bar during a 10 second slow request, 1.07 s elapsed"
+    }
+  ],
+  "checks": [
+    {
+      "name": "method guard",
+      "request": "PUT /api/dsh-http-visual/projects",
+      "status": 405,
+      "allow": "GET, POST",
+      "code": "method_not_allowed"
+    },
+    {
+      "name": "dry run",
+      "assertion": "http_visual_send dryRun=true returns ok, no historyId, response null, target hit count unchanged"
+    },
+    {
+      "name": "idempotency replay",
+      "assertion": "second send with same idempotencyKey returns idempotent=true and same historyId without a second network hit"
+    },
+    {
+      "name": "idempotency conflict",
+      "assertion": "same key with a different request fingerprint returns 409 idempotency_conflict"
+    },
+    {
+      "name": "read-only history",
+      "assertion": "http_visual_history get returns response.bodySha256, bodyBytes, tool, requestFingerprint; no send, store write or live event"
+    },
+    {
+      "name": "asset promotion",
+      "assertion": "http_visual_assets promote turns a history entry into a saved request and links history.requestId"
+    },
+    {
+      "name": "projection",
+      "assertion": "select=summary omits response.bodyText and sets bodyOmitted; maxBodyChars truncates; fields projects top-level keys while keeping ok and summary"
+    }
+  ],
+  "reproduction": [
+    "node --test test/*.test.mjs",
+    "node build.mjs",
+    "node test/smoke.mjs"
+  ],
+  "toolChainScript": "run against a disposable store and target; checks dryRun, idempotencyKey reuse/conflict, history get hashes, assets promote and test run"
+  ]
+}

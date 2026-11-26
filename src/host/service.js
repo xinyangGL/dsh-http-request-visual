@@ -2,7 +2,9 @@
 // write paths here guarantees that both surfaces produce identical records and
 // use the same single-writer queue.
 
+import { createHash } from 'node:crypto'
 import {
+  RESPONSE_SAMPLE_BYTES,
   StoreError,
   activeEnvironmentId,
   appendHistory,
@@ -123,9 +125,28 @@ export function listRequests(projectId, query = '', limit = 100) {
   return list.slice(0, limit).map((request) => publicRequest(request, store))
 }
 
-function buildHistory(projectId, request, requestId, result, source, sessionId, callId) {
+function fingerprintRequest(request) {
+  const relevant = {
+    method: String(request.method || ''),
+    url: String(request.url || ''),
+    params: request.params || [],
+    headers: request.headers || [],
+    body: request.body || {},
+    auth: request.auth || {},
+    assertions: request.assertions || [],
+    variables: request.variables || [],
+  }
+  return createHash('sha256').update(JSON.stringify(relevant)).digest('hex')
+}
+
+function buildHistory(projectId, request, requestId, result, source, sessionId, callId, meta = {}) {
   const trace = result.trace || null
   return {
+    tool: meta.tool || '',
+    runId: meta.runId || '',
+    parentHistoryId: meta.parentHistoryId || '',
+    idempotencyKey: meta.idempotencyKey || '',
+    requestFingerprint: meta.requestFingerprint || '',
     projectId,
     requestId: requestId || null,
     callId: callId || '',
@@ -141,7 +162,9 @@ function buildHistory(projectId, request, requestId, result, source, sessionId, 
     expectedHttpFailure: result.expectedHttpFailure === true,
     error: result.error || null,
     request: result.historyRequest || request,
-    response: historyResponseSample(result),
+    response: historyResponseSample(result, meta.captureBodyBytes ?? RESPONSE_SAMPLE_BYTES),
+    timings: result.timing ? { ...result.timing } : null,
+    captureBytes: meta.captureBodyBytes ?? RESPONSE_SAMPLE_BYTES,
     assertions: result.assertions,
     // Provenance makes a replay honest: it records which environment and
     // non-secret variables produced this call, and whether any secret was
@@ -153,6 +176,38 @@ function buildHistory(projectId, request, requestId, result, source, sessionId, 
     secretKeys: trace ? trace.secretKeys : [],
     masked: trace ? trace.masked === true : false,
   }
+}
+
+async function performDryRun(options) {
+  const { requestId, request: requestInput, projectRef, cwd, environment, variables, timeoutMs, followRedirects, verifyTls, allowPrivateNetwork } = options
+  const store = loadStore({ reload: true })
+  const project = projectRef ? findProject(store, projectRef) : (cwd ? findProject(store, cwd) : null)
+  if (project === null) throw new StoreError('project_not_found', '未找到项目；dryRun 不会自动创建项目，请先指定 project 或 cwd', 404)
+  let request
+  if (requestId) {
+    const found = findRequest(store, requestId)
+    if (found === null) throw new StoreError('request_not_found', '请求不存在: ' + requestId, 404)
+    request = clone(found)
+    if (requestInput && typeof requestInput === 'object') {
+      request = normalizeRequest({ ...preserveMasked(request, requestInput), id: request.id, projectId: request.projectId })
+    }
+  } else {
+    if (requestInput === undefined || requestInput === null) throw new StoreError('request_required', '需要 requestId 或完整请求', 400)
+    request = normalizeRequest({ ...requestInput, projectId: project.id })
+  }
+  const result = await executeRequest({
+    request,
+    store,
+    projectId: project.id,
+    environmentId: environment,
+    overrides: variables,
+    timeoutMs,
+    followRedirects,
+    verifyTls,
+    allowPrivateNetwork,
+    dryRun: true,
+  })
+  return { result, project: clone(project), callId: null, historyId: null, revision: store.revision, savedRequest: null, dryRun: true }
 }
 
 export async function performSend(options) {
@@ -171,7 +226,13 @@ export async function performSend(options) {
     sessionId,
     save,
     signal,
+    dryRun,
+    idempotencyKey,
+    tool,
+    runId,
+    parentHistoryId,
   } = options
+  if (dryRun === true) return performDryRun(options)
   let request
   let project
   if (requestId) {
@@ -196,6 +257,62 @@ export async function performSend(options) {
     request = normalizeRequest({ ...requestInput, projectId: project.id })
   }
   const store = loadStore()
+  const captureBodyBytes = project.settings && Number.isFinite(Number(project.settings.captureBodyBytes))
+    ? Number(project.settings.captureBodyBytes)
+    : RESPONSE_SAMPLE_BYTES
+  const requestFingerprint = fingerprintRequest(request)
+  if (typeof idempotencyKey === 'string' && idempotencyKey !== '') {
+    const key = idempotencyKey.slice(0, 128)
+    const existing = store.history
+      .filter((item) => item.projectId === project.id && item.idempotencyKey === key)
+      .slice()
+      .reverse()
+      .find(() => true)
+    if (existing !== undefined) {
+      if (existing.requestFingerprint !== '' && existing.requestFingerprint !== requestFingerprint) {
+        throw new StoreError('idempotency_conflict', '同一个幂等键已用于另一个请求；请换一个 idempotencyKey', 409, {
+          idempotencyKey: key,
+          historyId: existing.id,
+        })
+      }
+      const reused = {
+        ok: existing.ok === true,
+        verdict: existing.verdict,
+        httpOk: typeof existing.status === 'number' && existing.status >= 200 && existing.status < 400,
+        expectedHttpFailure: existing.expectedHttpFailure === true,
+        code: existing.error && existing.error.code ? existing.error.code : (existing.ok === true ? null : 'http_error'),
+        message: existing.error && existing.error.message ? existing.error.message : '',
+        request: existing.request,
+        response: existing.response,
+        assertions: existing.assertions,
+        timing: existing.timings || { ms: existing.ms },
+        warnings: [],
+        error: existing.error || null,
+        details: null,
+        failure: existing.ok === true ? null : {
+          code: existing.error && existing.error.code ? existing.error.code : 'http_error',
+          message: existing.error && existing.error.message ? existing.error.message : '',
+          status: existing.status,
+          statusText: existing.response ? existing.response.statusText : '',
+          url: existing.url,
+          bodyPreview: existing.response && existing.response.bodyText ? existing.response.bodyText.slice(0, 2000) : '',
+          bodyBase64: '',
+          assertionFailures: [],
+        },
+        trace: null,
+        reused: true,
+      }
+      return {
+        result: reused,
+        project: clone(project),
+        callId: existing.callId,
+        historyId: existing.id,
+        revision: store.revision,
+        savedRequest: null,
+        idempotent: true,
+      }
+    }
+  }
   const live = source === 'agent'
   const liveStartedAt = Date.now()
   // Every send gets one evidence id. The live start/end frames, the stored
@@ -266,7 +383,14 @@ export async function performSend(options) {
   let recorded
   try {
     recorded = await mutate((draft) => {
-      const entry = appendHistory(draft, buildHistory(project.id, request, requestId, result, source, sessionId, callId))
+      const entry = appendHistory(draft, buildHistory(project.id, request, requestId, result, source, sessionId, callId, {
+        tool: tool || '',
+        runId: runId || '',
+        parentHistoryId: parentHistoryId || '',
+        idempotencyKey: idempotencyKey || '',
+        requestFingerprint,
+        captureBodyBytes,
+      }))
       return { historyId: entry.id, revision: draft.revision }
     }, { domains: ['history'], projectId: project.id })
   } catch (error) {
@@ -639,6 +763,8 @@ export async function replayHistory(id, input = {}) {
     allowPrivateNetwork: input.allowPrivateNetwork,
     source: input.source || 'panel',
     sessionId: input.sessionId || entry.sessionId || '',
+    tool: 'http_visual_test',
+    parentHistoryId: entry.id,
   })
   return {
     ...out,
