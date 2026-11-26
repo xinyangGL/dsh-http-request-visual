@@ -18,7 +18,7 @@ dsh-http-visual-run-suite \
   --format junit --out evidence/junit.xml
 ```
 
-退出码：`0` 全部通过，`1` 有失败/取消/中断，`2` 用法或运行时错误。失败时 JUnit 仍会写出，便于在 CI 里看到具体断言与响应。
+退出码：`0` 全部通过，`1` 有失败/取消/中断，`2` 用法或运行时错误（`--help` 为 0）。失败时 JUnit 仍会写出，便于在 CI 里看到具体断言与响应。
 
 可选参数：
 
@@ -55,6 +55,7 @@ dsh-http-visual-export-workspace --project api-bench --out workspace.json --verb
 - 不导出本机 `project.path`，步骤统一用 `enabled` 布尔值；
 - 顶层 `digest` 是规范化 JSON 的 sha256，可用于比较两次导出。
 - `--out -` 把包写到 stdout，便于管道处理。
+- `--help` 打印用法并 exit 0；没有 `--project` 且 store 中无法唯一确定项目时 exit 2（stderr 为 `project_required` JSON），不会静默导出错误项目。
 
 在仓库里可以只提交导出的包，用 `git diff` 看接口契约变化；需要真正运行时，再把包导入到本机 store（目前导入走面板/API，CLI 不写 store）。
 

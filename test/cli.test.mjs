@@ -103,6 +103,23 @@ test('export-workspace prints deterministic JSON for --out -', async () => {
   assert.equal(pack.requests.some((item) => item.createdAt !== undefined), false)
 })
 
+test('export-workspace without a project exits 2 with a usage error', async () => {
+  const emptyDir = path.join(root, 'empty-data')
+  const result = await new Promise((resolve) => {
+    execFile(process.execPath, ['bin/export-workspace.mjs'], {
+      cwd: path.resolve('.'),
+      env: { ...process.env, DSH_HTTP_VISUAL_DIR: emptyDir, DSH_HOME: path.join(root, 'home') },
+      encoding: 'utf8',
+      timeout: 60000,
+    }, (error, stdout, stderr) => {
+      const status = error === null ? 0 : (typeof error.code === 'number' ? error.code : 2)
+      resolve({ status, stdout, stderr })
+    })
+  })
+  assert.equal(result.status, 2)
+  assert.equal(JSON.parse(result.stderr.trim()).code, 'project_required')
+})
+
 test('run-suite prints a JSON report and exits zero when the suite passes', async () => {
   const result = await runCli(['--suite', 'cli-suite'])
   assert.equal(result.status, 0, result.stderr)

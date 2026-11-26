@@ -1311,6 +1311,11 @@ function makeHistoryTool(ctx) {
           if (typeof args.id !== 'string' || args.id === '') return failure(new StoreError('history_id_required', 'action=get 需要 id（historyId）', 400))
           const item = store.history.find((entry) => entry.id === args.id)
           if (item === undefined) return failure(new StoreError('history_not_found', '历史记录不存在: ' + args.id, 404))
+          if (typeof args.project === 'string' && args.project !== '' && args.project !== 'all') {
+            const scopedProject = findProject(store, args.project)
+            if (scopedProject === null) return failure(new StoreError('project_not_found', '项目不存在: ' + args.project, 404))
+            if (item.projectId !== scopedProject.id) return failure(new StoreError('history_not_found', '历史记录不存在: ' + args.id, 404))
+          }
           const entry = clipHistoryEntry(publicHistory(item, store), args.maxBodyChars)
           const view = Array.isArray(args.fields) && args.fields.length > 0 ? pickFields(entry, args.fields) : entry
           return { ok: true, entry: view, summary: '证据 ' + entry.id + '\n' + historySummary(entry) }
@@ -1457,6 +1462,11 @@ function makeAssetsTool(ctx) {
         }
         const id = typeof args.id === 'string' ? args.id.trim() : ''
         const input = args.input !== null && typeof args.input === 'object' && !Array.isArray(args.input) ? args.input : null
+        const historyTarget = typeof args.historyId === 'string' && args.historyId !== ''
+        const requiresProject = action === 'get' || action === 'update' || action === 'delete' || action === 'promote' || (kind === 'request' && action === 'save' && historyTarget)
+        if (requiresProject && projectId === '') {
+          return failure(new StoreError('project_required', '该操作需要明确项目；请传 project=<id|名称|工作区>，或先用 http_visual_context 登记当前工作区', 400, { kind, action }))
+        }
         const scopedAsset = (assetId) => {
           const list = kind === 'request' ? store.requests : kind === 'case' ? store.cases : store.suites
           const entry = (list || []).find((item) => item.id === assetId)

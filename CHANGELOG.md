@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.3 - 2026-11-26
+
+- 脱敏补齐复审缺口：数组元素、嵌套对象值、带属性/CDATA 的 XML 密码标签、`tok-3` 这类短前缀 token，以及 `privateKey`/`signingKey`/`accessToken` 断言 path；`Authorization: Bearer ...` 只保留 scheme。
+- 证据报告与工作区导出按项目 `sensitiveHeaders` 判定敏感断言：`x-trace` 等自定义头的 expected/actual 输出 `***`，导出同样打码 `assertions[].expected`。
+- `http_visual_assets` 在 `project=all` 或未解析到项目时，对 get/update/delete/promote 与 `kind=request action=save historyId` 返回 400 `project_required`，不再跨项目读写；`http_visual_history get` 显式指定项目时校验条目归属。
+- 0.14.0 的 `v2:` 幂等指纹只在同一环境 rev 下复用，环境 secret 轮换后同 key 返回 409；`/evidence/report` 缺少 projectId/sessionId 返回 400；导出 CLI 无项目时 exit 2，`--help` 仍为 0。
+- 141 tests（`node --test` 自动发现 142），bundle 268789 bytes / sha256 `fd585eabdde026a30ccbdbf862dbfe29e78557e85647d74f06408f2f951d6d4a`。
+
 ## 0.14.2 - 2026-11-26
 
 - 脱敏覆盖扩展：工作区导出与证据报告识别 camelCase 私钥键（`privateKey`/`signingKey`/`apiKey`）、JSON 字符串里的 `Bearer ...`、XML 密码标签、裸 `tok-`/`sk-`/JWT/AWS 凭证；`{{var}}` 占位符始终保留。断言 path/header 命中敏感名时 expected/actual 一律输出 `***`。

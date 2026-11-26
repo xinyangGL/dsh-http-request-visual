@@ -3,7 +3,7 @@
 ## 运行
 
 ```bash
-npm test          # node --test，12 个文件 140 个用例（`node --test` 自动发现时还会把 test/smoke.mjs 算作 1 个，共 141）
+npm test          # node --test，12 个文件 141 个用例（`node --test` 自动发现时还会把 test/smoke.mjs 算作 1 个，共 142）
 npm run smoke     # 用 fake ctx 验证插件契约（8 工具 + 1 条 prefix 路由）
 npm run build     # esbuild 打包 src/client/index.jsx -> client.js
 ```
@@ -20,7 +20,7 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 | test/client.test.mjs | 2 | 用 vm + fake `window.__ModuleLoader__` 加载 client.js：模块 id、`inject=['slots','locale']`、2 个插槽注册、order 52、main key；`preferredProject` 优先实时项目、再回退记住/最近项目 |
 | test/flow.test.mjs | 27 | normalizeFlow/normalizeExtractor 默认值与上限（含重复 stepId 去重）；extractValue 的 json/header/status/regex 与全部失败分支；createFlow 掩码与 listFlows lastRun；真实本机 HTTP 上跑通「提取 token → 下一步注入头」；断言失败 + stopOnFailure；在途请求取消（stopOnFailure true/false）记为 cancelled；extract_failed 与 defaultValue 兜底；request_not_found；禁用步骤跳过；/flows 与 /runs 路由全链路（创建/列表/运行/摘要/明细/清空/改名/删除/404/405）；http_visual_flow 工具按项目路径 save/list/run 与 project_not_found；notRun 补齐、取消状态、敏感 extract 打码与 flow_rev_conflict；startRun 事件顺序与 running 计划；同流程 409 + 在途取消；活动运行路由与事件增量；重启遗留 running 标 interrupted；run start/step/end 的 URL query 与断言 actual 正文脱敏；agent 流程运行发布 run.start/step/run.end live 事件且无正文；敏感响应头（`x-auth`）提取到下一步后仍能通过鉴权，投影值为 `***`；跨步骤 Cookie jar；步骤重试与 attempts；timeoutMs；required + defaultValue |
 | test/tools.test.mjs | 14 | fake ctx + 独立 store：`http_visual_save` 默认 upsert、create 重 key 409、key 复用不换 id；`http_visual_list` 按 tag/status/stale 过滤且默认 brief；`http_visual_context` 注入计数与文本；`http_visual_test` 运行套件，summary 不含 steps、failures/full 预算正确，action=list/report 读取同一运行；flow save 接受内联 request 并按 key 复用、运行绑定同一 requestId，缺 url 报 `request_url_required`；新工作区首个 context 自动登记项目且幂等，未知项目名报 `project_not_found`；send 只返回一份 result 且正文截断；对象 body（普通对象、`{type,raw}`、urlencoded 对象）与未知 `bodyType` 的 `invalid_arguments`；flow 默认 summary 预算与 `verbosity=full`；send 顶层 verdict/httpOk/expectedHttpFailure/details 与 callId；仅 `{type}` 无 `raw` 的对象按普通 JSON 处理；未知断言 op、status 的 `contains`、time 的 `in` 在 send/save 返回 `invalid_arguments`；大响应 `summary` 正文 ≤2000 并提示截断、`result.response` 仍到 20000；list 返回 total/truncated；`select=case` 缺 caseId、`select=tag` 缺 tag 的守卫；只读 `http_visual_history` 的 get/list/session 与 `fields`/`maxBodyChars` 且不触网不写库；`send` 的 `select=summary` 投影、`fields` 顶层投影、`dryRun` 不发送、幂等键复用与冲突；`http_visual_assets` 对请求/用例/套件的 save/list/get/update/delete/promote 全链路 |
-| test/cli.test.mjs | 5 | 临时 store 与父进程 HTTP 服务：`bin/run-suite.mjs` 的 JSON、JUnit、HTML 文件与失败退出码；异步 spawn 避免阻塞 target server |
+| test/cli.test.mjs | 6 | 临时 store 与父进程 HTTP 服务：`bin/run-suite.mjs` 的 JSON、JUnit、HTML 文件与失败退出码；异步 spawn 避免阻塞 target server |
 | test/report.test.mjs | 4 | HTML 报告纯函数：自包含且转义所有动态字段、摘要（含未运行/运行中分离）/基线/对比/flake/步骤结果、空报告 |
 | test/live.test.mjs | 10 | 客户端 live store：request start/end 合并与 startedAt 保留、仅 agent run 建节点、run.end 阶段映射、snapshot 顺序恢复、run.start 重放幂等、同一 requestId 跨会话独立与会话级清空、visibleLiveItems 的 session/project 组合过滤与 allSessions、按项目清空、失败/通过/运行中的 phaseKey 与 phaseTone；步骤重试 attempts；同 requestId 并发用 `callId` 分成两个节点并保留 historyId/persisted/verdict；预期 4xx 的 phaseTone 为 expected；host feed 的 seq 递增与 projectId 过滤 |
 | test/live-bridge.test.mjs | 4 | bridge：只对当前会话的 request start 与 agent run.start 打开右侧栏（step/end 不抢焦点）、同一会话第二次 start 不再抢焦点而新会话再展开一次、canOpen=false 时等 mounted 再打开、openTab 首次抛错后 400ms 重试成功、页面常驻 entry 通过 openLivePanel 重新打开 |
@@ -42,6 +42,8 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 0.14.1 新增覆盖：工作区导出对 JSON 正文与 urlencoded 敏感键打码、binary 省略、`project.path` 不导出；项目 retention 在 PATCH 后立即裁剪到 `maxHistory`；流程运行按项目 `sensitiveHeaders`/`captureBodyBytes` 脱敏响应头；删除项目级联清理用例与套件；套件引用跨项目请求返回 `request_project_mismatch`；报告 Markdown/HTML 不泄漏响应正文 secret，HTML 含 `<table>`/`<pre>`；未知项目报告 404；导出 CLI `--out -` 走 stdout；环境 secret 轮换后同幂等键返回 409。
 
 0.14.2 新增覆盖：导出/报告识别 camelCase 私钥键、JSON 字符串中的 `Bearer`、XML 密码标签与裸 `tok-`/`sk-` token，并保留 `{{var}}`；`$.token` 这类敏感断言 path 的 expected/actual 在报告中统一 `***`；`assets` 跨项目 get/delete 返回 404 `asset_project_mismatch`；0.14.0 `v2:` 指纹的同键同请求继续复用；项目 `maxHistory: 250` 在 255 条时保留 250（不再被 200 截断）；schema v5 → v6 生成 `.v5.bak` 并补默认 settings/历史字段。
+
+0.14.3 新增覆盖：导出/报告识别数组与嵌套对象中的 secret、带属性与 CDATA 的 XML 密码标签、`tok-3` 短 token，并在打码后保留 `{{sk-live}}`；项目 `sensitiveHeaders` 自定义头断言（`$.privateKey`、`x-trace`）在 Markdown 报告中 expected/actual 为 `***`，导出的 `assertions[].expected` 同样打码；`assets` 在 `project=all` 时 get 与 `save historyId` 返回 `project_required`；`/evidence/report` 无 projectId/sessionId 返回 400；导出 CLI 无参数在空 store 下 exit 2 并返回 `project_required`。0.14.3 E2E 证据：`docs/e2e/0.14.3.json` 钉住 bundle/host revision、真实导出的 digest/bytes、报告与导出脱敏检查，以及 CLI 与 HTTP 导出字节一致。
 
 ## 约定
 
@@ -151,3 +153,5 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 97. 0.14.1 限域与保留：PATCH `retention.maxHistory=50` 后发 52 次请求，`GET /history` 只回 50 条；套件引用另一项目请求返回 400 `request_project_mismatch`；环境 secret 轮换后同幂等键返回 409；未知项目 `/evidence/report` 返回 404
 98. 0.14.2 脱敏扩展：正文含 `{"message":"Bearer abc","privateKey":"pk-live","xml":"<password>x</password>"}` 时导出后均不出现原值且 `{{var}}` 保留；`$.token` 断言失败的 Markdown 报告中 expected/actual 均为 `***`
 99. 0.14.2 升级与限域：0.14.0 写入的 `v2:` 指纹同键同请求仍 `idempotent:true`；`assets` 用工作区项目读取其他项目请求返回 404 `asset_project_mismatch`；`maxHistory:250` 注入 255 条后保留 250；schema v5 加载后 `schemaVersion:6`、有 `.v5.bak` 与默认 settings；HTML 报告含 `<table>` 与 `<pre>`；`docs/e2e/0.14.1.json` 可解析且截图/哈希与当前构建一致。
+100. 0.14.3 脱敏边界：正文数组 `["tok-live-array"]`、嵌套 `privateKey.value`、带属性的 `<password x="1">...</password>`、CDATA 密码与 `tok-3` 导出后均不出现原值，`{{sk-live}}` 仍在；项目 `sensitiveHeaders: ["x-trace"]` 时 `/trace` 断言失败的报告与导出中 expected/actual 均为 `***`。
+101. 0.14.3 作用域与幂等：`assets project=all` 的 get 与 `save historyId` 返回 400 `project_required`；无 scope 的 `/evidence/report` 返回 400；`v2:` 指纹在环境 rev 变化后同 key 返回 409；`export-workspace --help` exit 0，无项目 exit 2。

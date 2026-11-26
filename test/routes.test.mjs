@@ -24,6 +24,11 @@ const target = http.createServer((req, res) => {
     res.end(JSON.stringify({ token: 'report-body-secret', ok: true }))
     return
   }
+  if (req.url.startsWith('/trace')) {
+    res.writeHead(200, { 'content-type': 'application/json', 'x-trace': 'trace-secret-42' })
+    res.end(JSON.stringify({ privateKey: 'private-body-secret', token: 'trace-token-secret', ok: true }))
+    return
+  }
   if (req.url.startsWith('/echo')) {
     targetHits.echo += 1
     res.writeHead(201, { 'content-type': 'application/json' })
@@ -948,9 +953,16 @@ test('workspace export redacts bodies and project deletion cascades assets', asy
           privateKey: 'pk-live-body',
           signingKey: 'sk-live-body',
           xml: '<password>xml-body-secret</password>',
+          xmlAttr: '<password type="text">xml-attributed-secret</password>',
+          xmlNested: '<root><password>xml-nested-secret</password></root>',
+          xmlCdata: '<password><![CDATA[xml-cdata-secret]]></password>',
+          tokens: ['tok-live-array-secret'],
+          nested: { privateKey: { value: 'nested-object-secret' } },
+          short: 'tok-3',
           note: '{{sk-live}}',
         }),
       },
+      assertions: [{ type: 'json', path: '$.token', op: 'eq', expected: 'tok-live-abc' }],
     },
   })
   assert.equal(leaky.status, 200)
@@ -971,8 +983,15 @@ test('workspace export redacts bodies and project deletion cascades assets', asy
   assert.equal(body.body.raw.includes('pk-live-body'), false)
   assert.equal(body.body.raw.includes('sk-live-body'), false)
   assert.equal(body.body.raw.includes('xml-body-secret'), false)
+  assert.equal(body.body.raw.includes('xml-attributed-secret'), false)
+  assert.equal(body.body.raw.includes('xml-nested-secret'), false)
+  assert.equal(body.body.raw.includes('xml-cdata-secret'), false)
+  assert.equal(body.body.raw.includes('tok-live-array-secret'), false)
+  assert.equal(body.body.raw.includes('nested-object-secret'), false)
+  assert.equal(body.body.raw.includes('tok-3'), false)
   assert.equal(body.body.raw.includes('{{sk-live}}'), true)
   assert.match(body.body.raw, /\*\*\*/)
+  assert.equal(body.assertions[0].expected, '***')
   const binaryOut = pack.requests.find((item) => item.id === binary.json.request.id)
   assert.equal(binaryOut.body.binaryBase64, '')
   assert.equal(binaryOut.body.binaryOmitted, true)
@@ -986,16 +1005,39 @@ test('workspace export redacts bodies and project deletion cascades assets', asy
       assertions: [{ type: 'json', path: '$.token', op: 'eq', expected: 'expected-token' }],
     },
   })
+  await call('/projects/' + projectId, {
+    method: 'PATCH',
+    body: { settings: { sensitiveHeaders: ['x-trace'] } },
+  })
+  await performSend({
+    projectRef: projectId,
+    source: 'agent',
+    request: {
+      method: 'GET',
+      url: targetBase + '/trace',
+      assertions: [
+        { type: 'json', path: '$.privateKey', op: 'eq', expected: 'expected-private' },
+        { type: 'header', header: 'x-trace', op: 'eq', expected: 'trace-secret-42' },
+      ],
+    },
+  })
   const report = await call('/evidence/report?projectId=' + projectId + '&format=md')
   assert.equal(report.status, 200)
   assert.equal(report.text.includes('report-body-secret'), false)
   assert.equal(report.text.includes('expected-token'), false)
+  assert.equal(report.text.includes('expected-private'), false)
+  assert.equal(report.text.includes('trace-secret-42'), false)
+  assert.equal(report.text.includes('private-body-secret'), false)
+  assert.equal(report.text.includes('trace-token-secret'), false)
   const reportHtml = await call('/evidence/report?projectId=' + projectId + '&format=html')
   assert.match(reportHtml.text, /<table>/)
   assert.match(reportHtml.text, /<pre><code>/)
   const unknown = await call('/evidence/report?projectId=p_missing&format=md')
   assert.equal(unknown.status, 404)
   assert.equal(unknown.json.code, 'project_not_found')
+  const unscoped = await call('/evidence/report?format=md')
+  assert.equal(unscoped.status, 400)
+  assert.equal(unscoped.json.code, 'project_required')
 
   const other = await performSend({
     projectRef: path.join(root, 'other'),

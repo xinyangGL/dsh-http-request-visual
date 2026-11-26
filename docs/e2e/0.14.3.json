@@ -1,0 +1,87 @@
+{
+  "version": "0.14.3",
+  "generatedAt": "2026-11-26T08:44:10.276Z",
+  "bundle": {
+    "path": "client.js",
+    "bytes": 268789,
+    "sha256": "fd585eabdde026a30ccbdbf862dbfe29e78557e85647d74f06408f2f951d6d4a"
+  },
+  "tests": {
+    "files": 12,
+    "cases": 141,
+    "passed": 141,
+    "failed": 0,
+    "durationMs": 6343.4366,
+    "autoDiscoveryCases": 142,
+    "command": "npm test"
+  },
+  "smoke": {
+    "tools": 8,
+    "routes": 1,
+    "command": "node test/smoke.mjs"
+  },
+  "host": {
+    "version": "0.14.3",
+    "baseUrl": "http://127.0.0.1:60990",
+    "profile": "http-visual-e2e",
+    "revision": 387,
+    "storeBytes": 411261,
+    "projects": 8,
+    "history": 52
+  },
+  "demo": {
+    "projectId": "p_208a48a51dd31e45",
+    "environmentId": "e_dfd45f4d66294ae2",
+    "targetBaseUrl": "http://127.0.0.1:28301"
+  },
+  "evidence": {
+    "leakRequestBodyId": "r_c4597d9b3090e1d0",
+    "historyId": "h_92e559ddabfdaf05",
+    "sessionId": "session-e2e-0143",
+    "workspaceFormatVersion": 2,
+    "workspaceDigest": "b2d99365c8d63d0072481a513a5e4865db525c06bb45128a7f8d47199f8d1f38",
+    "workspaceBytes": 10892,
+    "workspaceRequests": 8
+  },
+  "screenshots": [
+    {
+      "path": "docs/marketplace-live-0140.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 101810,
+      "sha256": "eb903c6d48b2d6ad98dcff9a6b23b8236d8b7017ac6014fdd4b04a1830ff4702",
+      "note": "0.14.0 panel reused; 0.14.1-0.14.3 changes are export/report hardening, visual unchanged"
+    },
+    {
+      "path": "docs/marketplace-live-0130-active.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 25914,
+      "sha256": "216271558674a7d67f85a2c663a54a700df039c3e76f5cab2b090db85e34c9fd",
+      "note": "live run panel reused"
+    }
+  ],
+  "checks": [
+    "PATCH /projects/:id applies sensitiveHeaders [x-trace], captureBodyBytes 4096 and maxHistory 250",
+    "workspace export keeps {{sk-live}} and redacts array tokens, nested privateKey values, XML password tags with attributes, nested XML and CDATA, and short tok- tokens",
+    "workspace export is byte-identical across two GETs, omits project.path, reports bodyRedacted true and masks assertions[].expected for a sensitive $.token path",
+    "send with a custom x-trace header assertion fails without leaking trace-header-secret, expected-private, pk-e2e3-secret or tok-e2e3-secret into the Markdown report",
+    "Markdown report contains redaction markers and the evidence section; HTML report contains table and pre/code blocks",
+    "GET /evidence/report without projectId/sessionId returns 400 project_required",
+    "export CLI --out - matches the HTTP export byte for byte; --help exits 0; no project with an isolated store exits 2 with project_required"
+  ],
+  "unitChecks": [
+    "0.14.0 v2: idempotency fingerprints remain reusable in the same environment but return 409 after the environment revision changes",
+    "assets get/update/delete/promote and save historyId without a project return 400 project_required",
+    "history get with an explicit project rejects entries from another project",
+    "deleting a case disables every affected suite step, including request-backed steps",
+    "project maxHistory 250 retains 250 entries instead of truncating at 200",
+    "schema v5 stores migrate to v6 with a .v5.bak backup and default settings"
+  ],
+  "reproduction": [
+    "npm test",
+    "node build.mjs",
+    "node test/smoke.mjs",
+    "node bin/export-workspace.mjs --project p_208a48a51dd31e45 --out -"
+  ]
+}

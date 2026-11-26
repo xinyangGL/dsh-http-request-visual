@@ -360,13 +360,24 @@ export async function performSend(options) {
     ? Number(project.settings.captureBodyBytes)
     : RESPONSE_SAMPLE_BYTES
   const resolvedEnvironment = environment || activeEnvironmentId(store, project.id) || ''
+  const resolvedEnvironmentFingerprint = environmentFingerprint(store, resolvedEnvironment)
   const requestFingerprint = fingerprintRequest(request, {
     environmentId: resolvedEnvironment,
-    environment: environmentFingerprint(store, resolvedEnvironment),
+    environment: resolvedEnvironmentFingerprint,
     variables,
   })
   const previousFingerprint = legacyFingerprint(request)
   const previousV2Fingerprint = v2Fingerprint(request, { environmentId: resolvedEnvironment, variables })
+  // 0.14.0 fingerprints did not include the environment revision. Accept them
+  // only while that environment has not changed; otherwise the reused evidence
+  // could describe a different secret value.
+  const v2EnvironmentChanged = (entry) => {
+    if (entry.requestFingerprint !== previousV2Fingerprint) return false
+    const recorded = entry.environment
+    if (!recorded || recorded.id !== resolvedEnvironmentFingerprint.id) return false
+    if (recorded.rev === null || recorded.rev === undefined) return false
+    return Number(recorded.rev) !== resolvedEnvironmentFingerprint.rev
+  }
   if (typeof idempotencyKey === 'string' && idempotencyKey !== '') {
     const key = idempotencyKey.slice(0, 128)
     const existing = store.history
@@ -375,7 +386,11 @@ export async function performSend(options) {
       .reverse()
       .find(() => true)
     if (existing !== undefined) {
-      if (existing.requestFingerprint !== '' && existing.requestFingerprint !== requestFingerprint && existing.requestFingerprint !== previousFingerprint && existing.requestFingerprint !== previousV2Fingerprint) {
+      const fingerprintMatches = existing.requestFingerprint === ''
+        || existing.requestFingerprint === requestFingerprint
+        || existing.requestFingerprint === previousFingerprint
+        || (existing.requestFingerprint === previousV2Fingerprint && !v2EnvironmentChanged(existing))
+      if (!fingerprintMatches) {
         throw new StoreError('idempotency_conflict', '同一个幂等键已用于另一个请求；请换一个 idempotencyKey', 409, {
           idempotencyKey: key,
           historyId: existing.id,

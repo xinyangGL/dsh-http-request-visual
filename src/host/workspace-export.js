@@ -4,9 +4,9 @@
 
 import { createHash } from 'node:crypto'
 import { isSensitiveHeader, isSensitiveName, redactHeaderValue, redactUrlTemplate } from './util.js'
-import { redactBodyText } from './redaction.js'
+import { assertionSensitive, redactBodyText } from './redaction.js'
 
-export const WORKSPACE_EXPORT_VERSION = 1
+export const WORKSPACE_EXPORT_VERSION = 2
 
 function sha256(value) {
   return createHash('sha256').update(value, 'utf8').digest('hex')
@@ -14,6 +14,13 @@ function sha256(value) {
 
 function sortById(items) {
   return items.slice().sort((a, b) => String(a.id || '').localeCompare(String(b.id || '')))
+}
+
+function extraHeadersFor(store, projectId) {
+  const project = (store.projects || []).find((item) => item.id === projectId)
+  return project && project.settings && Array.isArray(project.settings.sensitiveHeaders)
+    ? project.settings.sensitiveHeaders.map(String)
+    : []
 }
 
 function rowsForExport(rows, options = {}) {
@@ -63,12 +70,12 @@ function notesForExport(notes) {
   }))
 }
 
-function assertionsForExport(assertions) {
+function assertionsForExport(assertions, extraSensitive = []) {
   const list = Array.isArray(assertions) ? assertions : []
   return list.map((item) => ({
     type: String(item.type || ''),
     op: String(item.op || ''),
-    expected: String(item.expected === undefined || item.expected === null ? '' : item.expected),
+    expected: assertionSensitive(item, extraSensitive) ? '***' : String(item.expected === undefined || item.expected === null ? '' : item.expected),
     path: String(item.path || ''),
     header: String(item.header || ''),
     enabled: item.enabled !== false,
@@ -118,7 +125,7 @@ function requestForExport(request, store) {
     body: bodyForExport(request.body, extra),
     auth: authForExport(request.auth),
     variables: variablesForExport(request.variables),
-    assertions: assertionsForExport(request.assertions),
+    assertions: assertionsForExport(request.assertions, extra),
     description: String(request.description || ''),
     purpose: String(request.purpose || ''),
     expectation: String(request.expectation || ''),
@@ -129,7 +136,7 @@ function requestForExport(request, store) {
   }
 }
 
-function stepForExport(step) {
+function stepForExport(step, extraSensitive = []) {
   const source = step && typeof step === 'object' ? step : {}
   return {
     id: String(source.id || ''),
@@ -138,7 +145,7 @@ function stepForExport(step) {
     caseId: source.caseId === null || source.caseId === undefined ? null : String(source.caseId),
     enabled: source.enabled !== false,
     variables: variablesForExport(source.variables),
-    assertions: assertionsForExport(source.assertions),
+    assertions: assertionsForExport(source.assertions, extraSensitive),
     extract: (Array.isArray(source.extract) ? source.extract : []).map((item) => ({
       variable: String(item.variable || ''),
       from: String(item.from || 'json'),
@@ -170,18 +177,20 @@ function environmentForExport(environment) {
   }
 }
 
-function flowForExport(flow) {
+function flowForExport(flow, store) {
+  const extra = extraHeadersFor(store, flow.projectId)
   return {
     id: flow.id,
     projectId: flow.projectId,
     name: flow.name,
     description: String(flow.description || ''),
     stopOnFailure: flow.stopOnFailure !== false,
-    steps: (Array.isArray(flow.steps) ? flow.steps : []).map(stepForExport),
+    steps: (Array.isArray(flow.steps) ? flow.steps : []).map((step) => stepForExport(step, extra)),
   }
 }
 
-function caseForExport(item) {
+function caseForExport(item, store) {
+  const extra = extraHeadersFor(store, item.projectId)
   return {
     id: item.id,
     projectId: item.projectId,
@@ -190,7 +199,7 @@ function caseForExport(item) {
     requestId: item.requestId === null || item.requestId === undefined ? null : String(item.requestId),
     tags: Array.isArray(item.tags) ? item.tags.map(String) : [],
     status: String(item.status || 'active'),
-    assertions: assertionsForExport(item.assertions),
+    assertions: assertionsForExport(item.assertions, extra),
     extract: (Array.isArray(item.extract) ? item.extract : []).map((entry) => ({
       variable: String(entry.variable || ''),
       from: String(entry.from || 'json'),
@@ -212,7 +221,8 @@ function caseForExport(item) {
   }
 }
 
-function suiteForExport(item) {
+function suiteForExport(item, store) {
+  const extra = extraHeadersFor(store, item.projectId)
   return {
     id: item.id,
     projectId: item.projectId,
@@ -224,7 +234,7 @@ function suiteForExport(item) {
     variables: variablesForExport(item.variables),
     notes: notesForExport(item.notes),
     stopOnFailure: item.stopOnFailure !== false,
-    steps: (Array.isArray(item.steps) ? item.steps : []).map(stepForExport),
+    steps: (Array.isArray(item.steps) ? item.steps : []).map((step) => stepForExport(step, extra)),
   }
 }
 
@@ -269,9 +279,9 @@ export function buildWorkspaceExport(store, options = {}) {
     collections: sortById(store.collections.filter((item) => item.projectId === projectId)).map(collectionForExport),
     environments: sortById(store.environments.filter((item) => item.projectId === projectId || item.projectId === null)).map(environmentForExport),
     requests: sortById(store.requests.filter((item) => item.projectId === projectId)).map((item) => requestForExport(item, store)),
-    flows: sortById((store.flows || []).filter((item) => item.projectId === projectId)).map(flowForExport),
-    cases: sortById((store.cases || []).filter((item) => item.projectId === projectId)).map(caseForExport),
-    suites: sortById((store.suites || []).filter((item) => item.projectId === projectId)).map(suiteForExport),
+    flows: sortById((store.flows || []).filter((item) => item.projectId === projectId)).map((item) => flowForExport(item, store)),
+    cases: sortById((store.cases || []).filter((item) => item.projectId === projectId)).map((item) => caseForExport(item, store)),
+    suites: sortById((store.suites || []).filter((item) => item.projectId === projectId)).map((item) => suiteForExport(item, store)),
   }
   payload.counts = {
     collections: payload.collections.length,

@@ -719,6 +719,9 @@ export function createHandler(options = {}) {
         }
         const projectId = resolved === null ? ref : resolved.id
         const sessionId = query.get('sessionId') || ''
+        if (projectId === '' && sessionId === '') {
+          throw new StoreError('project_required', '证据报告需要 projectId 或 sessionId；请指定项目，或按会话导出', 400)
+        }
         const limit = Math.min(Math.max(Number(query.get('limit')) || 200, 1), 500)
         const format = query.get('format') === 'html' ? 'html' : 'md'
         const report = buildSessionReport(store, { projectId, sessionId, limit })

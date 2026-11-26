@@ -1,5 +1,13 @@
 # 路线图
 
+## 0.14.3（已发布）
+
+- [x] 脱敏覆盖数组/嵌套对象、带属性与 CDATA 的 XML、短 token，以及 `privateKey`/`signingKey`/`accessToken` 断言路径；Bearer 只保留 scheme
+- [x] 报告与工作区导出按项目 `sensitiveHeaders` 打码敏感断言的 expected/actual
+- [x] `assets` 的 get/update/delete/promote 与 `save historyId` 无项目时 400 `project_required`；`history get` 校验显式项目归属
+- [x] 0.14.0 `v2:` 幂等指纹在同一环境 rev 内兼容，环境轮换后 409；报告缺 scope 400；导出 CLI 无项目 exit 2
+- [x] 141 用例（自动发现 142）
+
 ## 0.14.2（已发布）
 
 - [x] 脱敏覆盖 camelCase 私钥键、JSON 字符串中的 Bearer、XML 密码标签与裸 token，并保留 `{{var}}`；敏感断言值一律 `***`

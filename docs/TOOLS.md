@@ -35,7 +35,7 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 | fields | array | 只返回指定点路径字段（最多 50 个，如 `result.response.status`、`historyId`）；`ok` 与 `summary` 始终保留 |
 | maxBodyChars | integer | `result.response` 正文上限，默认 20000，上限 100000；0 表示不返回正文 |
 | dryRun | boolean | 只解析请求与校验策略、不发送、不写历史；返回 `request` 与 `response:null` |
-| idempotencyKey | string | 同一键复用首次历史证据而不重复发送；同键不同请求返回 409 `idempotency_conflict` |
+| idempotencyKey | string | 同一键复用首次历史证据而不重复发送；同键不同请求返回 409 `idempotency_conflict`。0.14.3 起 0.14.0 的 `v2:` 指纹只在同一环境 rev 内复用，环境 secret 轮换后同键返回 409 |
 | next | boolean | 默认 true，返回读取/提升下一步；false 时不返回 |
 | confirm | boolean | `historyId` 复跑时，若原环境已变更且用过 secret，需显式 true 才按当前环境继续 |
 
@@ -189,7 +189,7 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 
 返回 `entry`（get）或 `entries` + `total` + `next`（list/session），`next` 给出下一页 `before` 与 `offset`。`get` 的条目含请求模板、响应样本（`status`、`headers`、`bodyText`/`bodyBase64`、`contentType`、`size`、`ms`、`bodySha256`、`bodyBytes`、`bodyTruncated`）、断言、`environment`、`variables`、`secretKeys`、`masked`、`tool`、`runId`、`parentHistoryId`、`requestFingerprint` 与 `timings`；正文超过 `maxBodyChars` 时截断并标记 `truncated`。`list`/`session` 只返回元数据，不含正文。
 
-错误：缺 id 返回 400 `history_id_required`；不存在返回 404 `history_not_found`；未传 `project` 且当前工作区无法解析时返回 400 `project_required`，工作区没有登记项目时返回 404 `project_not_found`（不会静默跨项目；查看全部请显式 `project=all`）。
+错误：缺 id 返回 400 `history_id_required`；不存在返回 404 `history_not_found`；未传 `project` 且当前工作区无法解析时返回 400 `project_required`，工作区没有登记项目时返回 404 `project_not_found`（不会静默跨项目；查看全部请显式 `project=all`）。显式传 `project` 时只返回该项目的条目，其他项目的历史 id 返回 404 `history_not_found`。
 
 ## http_visual_assets
 
@@ -209,7 +209,7 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 
 `action=list` 返回 `requests`/`cases`/`suites` 与 `total`；`get` 返回 `request`/`case`/`suite`；`save`/`update` 返回更新后的资产。`promote` 调与界面相同的提升逻辑：把历史转成已保存请求并把该历史链到新请求，返回 `request` 与 `historyId`；历史没有请求模板返回 409 `promote_snapshot_unavailable`，模板仍含打码值返回 409 `promote_masked_snapshot`。
 
-`save` 用例必须引用当前项目里真实存在的 `requestId`，否则 400 `request_id_required`；跨项目返回 400 `request_project_mismatch`。删除用例会清空并禁用引用它的套件步骤，返回 `affectedSuites`（含 `disabled: true`），避免套件在失去断言后静默通过；删除必须 `confirm=true`，否则 400 `confirm_required`。`get`/`update`/`delete` 与 `promote` 都校验资产或历史所属项目，跨项目返回 404 `asset_project_mismatch`；目标不存在返回 404 `request_not_found`/`case_not_found`/`suite_not_found`。
+`save` 用例必须引用当前项目里真实存在的 `requestId`，否则 400 `request_id_required`；跨项目返回 400 `request_project_mismatch`。删除用例会清空并禁用引用它的套件步骤，返回 `affectedSuites`（含 `disabled: true`），避免套件在失去断言后静默通过；删除必须 `confirm=true`，否则 400 `confirm_required`。`get`/`update`/`delete` 与 `promote` 都校验资产或历史所属项目，跨项目返回 404 `asset_project_mismatch`；目标不存在返回 404 `request_not_found`/`case_not_found`/`suite_not_found`。0.14.3 起 `get`/`update`/`delete`/`promote` 与 `kind=request action=save historyId` 必须解析到明确项目：`project=all`、空 project 且工作区无法登记时返回 400 `project_required`，不会跨项目读写。
 
 ## http_visual_test
 

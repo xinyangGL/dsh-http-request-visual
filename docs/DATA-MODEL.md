@@ -160,7 +160,7 @@
 
 - 资产按 id 排序，丢弃 `createdAt`/`updatedAt`/`rev`/`lastRun`/`stats`/`lastVerifiedAt`/`ownerSessionId` 等易变字段；用例的 `sourceHistoryId` 与套件的 `baselineRunId` 也不导出（历史与运行不在包内）。
 - URL 的敏感 query、敏感头、param 与 `auth.token/password/value` 在导出时打码并保留 `{{var}}`；环境与请求变量中的 `secret` 值置空、保留 `secret: true`。
-- 0.14.2 起 `formatVersion` 为 2：流程/套件步骤统一输出 `enabled`；正文 JSON 中的敏感键（`password`/`token`/`secret`/`*_key`/camelCase `privateKey` 等）打码并标记 `bodyRedacted`，urlencoded/formdata 敏感行打码，binary 正文置空并标记 `binaryOmitted`；`project.path` 不导出，流程/套件步骤统一输出 `enabled`。
+- 0.14.2 起 `formatVersion` 为 2：流程/套件步骤统一输出 `enabled`；正文 JSON 中的敏感键（`password`/`token`/`secret`/`*_key`/camelCase `privateKey` 等）打码并标记 `bodyRedacted`，urlencoded/formdata 敏感行打码，binary 正文置空并标记 `binaryOmitted`；`project.path` 不导出，流程/套件步骤统一输出 `enabled`。0.14.3 起断言 path/header 命中敏感名（含项目 `sensitiveHeaders`）时，`assertions[].expected` 输出 `***`；导出报告同样按项目敏感头判定。
 - `digest` 是去掉 `digest` 后 canonical JSON 的 sha256；同一 store 重复导出字节一致，可用于 diff 与回归比对。
 
 ## Flow

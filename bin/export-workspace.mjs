@@ -21,7 +21,7 @@ function flag(name) {
   return argv.includes('--' + name)
 }
 
-if (flag('help') || argv.length === 0) {
+if (flag('help')) {
   process.stdout.write([
     'Usage: dsh-http-visual-export-workspace --project <ref> [options]',
     '',
