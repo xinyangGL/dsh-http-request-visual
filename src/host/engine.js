@@ -27,6 +27,7 @@ import {
   normalizeMethod,
   redactHeaderValue,
   redactHeaders,
+  redactUrl,
   redactUrlTemplate,
   str,
   truncateText,
@@ -623,7 +624,7 @@ export async function executeRequest(options) {
       message: 'dry run',
       request: {
         method: normalizeMethod(resolvedInfo.request.method),
-        url: finalUrl.toString(),
+        url: redactUrl(finalUrl.toString(), extraSensitive),
         headers: redactHeaders(Object.entries(headers).map(([key, value]) => ({ key, value, enabled: true })), extraSensitive),
         bodyPreview: prepared.buffer === null ? '' : truncateText(prepared.buffer.toString('utf8'), 2000).text,
         bodyBytes: prepared.buffer === null ? 0 : prepared.buffer.length,
@@ -685,7 +686,11 @@ export async function executeRequest(options) {
         const redirectPolicy = await networkPolicyBlock(nextUrl, networkPolicy)
         if (redirectPolicy.error !== null) throw redirectPolicy.error
         pinnedAddresses = redirectPolicy.addresses
-        redirects.push({ status: response.status, from: current.toString(), to: nextUrl.toString() })
+        redirects.push({
+          status: response.status,
+          from: redactUrl(current.toString(), extraSensitive),
+          to: redactUrl(nextUrl.toString(), extraSensitive),
+        })
         if (nextUrl.host !== current.host) warnings.push('重定向跨主机: ' + current.host + ' -> ' + nextUrl.host)
         if (response.status === 303 || ((response.status === 301 || response.status === 302) && method !== 'HEAD')) {
           method = 'GET'
@@ -724,7 +729,7 @@ export async function executeRequest(options) {
     result.timing.ms = Math.round(performance.now() - start)
     result.request = {
       method,
-      url: finalUrl.toString(),
+      url: redactUrl(finalUrl.toString(), extraSensitive),
       headers: redactHeaders(Object.entries(headers).map(([key, value]) => ({ key, value, enabled: true })), extraSensitive),
       bodyPreview: body === null ? '' : truncateText(body.toString('utf8'), 2000).text,
       bodyBytes: body === null ? 0 : body.length,
@@ -793,7 +798,7 @@ export async function executeRequest(options) {
       message: outcomeMessage,
       status: response.status,
       statusText: response.statusText,
-      url: finalUrl.toString(),
+      url: redactUrl(finalUrl.toString(), extraSensitive),
       bodyPreview: truncateText(responseBodyText.text, 2000).text,
       bodyBase64: truncateText(responseBodyBase64, 2000).text,
       assertionFailures: failedAssertions,
@@ -807,7 +812,7 @@ export async function executeRequest(options) {
     message: outcomeMessage,
     request: {
       method,
-      url: finalUrl.toString(),
+      url: redactUrl(finalUrl.toString(), extraSensitive),
       headers: redactHeaders(Object.entries(headers).map(([key, value]) => ({ key, value, enabled: true })), extraSensitive),
       bodyPreview: body === null ? '' : truncateText(body.toString('utf8'), 2000).text,
       bodyBytes: body === null ? 0 : body.length,
@@ -862,7 +867,11 @@ export function historyResponseSample(result, captureBytes = 4096, extraSensitiv
     bodyTruncated: bodyText.length > limit || bodyBase64.length > limit || result.response.truncated === true,
     captureBytes: limit,
     truncated: bodyText.length > limit || bodyBase64.length > limit || result.response.truncated === true,
-    redirects: result.response.redirects,
+    redirects: Array.isArray(result.response.redirects)
+      ? result.response.redirects.map((item) => (isObject(item)
+          ? { ...item, from: redactUrl(item.from, extraSensitive), to: redactUrl(item.to, extraSensitive) }
+          : item))
+      : result.response.redirects,
   }
 }
 

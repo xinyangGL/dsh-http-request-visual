@@ -194,7 +194,7 @@ function looksSecretPathSegment(segment) {
     probe = segment
   }
   if (probe === '' || probe.includes('{{')) return false
-  if (/(?:tok|sk|pk|rk|ghp|gho|ghs|github_pat|xox[baprs])[-_][A-Za-z0-9._-]{4,}/i.test(probe)) return true
+  if (/^(?:tok|sk|pk|rk|ghp|gho|ghs|github_pat|xox[baprs])[-_][A-Za-z0-9._-]{4,}$/i.test(probe)) return true
   if (/^eyJ[A-Za-z0-9_-]{5,}\./.test(probe)) return true
   if (/^AKIA[0-9A-Z]{16}$/.test(probe)) return true
   return false

@@ -34,6 +34,7 @@ import {
   displayNameForCwd,
   ensureProject,
   findProject,
+  findProjectByCwd,
   normalizeCwd,
   resolveSessionCwd,
 } from './projects.js'
@@ -340,6 +341,21 @@ export async function performSend(options) {
     if (found === null) throw new StoreError('request_not_found', '请求不存在: ' + requestId, 404)
     request = clone(found)
     project = projectOrThrow(store, request.projectId)
+    const requestedRef = projectRef !== undefined && projectRef !== null && String(projectRef).trim() !== ''
+    let scopedProject = null
+    if (requestedRef) {
+      scopedProject = findProject(store, projectRef)
+      if (scopedProject === null) {
+        const requestedCwd = normalizeCwd(projectRef)
+        if (requestedCwd !== null) scopedProject = store.projects.find((item) => item.key === requestedCwd) || null
+      }
+      if (scopedProject === null) throw new StoreError('project_not_found', '项目不存在: ' + projectRef, 404)
+    } else if (cwd !== undefined && cwd !== null && String(cwd).trim() !== '') {
+      scopedProject = findProjectByCwd(store, cwd)
+    }
+    if (scopedProject !== null && request.projectId !== scopedProject.id) {
+      throw new StoreError('request_project_mismatch', '请求不属于当前项目: ' + requestId, 404, { requestId, projectId: scopedProject.id })
+    }
     if (requestInput && typeof requestInput === 'object') {
       const merged = preserveMasked(request, requestInput)
       request = normalizeRequest({ ...merged, id: request.id, projectId: request.projectId })
@@ -634,6 +650,9 @@ function preserveMasked(existing, incoming) {
   // when the incoming URL is exactly the masked projection of the stored one.
   if (typeof incoming.url === 'string' && incoming.url.includes('***') && typeof existing.url === 'string' && existing.url !== '') {
     if (incoming.url === redactUrlTemplate(existing.url)) next.url = existing.url
+  }
+  if (typeof incoming.url === 'string' && incoming.url.includes('***') && typeof next.url === 'string' && next.url.includes('***')) {
+    throw new StoreError('masked_url_unresolved', 'URL 仍含掩码值 ***，无法从掩码还原；请重新填写完整 URL 后再保存或发送', 409, { url: next.url })
   }
   return next
 }

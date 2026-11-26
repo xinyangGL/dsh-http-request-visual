@@ -880,10 +880,12 @@ test('send route forwards dryRun and idempotency keys', async () => {
   const before = await call('/history?projectId=' + projectId + '&limit=1')
   const dry = await call('/send', {
     method: 'POST',
-    body: { projectId, dryRun: true, request: { method: 'GET', url: targetBase + '/json?dry=1' } },
+    body: { projectId, dryRun: true, request: { method: 'GET', url: targetBase + '/json?token=dry-secret' } },
   })
   assert.equal(dry.status, 200)
   assert.equal(dry.json.dryRun, true)
+  assert.match(dry.json.result.request.url, /token=\*\*\*/)
+  assert.doesNotMatch(dry.json.result.request.url, /dry-secret/)
   assert.equal(dry.json.historyId, null)
   assert.equal(dry.json.result.response, null)
   const afterDry = await call('/history?projectId=' + projectId + '&limit=1')

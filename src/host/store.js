@@ -35,6 +35,7 @@ import {
   nowIso,
   redactHeaders,
   redactUrl,
+  redactUrlTemplate,
   redactVariables,
   str,
   uniqueName,
@@ -236,7 +237,7 @@ export function normalizeRequest(input, defaults = {}) {
     order: typeof source.order === 'number' ? source.order : (defaults.order || 0),
     createdAt: str(source.createdAt, nowIso()),
     updatedAt: nowIso(),
-    rev: 1,
+    rev: Number.isInteger(source.rev) && source.rev > 0 ? source.rev : 1,
   }
 }
 
@@ -577,7 +578,7 @@ export function publicRequest(request, store = null) {
         : { ...variable }))
     : []
   const extraSensitive = store === null ? [] : sensitiveHeadersFor(store, request.projectId)
-  const publicValue = { ...request, url: redactUrl(request.url, extraSensitive), auth, variables, headers: redactHeaders(request.headers, extraSensitive) }
+  const publicValue = { ...request, url: redactUrlTemplate(request.url, extraSensitive), auth, variables, headers: redactHeaders(request.headers, extraSensitive) }
   if (store !== null) publicValue.stats = requestStats(store, request.id)
   return publicValue
 }
@@ -627,6 +628,18 @@ function publicHistoryError(error, extraSensitive, ...contexts) {
   return out
 }
 
+function redactRedirects(redirects, extraSensitive = []) {
+  if (!Array.isArray(redirects)) return redirects
+  return redirects.map((item) => {
+    if (!isObject(item)) return item
+    const out = { ...item }
+    if (typeof out.from === 'string') out.from = redactUrl(out.from, extraSensitive)
+    if (typeof out.to === 'string') out.to = redactUrl(out.to, extraSensitive)
+    if (typeof out.url === 'string') out.url = redactUrl(out.url, extraSensitive)
+    return out
+  })
+}
+
 export function publicHistory(entry, store = null) {
   if (!isObject(entry)) return entry
   const extraSensitive = store === null ? [] : sensitiveHeadersFor(store, entry.projectId)
@@ -650,6 +663,7 @@ export function publicHistory(entry, store = null) {
     ? {
         ...entry.response,
         headers: redactHeaders(entry.response.headers, extraSensitive),
+        redirects: redactRedirects(entry.response.redirects, extraSensitive),
       }
     : entry.response
   // environment/variables/secretKeys/masked are provenance, not secrets: the
@@ -766,7 +780,11 @@ export function publicRun(run, store = null) {
           }
         : step.request,
       response: isObject(step.response)
-        ? { ...step.response, headers: redactHeaders(step.response.headers, extraSensitive) }
+        ? {
+            ...step.response,
+            headers: redactHeaders(step.response.headers, extraSensitive),
+            redirects: redactRedirects(step.response.redirects, extraSensitive),
+          }
         : step.response,
     })),
   }

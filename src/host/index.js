@@ -313,7 +313,7 @@ function formatSend(value) {
   if (response) {
     lines.push('HTTP ' + response.status + ' ' + (response.statusText || '') + ' · ' + result.timing.ms + 'ms · ' + response.size + 'B')
     if (Array.isArray(response.redirects) && response.redirects.length > 0) {
-      lines.push('重定向: ' + response.redirects.map((item) => item.status + ' ' + item.url).join(' -> '))
+      lines.push('重定向: ' + response.redirects.map((item) => item.status + ' ' + (item.to || item.url || '')).join(' -> '))
     }
   }
   const failed = result.ok !== true
@@ -1683,13 +1683,18 @@ function makeTestTool(ctx) {
           return { ok: true, report, summary: '报告 ' + report.run.id + ': ' + report.run.status + ' · ' + report.summary.stepCount + ' 步' }
         }
         const verbosity = args.verbosity === 'failures' || args.verbosity === 'full' ? args.verbosity : 'summary'
+        const hasCase = typeof args.case === 'string' && args.case.trim() !== ''
+        const hasSuite = typeof args.suite === 'string' && args.suite.trim() !== ''
+        if (hasCase && hasSuite) {
+          return failure(new StoreError('invalid_arguments', 'case 与 suite 不能同时指定；请只运行一个目标', 400))
+        }
         let out
-        if (typeof args.case === 'string' && args.case.trim() !== '') {
+        if (hasCase) {
           const needle = args.case.trim().toLowerCase()
-          const found = listCases(projectId, '', 200).find((item) => item.id === args.case || (item.key || '').toLowerCase() === needle || item.name.toLowerCase() === needle)
+          const found = store.cases.find((item) => item.projectId === projectId && (item.id === args.case || (item.key || '').toLowerCase() === needle || item.name.toLowerCase() === needle))
           if (found === undefined) return failure(new StoreError('case_not_found', '用例不存在: ' + args.case + '；可先用 http_visual_assets kind=case action=save 创建，或用 http_visual_flow 运行流程', 404))
           out = await runCase({ caseId: found.id, environment: args.environment, source: 'agent', sessionId: sessionIdOf(exec) })
-        } else if (typeof args.suite === 'string' && args.suite.trim() !== '') {
+        } else if (hasSuite) {
           if (args.select === 'case' && (typeof args.caseId !== 'string' || args.caseId.trim() === '')) {
             return failure(new StoreError('case_id_required', 'select=case 需要 caseId', 400))
           }
@@ -1697,7 +1702,7 @@ function makeTestTool(ctx) {
             return failure(new StoreError('tag_required', 'select=tag 需要 tag', 400))
           }
           const needle = args.suite.trim().toLowerCase()
-          const found = listSuites(projectId, '', 200).find((item) => item.id === args.suite || (item.key || '').toLowerCase() === needle || item.name.toLowerCase() === needle)
+          const found = store.suites.find((item) => item.projectId === projectId && (item.id === args.suite || (item.key || '').toLowerCase() === needle || item.name.toLowerCase() === needle))
           if (found === undefined) return failure(new StoreError('suite_not_found', '套件不存在: ' + args.suite + '；可先用 http_visual_assets kind=suite action=save 创建，或用 http_visual_flow 运行流程', 404))
           out = await runSuite({
             suiteId: found.id,

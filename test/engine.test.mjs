@@ -112,6 +112,11 @@ const server = http.createServer((req, res) => {
     res.end()
     return
   }
+  if (url.pathname === '/hop-secret') {
+    res.writeHead(302, { location: '/json?token=redirect-secret' })
+    res.end()
+    return
+  }
   if (url.pathname === '/redirect307') {
     res.writeHead(307, { location: '/echo' })
     res.end()
@@ -293,6 +298,22 @@ test('303 redirect converts POST to GET', async () => {
   assert.equal(result.response.redirects.length, 1)
   assert.equal(result.response.redirects[0].status, 303)
   assert.equal(JSON.parse(result.response.bodyText).method, 'GET')
+})
+
+test('resolved request, failure and redirect URLs are redacted', async () => {
+  const result = await send({ url: base + '/hop-secret?token=start-secret' })
+  assert.equal(result.response.status, 200)
+  assert.match(result.request.url, /token=\*\*\*/)
+  assert.doesNotMatch(result.request.url, /start-secret|redirect-secret/)
+  assert.equal(result.response.redirects.length, 1)
+  assert.match(result.response.redirects[0].from, /token=\*\*\*/)
+  assert.match(result.response.redirects[0].to, /token=\*\*\*/)
+  assert.doesNotMatch(JSON.stringify(result.response.redirects), /start-secret|redirect-secret/)
+
+  const failed = await send({ url: base + '/does-not-exist?token=failure-secret' })
+  assert.equal(failed.ok, false)
+  assert.match(failed.failure.url, /token=\*\*\*/)
+  assert.doesNotMatch(failed.failure.url, /failure-secret/)
 })
 
 test('307 redirect preserves method and body', async () => {

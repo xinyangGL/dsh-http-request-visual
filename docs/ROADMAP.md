@@ -1,5 +1,13 @@
 # 路线图
 
+## 0.14.6（已发布）
+
+- [x] URL 路径 token 正则整段锚定，普通 `task-management`/`sk-learn` 不再被误打码
+- [x] 请求 `rev` 持久化，reload 后仍可用原 `baseRev` 更新
+- [x] `send requestId` 项目限域；掩码 URL 精确还原，无法还原 409 `masked_url_unresolved`
+- [x] 最终请求 URL、失败 URL、重定向 from/to 与 dryRun URL 统一打码，模板 `{{var}}` 保留
+- [x] test 同时给 case+suite 返回 400；147 用例（自动发现 148）；docs/e2e/0.14.6.json
+
 ## 0.14.5（已发布）
 
 - [x] URL 路径脱敏只命中真实凭据，普通 `/services/healthcheck`、`/v1/projects/<id>` 与 commit id 不再被误伤；用户名/密码与敏感 fragment 也打码

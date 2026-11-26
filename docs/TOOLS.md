@@ -251,6 +251,8 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 
 0.14.5 起 `http_visual_flow` 的 `run`/`save` 必须解析到一个项目，跨项目 requestId 返回 400 `request_project_mismatch`；`http_visual_test` 的 `list` 可用 `project=all`，`run`/`report` 必须有明确项目，报告校验运行归属（404 `run_project_mismatch`），项目名写错返回 404 而不是静默全局。旧 action 的执行分支已删除，调用统一 400 `deprecated_action`；URL 脱敏只命中真实凭据段，普通资源路径保持可读，路径打码的历史 `masked=true` 并拒绝复跑。
 
+0.14.6 起 `http_visual_send` 带 `requestId` 时按项目校验归属（跨项目 404 `request_project_mismatch`）；更新/发送提交服务端生成的掩码 URL 会先精确还原，无法还原返回 409 `masked_url_unresolved`。`http_visual_test` 同时给 `case` 与 `suite` 返回 400 `invalid_arguments`，资产从全量 store 按项目查找，不受列表 200 条上限影响；成功/失败/`dryRun` 的最终 URL、失败 URL 与重定向 from/to 都在返回前打码。
+
 ## CLI：dsh-http-visual-run-suite
 
 headless 运行套件，读取同一个 store（可用 `DSH_HTTP_VISUAL_DIR` / `DSH_HOME` 指向其他数据目录）：

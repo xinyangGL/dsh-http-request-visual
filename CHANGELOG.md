@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.6 - 2026-11-26
+
+- URL 路径凭据识别改为整段匹配：`task-management`、`risk-assessment`、`sk-learn` 等普通单词不再被当成 `sk-`/`rk-` token 打码；Slack webhook、`/bot<id>:<token>`、userinfo 与敏感 fragment 仍按凭据处理。
+- 请求 `rev` 现在真正持久化：`normalizeRequest` 不再把它重置为 1，读回后带原 `baseRev` 的第二次更新可以继续，而不是误报 409。
+- `http_visual_send` 带 `requestId` 时校验项目归属，跨项目返回 404 `request_project_mismatch`；更新/发送时提交服务端生成的掩码 URL 会精确还原原值，无法还原返回 409 `masked_url_unresolved`，不再把 `***` 持久化。
+- 读取投影保留 URL 模板 `{{var}}`；成功/失败/`dryRun` 的最终请求 URL、`failure.url` 与重定向 `from`/`to` 都在引擎层打码，历史与 `/state` 的 `response.redirects` 同步脱敏。`http_visual_test` 同时给 `case` 与 `suite` 返回 400 `invalid_arguments`，资产按全量 store 查找，不受 200 条列表上限影响。
+- 147 tests（`node --test` 自动发现 148），bundle 269800 bytes / sha256 `b6351d0cda8d8b702b308d251717a48d478a847b7f098db1346f2f37892ec8f7`。
+
 ## 0.14.5 - 2026-11-26
 
 - URL 脱敏改为只命中真实凭据：普通资源路径（如 `/services/healthcheck`、`/v1/projects/<id>`、40 位 commit id）保持可读；Slack webhook、`/bot<id>:<token>`、URL 用户名/密码与 `#access_token=` 片段仍打码，模板变量 `{{var}}` 保留。

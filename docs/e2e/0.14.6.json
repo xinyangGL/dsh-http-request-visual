@@ -1,0 +1,92 @@
+{
+  "version": "0.14.6",
+  "generatedAt": "2026-11-26T10:51:00.000Z",
+  "bundle": {
+    "path": "client.js",
+    "bytes": 269800,
+    "sha256": "b6351d0cda8d8b702b308d251717a48d478a847b7f098db1346f2f37892ec8f7"
+  },
+  "tests": {
+    "files": 12,
+    "cases": 147,
+    "passed": 147,
+    "failed": 0,
+    "durationMs": 6403.9849,
+    "autoDiscoveryCases": 148,
+    "command": "node --test test/*.test.mjs"
+  },
+  "smoke": {
+    "tools": 8,
+    "routes": 1,
+    "command": "node test/smoke.mjs"
+  },
+  "host": {
+    "version": "0.14.6",
+    "baseUrl": "http://127.0.0.1:60990",
+    "profile": "http-visual-e2e",
+    "revision": 426,
+    "storeBytes": 462029,
+    "projects": 8,
+    "history": 63
+  },
+  "demo": {
+    "projectId": "p_208a48a51dd31e45",
+    "environmentId": "e_dfd45f4d66294ae2",
+    "targetBaseUrl": "http://127.0.0.1:28301"
+  },
+  "evidence": {
+    "templateRequestId": "r_1acb1e875ab6df71",
+    "literalHistoryId": "h_9f854abf126ce7fc",
+    "redirectHistoryId": "h_9f27d291f90f9eaa",
+    "sessionId": "session-e2e-0146",
+    "workspaceFormatVersion": 2,
+    "workspaceDigest": "8ec562a29e6d4309b84714300e11d5e43293fe1be166fe7094a5d37e3e79923a",
+    "workspaceBytes": 24907,
+    "workspaceRequests": 23
+  },
+  "screenshots": [
+    {
+      "path": "docs/marketplace-live-0140.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 101810,
+      "sha256": "eb903c6d48b2d6ad98dcff9a6b23b8236d8b7017ac6014fdd4b04a1830ff4702",
+      "note": "0.14.0 panel reused; 0.14.1-0.14.6 changes are backend scope and redaction, visual unchanged"
+    },
+    {
+      "path": "docs/marketplace-live-0130-active.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 25914,
+      "sha256": "216271558674a7d67f85a2c663a54a700df039c3e76f5cab2b090db85e34c9fd",
+      "note": "live run panel reused"
+    }
+  ],
+  "checks": [
+    "PATCH /projects/:id applies sensitiveHeaders [x-trace], captureBodyBytes 4096 and maxHistory 250",
+    "request URL templates survive create, GET, rename and workspace export: ?api_key={{apiKey}} is not projected as ***",
+    "saving an unresolved masked URL returns 409 masked_url_unresolved instead of persisting ***",
+    "send result.request.url masks literal query credentials: ?token=literal-secret becomes ?token=*** and the response text contains no literal-secret or literal-token",
+    "redirect from/to URLs are masked in the send result and history: /jump?token=start-secret and /token?token=redirect-secret both keep host and path but expose token=***",
+    "dryRun result.request.url is masked and has no response body",
+    "GET /history returns masked request URL and redirects for both literal and redirect evidence",
+    "http_visual_send with a requestId owned by another project returns 404 request_project_mismatch",
+    "workspace export keeps the template URL, reports formatVersion 2, and returns a stable sha256 digest"
+  ],
+  "unitChecks": [
+    "request rev persists across reloads; a second update with the reloaded baseRev succeeds instead of 409 conflict",
+    "publicRequest preserves {{apiKey}} while masking literal URL credentials; publicHistory masks redirect from/to",
+    "path token matching is anchored so task-management, risk-assessment and desk-lamp are not masked",
+    "send requestId is scoped to the resolved project; a foreign requestId returns request_project_mismatch",
+    "engine redacts resolved request URLs, failure URLs and redirect from/to after variable substitution",
+    "flow and test tools reject cross-project requestIds, ambiguous case+suite selectors and out-of-scope report runs",
+    "test tool resolves case/suite ids from the full store instead of the latest 200 assets",
+    "legacy http_visual_test actions return 400 deprecated_action without executing replay, promote or delete"
+  ],
+  "reproduction": [
+    "npm test",
+    "node build.mjs",
+    "node test/smoke.mjs",
+    "node bin/export-workspace.mjs --project p_208a48a51dd31e45 --out -"
+  ]
+}

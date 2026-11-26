@@ -149,6 +149,11 @@ test('project and request CRUD enforce duplicate names and revision conflicts', 
   const updated = await service.updateRequest(created.request.id, { baseRev: created.request.rev, url: 'https://example.com/v2' })
   assert.equal(updated.request.rev, created.request.rev + 1)
   assert.equal(updated.request.url, 'https://example.com/v2')
+  const reloaded = store.loadStore({ reload: true }).requests.find((item) => item.id === created.request.id)
+  assert.equal(reloaded.rev, updated.request.rev)
+  const second = await service.updateRequest(created.request.id, { baseRev: reloaded.rev, url: 'https://example.com/v3' })
+  assert.equal(second.request.rev, reloaded.rev + 1)
+  assert.equal(second.request.url, 'https://example.com/v3')
 })
 
 test('public projections mask secrets but raw storage keeps them', async () => {
@@ -236,6 +241,48 @@ test('masked URL round-trip restores the stored credential', async () => {
   assert.match(updated.request.url, /#access_token=\*\*\*/)
   const raw = store.loadStore({ reload: true }).requests.find((item) => item.id === created.request.id)
   assert.equal(raw.url, 'https://user:pass@example.com/path#access_token=secret')
+})
+
+test('URL templates survive a request update and unresolved masks are rejected', async () => {
+  const current = store.loadStore({ reload: true })
+  const project = current.projects[0]
+  const original = 'https://example.com/login?token={{token}}&page=1'
+  const created = await service.createRequest({
+    projectRef: project.id,
+    input: { name: 'URL template round-trip', url: original },
+  })
+  assert.equal(created.request.url, original)
+  const updated = await service.updateRequest(created.request.id, { name: 'URL template renamed', baseRev: created.request.rev })
+  assert.equal(updated.request.url, original)
+  const raw = store.loadStore({ reload: true }).requests.find((item) => item.id === created.request.id)
+  assert.equal(raw.url, original)
+  await assert.rejects(
+    () => service.updateRequest(created.request.id, { url: 'https://example.com/login?token=***' }),
+    (error) => error.code === 'masked_url_unresolved',
+  )
+})
+
+test('publicRequest preserves URL templates and publicHistory redacts redirects', () => {
+  const templated = store.publicRequest({
+    id: 'r_template',
+    url: 'https://example.com/login?token={{token}}&page=2',
+    headers: [],
+    auth: null,
+    variables: [],
+  })
+  assert.equal(templated.url, 'https://example.com/login?token={{token}}&page=2')
+  const history = store.publicHistory({
+    id: 'h_redirect',
+    request: { method: 'GET', url: 'https://example.com/start', headers: [] },
+    response: {
+      status: 302,
+      headers: [],
+      redirects: [{ status: 302, from: 'https://example.com/start?token=start-secret', to: 'https://example.com/final?token=redirect-secret' }],
+    },
+  })
+  assert.match(history.response.redirects[0].from, /token=\*\*\*/)
+  assert.match(history.response.redirects[0].to, /token=\*\*\*/)
+  assert.doesNotMatch(JSON.stringify(history.response.redirects), /start-secret|redirect-secret/)
 })
 
 test('publicRun masks x-auth names in variables, urls and extract', () => {

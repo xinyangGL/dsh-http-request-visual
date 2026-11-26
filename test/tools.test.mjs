@@ -629,6 +629,7 @@ test('flow and test tools refuse ambiguous or cross-project scopes', async () =>
   const flowTool = tools.get('http_visual_flow')
   const testTool = tools.get('http_visual_test')
   const assets = tools.get('http_visual_assets')
+  const sendTool = tools.get('http_visual_send')
   const otherWorkspace = path.join(root, 'scope-other')
   const other = await save.execute({
     project: otherWorkspace,
@@ -637,6 +638,14 @@ test('flow and test tools refuse ambiguous or cross-project scopes', async () =>
     url: targetBase + '/json',
   }, exec)
   assert.equal(other.ok, true)
+
+  const crossSend = await sendTool.execute({ project: workspace, requestId: other.request.id }, exec)
+  assert.equal(crossSend.ok, false)
+  assert.equal(crossSend.code, 'request_project_mismatch')
+
+  const bothTargets = await testTool.execute({ project: workspace, action: 'run', case: 'case-a', suite: 'suite-b' }, exec)
+  assert.equal(bothTargets.ok, false)
+  assert.equal(bothTargets.code, 'invalid_arguments')
 
   const crossFlow = await flowTool.execute({
     project: workspace,
