@@ -18,7 +18,7 @@
 | GET | /health | `{ ok, name, version, clientBuilt, stats, sse }`；`stats.store` 只含 `bytes/projects/history`，不暴露路径；`sse` 是当前 SSE 连接数 |
 | GET | /bootstrap?cwd=&ensure=1 | 启动数据：项目列表、按 cwd 提议/创建的项目、store、历史、健康状态。`ensure=1` 时若 cwd 尚无项目则创建，已存在只返回现有项目（不写 store）；响应带 `ensured: { project, created }`。面板打开时先取当前会话 cwd 再调用它 |
 | GET | /state?since= | `since` 等于当前 revision 时 304，否则返回 store + revision |
-| GET | /events | SSE；连接时先发 `event: state`、`event: runs`（当前活动运行摘要）与 `event: live`（实时活动快照），随后推送 `state` / `run`（`run.start` / `run.step.start` / `run.step` / `run.cancel` / `run.end`）/ `live`，15s 心跳；最多 20 连接。全页与右侧栏共用一条连接；每连接有 64KB 有界队列，消费者落后时断开而不是无限占用内存 |
+| GET | /events | SSE；每帧带 `id:`，宿主保留最近 500 条事件日志。连接时先发 `event: state`、`event: runs`（当前活动运行摘要）与 `event: live`（实时活动快照），随后推送 `state` / `run`（`run.start` / `run.step.start` / `run.step` / `run.cancel` / `run.end`）/ `live`，15s 心跳；最多 20 连接。带 `Last-Event-ID` 重连时先发 `event: resync`（`reason` 为 `reconnect` 或 `gap`，含 `lastEventId`/`oldestEventId`/`seq`），再发三份快照；客户端收到 `resync` 会刷新快照。全页与右侧栏共用一条连接；每连接有 64KB 有界队列，消费者落后时断开而不是无限占用内存 |
 | GET/DELETE | /live?projectId=&sessionId= | 右侧栏实时活动快照（最近 80 条，总量上限 120，可按项目/会话过滤；含 agent 直连请求与流程运行）；DELETE 清空匹配事件并返回剩余数，可在下一次清空前撤销；只含展示元数据，URL 已脱敏，重启也会清空 |
 | POST | /live/undo?projectId=&sessionId= | 恢复最近一次 `DELETE /live` 移除的内存事件（不重复回放），返回 `{ restored, remaining }`；范围与上次清空不一致返回 `scopeMismatch:true` 且不恢复 |
 | GET/POST | /projects | 列表 / 创建（`cwd`、`name`；同路径幂等）；其他方法返回 405，`Allow: GET, POST` |
@@ -51,11 +51,11 @@
 | GET | /runs/:id | 单次运行：先返回活动快照，否则返回持久化记录（`live` 标记） |
 | GET | /runs?projectId=&flowId=&suiteId=&targetKind=&status=&limit= | 运行摘要列表（默认 20）；可用 `flowId` 拉取当前流程最近 20 次运行，在运行面板的历史中载入快照 |
 | GET | /runs/:id/report?format=json | JSON 报告（schemaVersion 1）：运行、项目、步骤（含 `rowId`/`rowName`）、断言、提取、变量，以及 `baseline` / `comparison` / `flake` |
-| POST | /send | 发送；body 同 `http_visual_send`，响应含 `callId`、`historyId`、`verdict`、`httpOk`、`expectedHttpFailure`、`details` |
+| POST | /send | 发送；body 同 `http_visual_send`，响应含 `callId`、`historyId`、`verdict`、`httpOk`、`expectedHttpFailure`、`details`、`failure`（失败时的 code/message/status/bodyPreview/assertionFailures） |
 | GET/DELETE | /history?projectId= 或 project= | 历史列表 / 清空；`project` 接受工作区路径，服务端解析为项目。GET 支持 `limit`（1–1000）、`sessionId`、`callId`、`requestId`、`source`、`ok`（true/false）、`since`（ISO）与 `q`（≤200 字符，匹配 URL、名称、方法、状态、证据 id、来源、会话）；返回 `{ total, hasMore, history }` |
 | GET | /evidence?projectId=&sessionId=&limit= | 证据包：`{ version, exportedAt, project, sessionId, counts, history, runs }`，`limit` 1–500，`cache-control: no-store`；URL/头/认证打码 |
-| POST | /history/:id/promote | 历史转请求，可传 `name` |
-| POST | /history/:id/replay | 复跑一条历史；按 `requestId` 复用已保存请求，请求已删除时用历史里的模板快照；body 可传 `variables`、`environment`、`timeoutMs`、`followRedirects`、`verifyTls`、`sessionId`；响应含新 `callId`/`historyId` 与 `replay: { from: "request"\|"snapshot", sourceHistoryId, snapshot }`；快照仍含 `***` 时返回 409 `replay_needs_saved_request` 且不发送/不写历史；未知历史 404 `history_not_found` |
+| POST | /history/:id/promote | 历史转请求，可传 `name`；创建后把该历史的 `requestId` 指向新请求并返回 `{ request, historyId }`，之后复跑走已保存请求 |
+| POST | /history/:id/replay | 复跑一条历史；按 `requestId` 复用已保存请求，请求已删除时用历史里的模板快照。默认沿用历史记录的环境与变量，body 可覆盖 `variables`、`environment`、`timeoutMs`、`followRedirects`、`verifyTls`、`sessionId`；响应含新 `callId`/`historyId` 与 `replay: { from: "request"\|"snapshot", sourceHistoryId, snapshot, environmentChanged, overridden }`；快照含 `***` 返回 409 `replay_needs_saved_request`，记录环境不存在返回 409 `replay_environment_missing`，环境已变更且用过 secret 返回 409 `replay_environment_changed`，均不发送/不写历史；未知历史 404 `history_not_found` |
 | POST | /curl | 解析 cURL 为请求模板 |
 | POST | /curl/export | 请求模板导出 cURL 命令 |
 | POST | /import/postman | Postman Collection v2 导入，返回 `{ collection, imported, environment, warnings }` |
@@ -71,7 +71,7 @@
 | 403 | 跨源（cross_origin）、Host 不在白名单（host_not_allowed）、写请求缺插件头（write_header_required） |
 | 404 | 未知路由或实体不存在（含 `flow_not_found`、`case_not_found`、`suite_not_found`、`run_not_found`、`history_not_found`） |
 | 405 | 方法不允许 |
-| 409 | 重名（duplicate_name）、重复 key（duplicate_key）、版本冲突（revision_conflict）、流程版本冲突（flow_rev_conflict）、流程已在运行（run_in_progress）、运行未在跑（run_not_running）、store 锁等待超时或被其他进程接管（store_busy，details 含 `retryAfterMs`）、快照含打码值无法忠实复跑（replay_needs_saved_request） |
+| 409 | 重名（duplicate_name）、重复 key（duplicate_key）、版本冲突（revision_conflict）、流程版本冲突（flow_rev_conflict）、流程已在运行（run_in_progress）、运行未在跑（run_not_running）、store 锁等待超时或被其他进程接管（store_busy，details 含 `retryAfterMs`）、快照含打码值无法忠实复跑（replay_needs_saved_request）、记录环境已被删除（replay_environment_missing）、环境已变更且历史用过 secret（replay_environment_changed） |
 | 413 | 请求体过大；store 超过 16MB 硬上限且下探证据地板后仍超限（store_too_large，details 含 `bytes`/`limit`/已删条数） |
 | 503 | store 读取/解析失败（store_unreadable）或 schemaVersion 高于当前支持（store_schema_unsupported）；原文件保留，修复后可继续 |
 | 500 | 未预期错误（internal） |

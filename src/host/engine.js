@@ -16,6 +16,7 @@ import {
   overridesToLayer,
   requestVariableLayer,
   resolveRequest,
+  variableSnapshot,
 } from './variables.js'
 import {
   headerRowsToObject,
@@ -478,6 +479,19 @@ function buildResultError(code, message, extra = {}) {
     warnings: extra.warnings || [],
     error: { code, message, ...(extra.details ? { details: extra.details } : {}) },
     details: extra.details || null,
+    // A failure is the actionable part of the result: callers should not need
+    // to dig through the full response object to learn what went wrong.
+    failure: extra.failure || {
+      code,
+      message,
+      status: extra.status ?? null,
+      statusText: extra.statusText || '',
+      url: extra.request?.url || '',
+      bodyPreview: '',
+      bodyBase64: '',
+      assertionFailures: [],
+    },
+    trace: extra.trace || null,
     historyRequest: extra.historyRequest || null,
   }
 }
@@ -505,12 +519,21 @@ export async function executeRequest(options) {
   const resolvedInfo = resolveRequest(request, values)
   const missing = resolvedInfo.missing
   const historyTemplate = sanitizeTemplate(request, resolvedInfo.usedSecrets)
+  const trace = {
+    environmentId: collected.selectedId || '',
+    environmentName: collected.selectedName || '',
+    environmentRev: collected.selectedRev ?? null,
+    variables: variableSnapshot(values, resolvedInfo.usedSecretKeys),
+    secretKeys: resolvedInfo.usedSecretKeys,
+    masked: resolvedInfo.usedSecrets.length > 0,
+  }
   if (missing.length > 0) {
     const message = '缺少变量: ' + missing.join(', ')
     return buildResultError('missing_variables', message, {
       warnings,
       historyRequest: historyTemplate,
       details: { missing },
+      trace,
     })
   }
   let url
@@ -520,6 +543,7 @@ export async function executeRequest(options) {
     return buildResultError(error.code || 'invalid_url', error.message, {
       warnings,
       historyRequest: historyTemplate,
+      trace,
     })
   }
   if (url.username || url.password) {
@@ -550,6 +574,7 @@ export async function executeRequest(options) {
     return buildResultError(initialPolicy.error.code, initialPolicy.error.message, {
       warnings,
       historyRequest: historyTemplate,
+      trace,
     })
   }
   let pinnedAddresses = initialPolicy.addresses
@@ -639,7 +664,7 @@ export async function executeRequest(options) {
     if (signal) signal.removeEventListener('abort', onAbort)
     const code = timedOut ? 'timeout' : errorCode(error)
     const message = timedOut ? '请求超过 ' + timeout + 'ms 未完成' : (error?.message || describeNetworkError(error, finalUrl))
-    const result = buildResultError(code, message, { warnings, historyRequest: historyTemplate })
+    const result = buildResultError(code, message, { warnings, historyRequest: historyTemplate, trace })
     result.timing.ms = Math.round(performance.now() - start)
     result.request = {
       method,
@@ -690,6 +715,33 @@ export async function executeRequest(options) {
       : 'HTTP ' + response.status + ' ' + response.statusText + (hasAssertions
         ? '（没有通过的状态断言，不能视为预期失败）'
         : ''))
+  const failedAssertions = assertions.results
+    .filter((item) => item.passed !== true)
+    .map((item) => ({
+      index: item.index,
+      type: item.type,
+      op: item.op,
+      expected: item.expected,
+      actual: item.actual,
+      error: item.error || '',
+    }))
+  const details = ok
+    ? null
+    : (hasAssertions && !assertionsOk
+      ? { failedAssertions }
+      : { status: response.status, statusText: response.statusText, message: outcomeMessage })
+  const failure = ok
+    ? null
+    : {
+      code: outcomeCode,
+      message: outcomeMessage,
+      status: response.status,
+      statusText: response.statusText,
+      url: finalUrl.toString(),
+      bodyPreview: truncateText(responseBodyText.text, 2000).text,
+      bodyBase64: truncateText(responseBodyBase64, 2000).text,
+      assertionFailures: failedAssertions,
+    }
   const result = {
     ok,
     verdict,
@@ -721,7 +773,10 @@ export async function executeRequest(options) {
     assertions,
     timing: { ms, timeout },
     warnings,
-    error: ok ? null : { code: outcomeCode, message: outcomeMessage },
+    error: ok ? null : { code: outcomeCode, message: outcomeMessage, ...(details ? { details } : {}) },
+    details,
+    failure,
+    trace,
     historyRequest: historyTemplate,
   }
   rawHeadersByResult.set(result, rawResponseHeaders)

@@ -148,9 +148,13 @@ export function normalizeAssertions(input) {
   for (const item of input) {
     if (!isObject(item)) continue
     if (!['status', 'json', 'body', 'header', 'time'].includes(item.type)) continue
+    const rawOp = str(item.op, item.type === 'status' ? 'eq' : item.type === 'time' ? 'lte' : 'contains')
+    // Older stores could contain time+eq, which used to mean lte. Normalize on
+    // load so upgrading does not turn a saved assertion into an invalid one.
+    const op = item.type === 'time' && rawOp === 'eq' ? 'lte' : rawOp
     const assertion = {
       type: item.type,
-      op: str(item.op, item.type === 'status' ? 'eq' : item.type === 'time' ? 'lte' : 'contains'),
+      op,
       expected: item.expected === undefined ? '' : String(item.expected),
       path: str(item.path, ''),
       header: str(item.header, ''),
@@ -588,6 +592,8 @@ export function publicHistory(entry) {
         headers: redactHeaders(entry.response.headers),
       }
     : entry.response
+  // environment/variables/secretKeys/masked are provenance, not secrets: the
+  // values are non-secret by construction and the secret names are only labels.
   return { ...entry, url: redactUrl(entry.url), request, response }
 }
 
@@ -827,7 +833,7 @@ function normalizeStore(input) {
     order: typeof item?.order === 'number' ? item.order : 0,
     createdAt: str(item?.createdAt, nowIso()),
     updatedAt: str(item?.updatedAt, str(item?.createdAt, nowIso())),
-    rev: 1,
+    rev: Number.isInteger(item?.rev) && item.rev > 0 ? item.rev : 1,
   }))
   store.history = (Array.isArray(source.history) ? source.history : [])
     .filter((item) => isObject(item) && typeof item.projectId === 'string')
@@ -851,6 +857,16 @@ function normalizeStore(input) {
       request: isObject(item.request) ? normalizeRequest({ ...item.request, projectId: item.projectId }) : null,
       response: isObject(item.response) ? item.response : null,
       assertions: isObject(item.assertions) ? item.assertions : { passed: 0, total: 0, results: [] },
+      environment: isObject(item.environment) && str(item.environment.id, '') !== ''
+        ? {
+            id: str(item.environment.id, ''),
+            name: str(item.environment.name, ''),
+            rev: Number.isInteger(item.environment.rev) ? item.environment.rev : null,
+          }
+        : null,
+      variables: isObject(item.variables) ? { ...item.variables } : {},
+      secretKeys: Array.isArray(item.secretKeys) ? item.secretKeys.map(String).slice(0, 50) : [],
+      masked: item.masked === true,
     }))
   store.flows = (Array.isArray(source.flows) ? source.flows : [])
     .filter((item) => isObject(item) && typeof item.projectId === 'string' && item.projectId !== '')
@@ -1206,10 +1222,13 @@ function ownsLock(file, token) {
   return parsed !== null && parsed.token === token
 }
 
-async function acquireStoreLock() {
+async function acquireStoreLock(options = {}) {
   const file = lockFile()
   const token = randomUUID()
   const started = Date.now()
+  const timeoutMs = Number.isFinite(options.timeoutMs) && options.timeoutMs >= 0
+    ? options.timeoutMs
+    : LOCK_TIMEOUT_MS
   mkdirSync(dirname(file), { recursive: true })
   for (;;) {
     try {
@@ -1247,7 +1266,7 @@ async function acquireStoreLock() {
         }
         continue
       }
-      if (Date.now() - started >= LOCK_TIMEOUT_MS) {
+      if (Date.now() - started >= timeoutMs) {
         throw new StoreError('store_busy', 'store 正被另一个进程写入，请稍后重试', 409, { retryAfterMs: LOCK_RETRY_MS })
       }
       await sleep(LOCK_RETRY_MS)
@@ -1404,7 +1423,7 @@ export function trimStoreForSize(store, maxBytes = MAX_STORE_BYTES, options = {}
 
 export function mutate(worker, meta = {}) {
   const run = async () => {
-    const lock = await acquireStoreLock()
+    const lock = await acquireStoreLock({ timeoutMs: meta.lockTimeoutMs })
     const heartbeat = setInterval(() => touchStoreLock(lock), LOCK_HEARTBEAT_MS)
     if (typeof heartbeat.unref === 'function') heartbeat.unref()
     try {
@@ -1519,6 +1538,10 @@ export function appendHistory(store, entry) {
     request: entry.request || null,
     response: entry.response || null,
     assertions: entry.assertions || { passed: 0, total: 0, results: [] },
+    environment: entry.environment || null,
+    variables: entry.variables || {},
+    secretKeys: Array.isArray(entry.secretKeys) ? entry.secretKeys : [],
+    masked: entry.masked === true,
   }
   store.history.push(record)
   pruneHistory(store)

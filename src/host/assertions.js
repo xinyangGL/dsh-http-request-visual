@@ -13,7 +13,9 @@ const OPS = new Set(ASSERTION_OPS)
 // status compares the numeric code and time compares elapsed milliseconds.
 export const ASSERTION_TYPE_OPS = {
   status: ['eq', 'neq', 'in'],
-  time: ['eq', 'neq', 'gt', 'gte', 'lt', 'lte'],
+  // `time eq` used to be silently evaluated as lte, so a 999ms budget passed a
+  // 50ms response. Use gte/lte for explicit bounds instead of a lying operator.
+  time: ['neq', 'gt', 'gte', 'lt', 'lte'],
 }
 const STATUS_OPS = new Set(ASSERTION_TYPE_OPS.status)
 const TIME_OPS = new Set(ASSERTION_TYPE_OPS.time)
@@ -327,9 +329,7 @@ export function evaluateAssertions(assertions, context) {
       const timeError = TIME_OPS.has(op)
         ? null
         : 'time 断言不支持操作符: ' + op + '（可用 ' + ASSERTION_TYPE_OPS.time.join('、') + '）'
-      // eq has always meant "within this budget" for time; keep that contract
-      // explicit instead of silently changing existing assertions.
-      const timePassed = timeError === null && applyOp(op === 'eq' ? 'lte' : op, actual, expected, true)
+      const timePassed = timeError === null && applyOp(op, actual, expected, true)
       results.push({
         index, type, op, expected: String(expected), actual: String(actual),
         passed: timePassed, error: timeError,

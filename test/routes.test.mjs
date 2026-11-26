@@ -463,6 +463,28 @@ test('sse stream pushes the initial state', async () => {
   }
 })
 
+test('sse resyncs when the client is behind', async () => {
+  const controller = new AbortController()
+  const res = await fetch(base + ROUTE_PREFIX + '/events', {
+    signal: controller.signal,
+    headers: { 'last-event-id': '1' },
+  })
+  assert.equal(res.status, 200)
+  const reader = res.body.getReader()
+  try {
+    const first = await Promise.race([
+      reader.read(),
+      new Promise((resolve) => setTimeout(() => resolve({ value: null }), 3000)),
+    ])
+    const text = first && first.value ? Buffer.from(first.value).toString('utf8') : ''
+    assert.match(text, /event: resync/)
+    assert.match(text, /lastEventId/)
+    assert.match(text, /"reason":"(gap|reconnect)"/)
+  } finally {
+    controller.abort()
+  }
+})
+
 test('deleting a space cascades flows, runs and history', async () => {
   const cascadeWorkspace = path.join(root, 'cascade-workspace')
   fs.mkdirSync(cascadeWorkspace, { recursive: true })
@@ -600,6 +622,69 @@ test('history replay reuses saved requests and falls back to snapshots', async (
   assert.equal(masked.status, 409)
   assert.equal(masked.json.code, 'replay_needs_saved_request')
   assert.equal(targetHits.json, beforeMasked)
+
+  const tracedEnv = await call('/environments', {
+    method: 'POST',
+    body: { projectId, name: 'Trace env', variables: [{ key: 'traceBase', value: targetBase }] },
+  })
+  const tracedRequest = await call('/requests', {
+    method: 'POST',
+    body: { projectId, name: 'Traced request', method: 'GET', url: '{{traceBase}}/json?traced=1' },
+  })
+  const tracedSend = await call('/send', {
+    method: 'POST',
+    body: { projectId, requestId: tracedRequest.json.request.id, environment: tracedEnv.json.environment.id },
+  })
+  assert.equal(tracedSend.status, 200)
+  const tracedEntry = await call('/history?projectId=' + projectId + '&callId=' + tracedSend.json.callId)
+  assert.equal(tracedEntry.json.history[0].environment.id, tracedEnv.json.environment.id)
+  assert.equal(tracedEntry.json.history[0].variables.traceBase, targetBase)
+  assert.equal(tracedEntry.json.history[0].masked, false)
+  const patched = await call('/environments/' + tracedEnv.json.environment.id, { method: 'PATCH', body: { name: 'Trace env v2' } })
+  assert.equal(patched.status, 200)
+  assert.equal(patched.json.environment.rev, 2)
+  const changed = await call('/history/' + tracedSend.json.historyId + '/replay', { method: 'POST', body: {} })
+  assert.equal(changed.status, 200)
+  assert.equal(changed.json.replay.from, 'request')
+  assert.equal(changed.json.replay.environmentChanged, true)
+
+  const goneEnv = await call('/environments', {
+    method: 'POST',
+    body: { projectId, name: 'Gone env', variables: [{ key: 'goneBase', value: targetBase }] },
+  })
+  const goneRequest = await call('/requests', {
+    method: 'POST',
+    body: { projectId, name: 'Gone request', method: 'GET', url: '{{goneBase}}/json?gone=1' },
+  })
+  const goneSend = await call('/send', {
+    method: 'POST',
+    body: { projectId, requestId: goneRequest.json.request.id, environment: goneEnv.json.environment.id },
+  })
+  await call('/environments/' + goneEnv.json.environment.id, { method: 'DELETE' })
+  const gone = await call('/history/' + goneSend.json.historyId + '/replay', { method: 'POST', body: {} })
+  assert.equal(gone.status, 409)
+  assert.equal(gone.json.code, 'replay_environment_missing')
+
+  const secretEnv = await call('/environments', {
+    method: 'POST',
+    body: { projectId, name: 'Secret base env', variables: [{ key: 'secretBase', value: targetBase, secret: true }] },
+  })
+  const secretRequest = await call('/requests', {
+    method: 'POST',
+    body: { projectId, name: 'Secret base request', method: 'GET', url: '{{secretBase}}/json?secret=1' },
+  })
+  const secretSend = await call('/send', {
+    method: 'POST',
+    body: { projectId, requestId: secretRequest.json.request.id, environment: secretEnv.json.environment.id },
+  })
+  assert.equal(secretSend.status, 200)
+  const secretEntry = await call('/history?projectId=' + projectId + '&callId=' + secretSend.json.callId)
+  assert.equal(secretEntry.json.history[0].masked, true)
+  assert.ok(secretEntry.json.history[0].secretKeys.includes('secretBase'))
+  await call('/environments/' + secretEnv.json.environment.id, { method: 'PATCH', body: { name: 'Secret base env v2' } })
+  const secretChanged = await call('/history/' + secretSend.json.historyId + '/replay', { method: 'POST', body: {} })
+  assert.equal(secretChanged.status, 409)
+  assert.equal(secretChanged.json.code, 'replay_environment_changed')
 
   const missing = await call('/history/h_missing/replay', { method: 'POST', body: {} })
   assert.equal(missing.status, 404)

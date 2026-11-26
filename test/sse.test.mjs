@@ -36,6 +36,14 @@ test('sse writer formats events and comments', () => {
   assert.equal(writer.send('state', {}), false)
 })
 
+test('sse writer emits optional event ids', () => {
+  const res = fakeRes()
+  const writer = createSseWriter(res)
+  writer.send('state', { revision: 4 }, '41')
+  assert.equal(res.chunks[0], 'id: 41\nevent: state\ndata: {"revision":4}\n\n')
+  writer.close()
+})
+
 test('sse writer queues behind backpressure and flushes on drain', () => {
   const res = fakeRes()
   res.accept = false

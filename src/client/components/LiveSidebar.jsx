@@ -280,6 +280,7 @@ export function LiveSidebar(props) {
   const [historyFilter, setHistoryFilter] = useState('')
   const [historyReload, setHistoryReload] = useState(0)
   const [replaying, setReplaying] = useState(false)
+  const [promoting, setPromoting] = useState(false)
   const [notice, setNotice] = useState('')
   const undoTimerRef = useRef(null)
   const noticeTimerRef = useRef(null)
@@ -467,6 +468,23 @@ export function LiveSidebar(props) {
       showNotice(t('liveReplayFailed') + (error && error.message ? ': ' + error.message : ''))
     } finally {
       setReplaying(false)
+    }
+  }
+
+  const onPromote = async (entry) => {
+    if (promoting) return
+    setPromoting(true)
+    try {
+      const name = entry && entry.request && typeof entry.request.name === 'string' ? entry.request.name : ''
+      const out = await api.promote(entry.id, name)
+      const saved = out && out.request ? out.request.name : ''
+      showNotice(t('livePromoted', { name: saved || name || entry.id }))
+      setDetail(null)
+      onRefresh()
+    } catch (error) {
+      showNotice(t('livePromoteFailed') + (error && error.message ? ': ' + error.message : ''))
+    } finally {
+      setPromoting(false)
     }
   }
 
@@ -673,7 +691,9 @@ export function LiveSidebar(props) {
       detail,
       onClose: closeDetail,
       onReplay: detail.type === 'history' ? () => onReplay(detail.item) : null,
+      onPromote: detail.type === 'history' ? () => onPromote(detail.item) : null,
       replaying,
+      promoting,
     }),
   )
 }

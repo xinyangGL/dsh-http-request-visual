@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.12.2 - 2026-11-26
+
+- Failure is actionable: when a call fails, `send` prints the failure code and
+  message, the HTTP status and a 2000-character response preview in its
+  `summary`; the tool result also carries a top-level `failure` object
+  (`code`, `message`, `status`, `statusText`, `url`, `bodyPreview`,
+  `bodyBase64`, `assertionFailures`). Successful summaries no longer repeat
+  response headers and bodies.
+- Assertion truth: `time` no longer accepts `eq` (0.12.1 silently treated it
+  as `lte`); only `neq|gt|gte|lt|lte` are valid and anything else is rejected
+  at write time and fails with a clear error at run time. Non-2xx responses
+  still require a passing `status` assertion to count as expected.
+- Replay provenance: history records the environment id/name/rev, non-secret
+  variables, secret keys and a `masked` flag. Replay uses the recorded
+  environment and variables; a deleted environment returns 409
+  `replay_environment_missing`, and a changed environment with secrets returns
+  409 `replay_environment_changed`. Saving a snapshot as a request now links
+  the history row to that request, so the next replay uses the saved request.
+- Body contract: wrappers may carry `raw`, `form`, `urlencoded`, `formdata`,
+  `binaryBase64` or `body`, so `{type:"urlencoded",form:{...}}` is encoded as
+  a form instead of JSON; binary bodies must be valid base64 and invalid input
+  returns 400 `invalid_arguments`.
+- Agent assets: `http_visual_test` adds `replay`, `promote`,
+  `save_case|update_case|delete_case` and `save_suite|update_suite|delete_suite`,
+  so agents can create and maintain cases/suites instead of only running them.
+- SSE: events carry `id:`, the host keeps a bounded 500-event log and replays
+  after `Last-Event-ID`; a gap sends `event: resync` and the panel refreshes
+  its snapshots. First open now warns when the workspace lookup fails even if
+  projects already exist.
+- Store accounting: the 8MB soft cap now measures the pretty-printed JSON
+  bytes that are actually written (about 4.5% more than the old compact
+  estimate), so trimming starts slightly earlier and the reported `bytes` match
+  the file on disk. The 16MB hard cap still drops the evidence floor before it
+  returns 413.
+- Tests: 127 cases across 12 files. Bundle: 266261 bytes, sha256
+  8e29253d72f977cab67b6ca3a026a7fa08a42f0901fc3d850c3ee135fdd5e886.
+
 ## 0.12.1 - 2026-11-25
 
 - Assertion correctness: status and time assertions now validate and honor

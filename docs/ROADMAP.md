@@ -1,5 +1,16 @@
 # 路线图
 
+## 0.12.2（已发布）
+
+- [x] 失败可读：`send` 失败时 `summary` 直接给失败码/消息、HTTP 状态与 2000 字正文预览，返回顶层新增 `failure`（code/message/status/statusText/url/bodyPreview/bodyBase64/assertionFailures）；成功摘要不再重复响应头与正文
+- [x] 断言真值：time 移除 `eq`（不再静默当 lte），只允许 `neq|gt|gte|lt|lte`；非法组合写入 400、运行明确失败；非 2xx 仍需通过的状态断言
+- [x] 复跑保真：历史记录 environment（id/name/rev）、非密变量、secretKeys 与 masked；复跑沿用记录环境与变量，环境删除/变更分别返回 409 `replay_environment_missing` / `replay_environment_changed`
+- [x] 保存为请求会把历史 `requestId` 链到新请求，之后复跑走已保存请求，不再卡在脱敏快照
+- [x] body 契约：wrapper 支持 raw/form/urlencoded/formdata/binaryBase64/body；binary 校验 base64，非法值 400 `invalid_arguments`
+- [x] agent 资产：`http_visual_test` 新增 replay/promote 与 case/suite 的 save/update/delete
+- [x] SSE `id` + 500 条事件日志 + `Last-Event-ID` 重放，缺口发 `resync` 并刷新快照；首启定位失败即使已有项目也提示
+- [x] 127 用例、0.12.2 文档、历史/当前条截图与发布包
+
 ## 0.12.1（已发布）
 
 - [x] 断言正确性：status 只允许 `eq|neq|in`、time 只允许 `eq|neq|gt|gte|lt|lte`，非法组合在 send/save/flow save 返回 400 `invalid_arguments`；历史遗留未知 op 记为失败

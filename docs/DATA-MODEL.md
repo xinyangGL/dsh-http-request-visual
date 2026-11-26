@@ -89,7 +89,7 @@
 
 - `body.type`：`none | json | text | xml | urlencoded | formdata | binary`。
 - `auth.type`：`none | bearer | basic | apiKey`；`apiKey.in` 为 `header | query`。
-- `assertions[].type`：`status | json | body | header | time`；通用 `op`：`eq | neq | contains | not_contains | matches | not_matches | gt | gte | lt | lte | exists | type | length | in`。0.12.1 起 `status` 只接受 `eq | neq | in`，`time` 只接受 `eq | neq | gt | gte | lt | lte`（`time eq` 按 `lte` 的耗时预算解释）；省略 `op` 仍默认 `eq`，显式未知组合在写入时返回 400 `invalid_arguments`。非 2xx 响应只有全部断言通过且至少一条 `status` 断言通过时，`verdict` 才是 `passed` / `expectedHttpFailure=true`。
+- `assertions[].type`：`status | json | body | header | time`；通用 `op`：`eq | neq | contains | not_contains | matches | not_matches | gt | gte | lt | lte | exists | type | length | in`。0.12.1 起 `status` 只接受 `eq | neq | in`；0.12.2 起 `time` 只接受 `neq | gt | gte | lt | lte`（不再接受 `eq`，旧库里的 `time eq` 读取时归一为 `lte`）；省略 `op` 仍默认 `eq`，显式未知组合在写入时返回 400 `invalid_arguments`。非 2xx 响应只有全部断言通过且至少一条 `status` 断言通过时，`verdict` 才是 `passed` / `expectedHttpFailure=true`。
 - `name` 从 0.3.0 起可重复；稳定标识是 `key`（≤64 字符，项目内唯一），`http_visual_save` 的 upsert / update 优先按 key 匹配。
 - 记忆字段：`tags`（≤8，小写、空格转 `-`）、`status`（`active | draft | deprecated`）、`notes`（≤10 条，`kind` 为 `gotcha | convention | fixture | deprecation`，正文 ≤280 字符）、`lastVerifiedAt`（只有成功运行才自动写）。`GET /requests/:id` 的 `stats` 由历史与运行步骤汇总：`runs / passed / failed / lastStatus / lastMs / p95Ms / lastError / lastRunAt`。
 
@@ -116,9 +116,9 @@
 - `source`：`agent | panel | curl | postman`。
 - `callId` 与 live 事件、`http_visual_send` 返回一致，可用于把一次调用在历史与右侧栏之间对齐；`ok` 跟随测试结论（有断言时看断言），不是单纯的 HTTP 状态。
 - 响应样本正文最多 4KB，二进制以 base64 存 4KB。
-- 历史里的请求是**模板**（变量未替换、敏感头已打码），用于回填编辑，不复用密钥。0.12.1 起 `POST /history/:id/replay` 在快照仍含 `***` 时返回 409 `replay_needs_saved_request`，不发送、不写历史；响应 `replay` 为 `{ from: "request"|"snapshot", sourceHistoryId, snapshot }`。
+- 历史里的请求是**模板**（变量未替换、敏感头已打码），用于回填编辑，不复用密钥。0.12.2 起每条历史还记录 `environment: { id, name, rev } | null`、`variables`（只含非 secret 值）、`secretKeys`（本次用到的 secret 变量名）与 `masked`；`promote` 会把该历史链到新请求（回写 `requestId` 并返回 `historyId`），之后复跑走已保存请求。
 - `GET /history` 支持 `projectId`/`project`、`limit`（1–1000）、`sessionId`、`callId`、`requestId`、`source`、`ok`（true/false）、`since`（ISO 时间）与 `q`（≤200 字符，匹配证据 id、URL、方法、名称、状态、来源与会话）；返回 `{ total, hasMore, history }`，`hasMore` 表示过滤后还有超出 `limit` 的条目。
-- `POST /history/:id/replay` 重新发送一条历史：`requestId` 仍能在 store 中找到对应请求时复用请求（变量、环境、超时、重定向、TLS 可覆盖），请求已删除时改用历史里的模板快照；响应带 `replay.from`（`request` 或 `snapshot`）、`replay.snapshot`（快照为 true）与新的 `callId`/`historyId`，复跑本身也写一条历史；0.12.1 起快照含 `***` 时改为 409 `replay_needs_saved_request`，不发送。
+- `POST /history/:id/replay` 重新发送一条历史：`requestId` 仍能在 store 中找到对应请求时复用请求（变量、环境、超时、重定向、TLS 可覆盖），请求已删除时改用历史里的模板快照。0.12.2 起复跑默认沿用记录里的环境与变量；记录环境已被删除返回 409 `replay_environment_missing`，环境 rev 已变且该历史用过 secret 变量返回 409 `replay_environment_changed`，两者都不发送、不写历史。响应带 `replay.from`（`request` 或 `snapshot`）、`replay.snapshot`、`replay.environmentChanged`、`replay.overridden` 与新的 `callId`/`historyId`，复跑本身也写一条历史；快照仍含 `***` 时返回 409 `replay_needs_saved_request`。
 - `publicHistory` 对顶层 `url`、`request.url`、请求头、认证与响应头打码，正文样本保留。
 
 ## Evidence

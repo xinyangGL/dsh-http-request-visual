@@ -33,6 +33,7 @@ import {
   performSend,
   suggestAssets,
   promoteHistory,
+  replayHistory,
   renameProject,
   resolvedProjectForCwd,
   updateCase,
@@ -191,6 +192,18 @@ function decodeId(value) {
   }
 }
 
+let eventSeq = 0
+const eventLog = []
+const EVENT_LOG_MAX = 500
+
+function recordEvent(type, data) {
+  eventSeq += 1
+  const id = String(eventSeq)
+  eventLog.push({ id, type, data })
+  if (eventLog.length > EVENT_LOG_MAX) eventLog.splice(0, eventLog.length - EVENT_LOG_MAX)
+  return id
+}
+
 function handleEvents(req, res, clients) {
   const projectId = queryOf(req.url).get('projectId') || ''
   const inProject = (event) => projectId === '' || (event && event.projectId === projectId)
@@ -230,20 +243,30 @@ function handleEvents(req, res, clients) {
 
   writer = createSseWriter(res, { maxQueueBytes: 64 * 1024, onOverflow: cleanup })
   writer.raw('retry: 2000\n\n')
+  const lastEventId = Number(req.headers['last-event-id'])
+  if (Number.isFinite(lastEventId) && lastEventId > 0) {
+    const oldest = eventLog.length > 0 ? Number(eventLog[0].id) : eventSeq + 1
+    writer.send('resync', {
+      reason: lastEventId < oldest - 1 ? 'gap' : 'reconnect',
+      lastEventId,
+      oldestEventId: oldest,
+      seq: eventSeq,
+    })
+  }
   const store = loadStore()
   writer.send('state', { revision: store.revision, domains: [], projectId: null, at: store.updatedAt })
   writer.send('runs', { runs: listActiveRuns(projectId) })
   writer.send('live', liveSnapshot(projectId))
   unsubscribe = subscribe((event) => {
-    if (!writer.send('state', event)) cleanup()
+    if (!writer.send('state', event, recordEvent('state', event))) cleanup()
   })
   unsubscribeRuns = subscribeRunEvents((event) => {
     if (!inProject(event)) return
-    if (!writer.send('run', event)) cleanup()
+    if (!writer.send('run', event, recordEvent('run', event))) cleanup()
   })
   unsubscribeLive = subscribeLive((event) => {
     if (!inProject(event)) return
-    if (!writer.send('live', event)) cleanup()
+    if (!writer.send('live', event, recordEvent('live', event))) cleanup()
   })
   heartbeat = setInterval(() => {
     if (!writer.comment('ping')) cleanup()
@@ -676,38 +699,7 @@ export function createHandler(options = {}) {
         }
         const id = decodeId(match[1])
         const body = await readJson(req)
-        const store = loadStore()
-        const entry = store.history.find((item) => item.id === id)
-        if (entry === undefined) throw new StoreError('history_not_found', '历史记录不存在: ' + id, 404)
-        const stored = entry.requestId === '' ? undefined : store.requests.find((item) => item.id === entry.requestId)
-        const options = {
-          projectRef: entry.projectId,
-          variables: body.variables,
-          environment: body.environment || body.environmentId,
-          timeoutMs: body.timeoutMs,
-          followRedirects: body.followRedirects,
-          verifyTls: body.verifyTls,
-          source: 'panel',
-          sessionId: body.sessionId || entry.sessionId || '',
-        }
-        const from = stored === undefined ? 'snapshot' : 'request'
-        if (stored === undefined) {
-          // History deliberately stores a sanitized template, so a snapshot with
-          // masked secrets cannot reproduce an authenticated request. Refusing is
-          // clearer than silently replaying *** and writing a guaranteed 401.
-          const snapshot = JSON.stringify(entry.request === undefined ? {} : entry.request)
-          if (snapshot.includes('***')) {
-            throw new StoreError(
-              'replay_needs_saved_request',
-              '历史快照中的敏感值已脱敏，无法忠实复跑；请从仍存在的已保存请求复跑，或补充变量后重新发送',
-              409,
-              { historyId: entry.id },
-            )
-          }
-        }
-        const out = stored === undefined
-          ? await performSend({ ...options, request: entry.request })
-          : await performSend({ ...options, requestId: stored.id })
+        const out = await replayHistory(id, { ...body, source: 'panel' })
         writeJson(res, 200, {
           ok: out.result.ok,
           result: out.result,
@@ -715,7 +707,7 @@ export function createHandler(options = {}) {
           historyId: out.historyId,
           project: out.project,
           revision: out.revision,
-          replay: { from, sourceHistoryId: entry.id, snapshot: from === 'snapshot' },
+          replay: out.replay,
         })
         return
       }

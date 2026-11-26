@@ -18,6 +18,11 @@ const target = http.createServer((req, res) => {
     res.end('y'.repeat(8000))
     return
   }
+  if (req.url.startsWith('/fail')) {
+    res.writeHead(500, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ error: 'boom', detail: 'bad' }))
+    return
+  }
   if (req.url.startsWith('/echo-body')) {
     const chunks = []
     req.on('data', (chunk) => chunks.push(chunk))
@@ -308,7 +313,10 @@ test('send returns one compact result instead of two copies', async () => {
   assert.equal(large.ok, true)
   assert.equal(large.result.response.bodyText.length, 8000)
   assert.ok(large.summary.length < 4000)
-  assert.match(large.summary, /摘要已截断/)
+  // A successful call keeps the summary to metadata; the 8KB body lives only
+  // in result.response so one tool result never carries two copies.
+  assert.doesNotMatch(large.summary, /响应正文/)
+  assert.equal(large.result.response.bodyText.length, 8000)
 })
 
 test('send accepts object bodies and rejects unknown body types', async () => {
@@ -323,6 +331,10 @@ test('send accepts object bodies and rejects unknown body types', async () => {
   assert.equal(wrapped.ok, true)
   assert.equal(JSON.parse(lastBody.body).a, 1)
 
+  const wrappedJson = await send.execute({ project: workspace, method: 'POST', url: targetBase + '/echo-body', body: { type: 'json', body: { a: 1 } } }, exec)
+  assert.equal(wrappedJson.ok, true)
+  assert.deepEqual(JSON.parse(lastBody.body), { a: 1 })
+
   const typedOnly = await send.execute({ project: workspace, method: 'POST', url: targetBase + '/echo-body', body: { type: 'json' } }, exec)
   assert.equal(typedOnly.ok, true)
   assert.deepEqual(JSON.parse(lastBody.body), { type: 'json' })
@@ -331,6 +343,25 @@ test('send accepts object bodies and rejects unknown body types', async () => {
   assert.equal(form.ok, true)
   assert.match(lastBody.contentType, /application\/x-www-form-urlencoded/)
   assert.equal(lastBody.body, 'a=1&b=2')
+
+  const wrappedForm = await send.execute({ project: workspace, method: 'POST', url: targetBase + '/echo-body', body: { type: 'urlencoded', form: { a: '1', b: '2' } } }, exec)
+  assert.equal(wrappedForm.ok, true)
+  assert.match(lastBody.contentType, /application\/x-www-form-urlencoded/)
+  assert.equal(lastBody.body, 'a=1&b=2')
+
+  const wrappedMultipart = await send.execute({ project: workspace, method: 'POST', url: targetBase + '/echo-body', body: { type: 'formdata', form: { a: '1' } } }, exec)
+  assert.equal(wrappedMultipart.ok, true)
+  assert.match(lastBody.contentType, /multipart\/form-data/)
+  assert.match(lastBody.body, /name="a"/)
+
+  const binary = await send.execute({ project: workspace, method: 'POST', url: targetBase + '/echo-body', body: { type: 'binary', binaryBase64: 'aGVsbG8=' } }, exec)
+  assert.equal(binary.ok, true)
+  assert.equal(lastBody.body, 'hello')
+
+  const badBinary = await send.execute({ project: workspace, method: 'POST', url: targetBase + '/echo-body', body: { type: 'binary', binaryBase64: 'not base64!!!' } }, exec)
+  assert.equal(badBinary.ok, false)
+  assert.equal(badBinary.code, 'invalid_arguments')
+  assert.match(badBinary.error, /base64/)
 
   const invalid = await send.execute({ project: workspace, method: 'POST', url: targetBase + '/echo-body', bodyType: 'yaml', body: 'x' }, exec)
   assert.equal(invalid.ok, false)
@@ -408,4 +439,104 @@ test('context registers a new workspace on first use', async () => {
   const missing = await contextTool.execute({ project: 'no-such-project-key' }, exec)
   assert.equal(missing.ok, false)
   assert.equal(missing.code, 'project_not_found')
+})
+
+test('failed sends put the status, error and response preview in the summary', async () => {
+  const send = tools.get('http_visual_send')
+  const failed = await send.execute({
+    project: workspace,
+    url: targetBase + '/fail',
+    assertions: [{ type: 'status', op: 'eq', expected: '200' }],
+  }, exec)
+  assert.equal(failed.ok, false)
+  assert.equal(failed.code, 'assertion_failed')
+  assert.equal(failed.failure.status, 500)
+  assert.match(failed.failure.bodyPreview, /boom/)
+  assert.equal(failed.details.failedAssertions.length, 1)
+  assert.match(failed.summary, /失败: \[assertion_failed\]/)
+  assert.match(failed.summary, /状态: 500/)
+  assert.match(failed.summary, /响应正文:/)
+  assert.match(failed.summary, /boom/)
+
+  const expected = await send.execute({
+    project: workspace,
+    url: targetBase + '/fail',
+    assertions: [{ type: 'status', op: 'eq', expected: '500' }],
+  }, exec)
+  assert.equal(expected.ok, true)
+  assert.equal(expected.expectedHttpFailure, true)
+  assert.equal(expected.failure, null)
+  assert.doesNotMatch(expected.summary, /响应正文/)
+})
+
+test('the test tool creates, updates and runs agent-owned cases and suites', async () => {
+  const save = tools.get('http_visual_save')
+  const testTool = tools.get('http_visual_test')
+  const saved = await save.execute({
+    project: workspace,
+    name: 'Agent asset request',
+    url: targetBase + '/json',
+    assertions: [{ type: 'status', op: 'eq', expected: '200' }],
+  }, exec)
+  const requestId = saved.request.id
+
+  const createdCase = await testTool.execute({
+    project: workspace,
+    action: 'save_case',
+    input: { name: 'Agent case', requestId },
+  }, exec)
+  assert.equal(createdCase.ok, true)
+  assert.equal(createdCase.case.name, 'Agent case')
+  const caseId = createdCase.case.id
+
+  const updatedCase = await testTool.execute({
+    project: workspace,
+    action: 'update_case',
+    id: caseId,
+    input: { name: 'Agent case v2' },
+  }, exec)
+  assert.equal(updatedCase.ok, true)
+  assert.equal(updatedCase.case.name, 'Agent case v2')
+
+  const createdSuite = await testTool.execute({
+    project: workspace,
+    action: 'save_suite',
+    input: { name: 'Agent suite', steps: [{ requestId }] },
+  }, exec)
+  assert.equal(createdSuite.ok, true)
+  assert.equal(createdSuite.suite.name, 'Agent suite')
+  const suiteId = createdSuite.suite.id
+
+  const updatedSuite = await testTool.execute({
+    project: workspace,
+    action: 'update_suite',
+    id: suiteId,
+    input: { name: 'Agent suite v2' },
+  }, exec)
+  assert.equal(updatedSuite.ok, true)
+  assert.equal(updatedSuite.suite.name, 'Agent suite v2')
+
+  const runSuite = await testTool.execute({ project: workspace, action: 'run', suite: suiteId }, exec)
+  assert.equal(runSuite.ok, true)
+  assert.match(runSuite.runId, /^run_/)
+
+  const runCase = await testTool.execute({ project: workspace, action: 'run', case: caseId }, exec)
+  assert.equal(runCase.ok, true)
+  assert.match(runCase.runId, /^run_/)
+
+  const sent = await tools.get('http_visual_send').execute({ project: workspace, requestId }, exec)
+  assert.equal(sent.ok, true)
+  const replayed = await testTool.execute({ project: workspace, action: 'replay', historyId: sent.historyId }, exec)
+  assert.equal(replayed.ok, true)
+  assert.equal(replayed.replay.from, 'request')
+  assert.match(replayed.summary, /复跑/)
+
+  const promoted = await testTool.execute({ project: workspace, action: 'promote', historyId: sent.historyId, name: 'Promoted by agent' }, exec)
+  assert.equal(promoted.ok, true)
+  assert.equal(promoted.request.name, 'Promoted by agent')
+
+  const deletedCase = await testTool.execute({ project: workspace, action: 'delete_case', id: caseId }, exec)
+  assert.equal(deletedCase.ok, true)
+  const deletedSuite = await testTool.execute({ project: workspace, action: 'delete_suite', id: suiteId }, exec)
+  assert.equal(deletedSuite.ok, true)
 })

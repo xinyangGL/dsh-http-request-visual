@@ -124,6 +124,7 @@ export function listRequests(projectId, query = '', limit = 100) {
 }
 
 function buildHistory(projectId, request, requestId, result, source, sessionId, callId) {
+  const trace = result.trace || null
   return {
     projectId,
     requestId: requestId || null,
@@ -142,6 +143,15 @@ function buildHistory(projectId, request, requestId, result, source, sessionId, 
     request: result.historyRequest || request,
     response: historyResponseSample(result),
     assertions: result.assertions,
+    // Provenance makes a replay honest: it records which environment and
+    // non-secret variables produced this call, and whether any secret was
+    // resolved (in which case the stored request template is masked).
+    environment: trace && trace.environmentId
+      ? { id: trace.environmentId, name: trace.environmentName, rev: trace.environmentRev ?? null }
+      : null,
+    variables: trace ? trace.variables : {},
+    secretKeys: trace ? trace.secretKeys : [],
+    masked: trace ? trace.masked === true : false,
   }
 }
 
@@ -562,6 +572,78 @@ export async function clearHistory(projectId) {
   }, { domains: ['history'], projectId: projectId || null })
 }
 
+export async function replayHistory(id, input = {}) {
+  // Replay must see the current environment revision, not a cache that may
+  // predate a panel edit in this same process.
+  const store = loadStore({ reload: true })
+  const entry = store.history.find((item) => item.id === id)
+  if (entry === undefined) throw new StoreError('history_not_found', '历史记录不存在: ' + id, 404)
+  const saved = entry.requestId ? store.requests.find((item) => item.id === entry.requestId) : undefined
+  // Records written before provenance existed have no masked flag. Keep the
+  // old conservative guard only for them; new records know exactly whether a
+  // secret was resolved, so a literal "***" in a body no longer blocks replay.
+  const legacyMasked = entry.masked === undefined && JSON.stringify(entry.request || {}).includes('***')
+  if (saved === undefined && (entry.masked === true || legacyMasked)) {
+    throw new StoreError(
+      'replay_needs_saved_request',
+      '历史快照中的敏感值已脱敏，无法忠实复跑；请从仍存在的已保存请求复跑，或补充变量后重新发送',
+      409,
+      { historyId: entry.id },
+    )
+  }
+  const recorded = entry.environment && entry.environment.id ? entry.environment : null
+  const overrideEnvironment = input.environment || input.environmentId || ''
+  let environment = overrideEnvironment
+  let environmentChanged = false
+  if (environment === '' && recorded !== null) {
+    const current = findEnvironment(store, recorded.id)
+    if (current === null) {
+      throw new StoreError('replay_environment_missing', '历史记录使用的环境已删除，无法忠实复跑', 409, { historyId: entry.id, environmentId: recorded.id })
+    }
+    environmentChanged = recorded.rev !== null && recorded.rev !== undefined && current.rev !== recorded.rev
+    const secretKeys = Array.isArray(entry.secretKeys) ? entry.secretKeys : []
+    if (environmentChanged && secretKeys.length > 0) {
+      throw new StoreError(
+        'replay_environment_changed',
+        '历史记录使用的环境已变更，其中的密钥值可能不同，无法忠实复跑；请确认后从已保存请求重新发送',
+        409,
+        { historyId: entry.id, environmentId: recorded.id, secretKeys },
+      )
+    }
+    environment = recorded.id
+  }
+  const variables = { ...(entry.variables && typeof entry.variables === 'object' ? entry.variables : {}) }
+  if (Array.isArray(input.variables)) {
+    for (const row of input.variables) {
+      if (row && typeof row === 'object' && row.key) variables[row.key] = row.value
+    }
+  } else if (input.variables && typeof input.variables === 'object') {
+    Object.assign(variables, input.variables)
+  }
+  const out = await performSend({
+    ...(saved === undefined ? { request: entry.request } : { requestId: saved.id }),
+    projectRef: entry.projectId,
+    environment,
+    variables,
+    timeoutMs: input.timeoutMs,
+    followRedirects: input.followRedirects,
+    verifyTls: input.verifyTls,
+    allowPrivateNetwork: input.allowPrivateNetwork,
+    source: input.source || 'panel',
+    sessionId: input.sessionId || entry.sessionId || '',
+  })
+  return {
+    ...out,
+    replay: {
+      from: saved === undefined ? 'snapshot' : 'request',
+      sourceHistoryId: entry.id,
+      snapshot: saved === undefined,
+      environmentChanged,
+      overridden: overrideEnvironment !== '',
+    },
+  }
+}
+
 export async function promoteHistory(id, input = {}) {
   return mutate((draft) => {
     const entry = draft.history.find((item) => item.id === id)
@@ -582,8 +664,11 @@ export async function promoteHistory(id, input = {}) {
     request.order = nextOrder(draft.requests.filter((item) => item.projectId === entry.projectId))
     const created = normalizeRequest({ ...request, id: undefined })
     draft.requests.push(created)
-    return { request: publicRequest(clone(created)), revision: draft.revision }
-  }, { domains: ['requests'] })
+    // Saving a snapshot as a request is also an explicit link: a later replay
+    // should use the saved request instead of the masked snapshot.
+    entry.requestId = created.id
+    return { request: publicRequest(clone(created)), historyId: entry.id, revision: draft.revision }
+  }, { domains: ['requests', 'history'], projectId: input.projectId || null })
 }
 
 export async function importCollection(options) {

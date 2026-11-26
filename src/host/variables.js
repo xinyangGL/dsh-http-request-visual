@@ -59,6 +59,7 @@ export function collectVariables(store, projectId, environmentId) {
     values: mergeLayers(layers),
     selectedId: selected === null ? null : selected.id,
     selectedName: selected === null ? null : selected.name,
+    selectedRev: selected === null ? null : (Number.isInteger(selected.rev) ? selected.rev : null),
   }
 }
 
@@ -102,14 +103,17 @@ export function substituteText(text, values, state, depth = 0) {
       state.missing.add(key)
       return match
     }
-    if (found.secret) state.usedSecrets.add(found.value)
+    if (found.secret) {
+      state.usedSecrets.add(found.value)
+      state.usedSecretKeys.add(key)
+    }
     const resolved = substituteText(String(found.value), values, state, depth + 1)
     return resolved
   })
 }
 
 export function resolveRequest(request, values) {
-  const state = { missing: new Set(), usedSecrets: new Set() }
+  const state = { missing: new Set(), usedSecrets: new Set(), usedSecretKeys: new Set() }
   const resolve = (value) => substituteText(value, values, state)
   const resolved = {
     method: request.method,
@@ -153,5 +157,18 @@ export function resolveRequest(request, values) {
     request: resolved,
     missing: Array.from(state.missing),
     usedSecrets: Array.from(state.usedSecrets),
+    usedSecretKeys: Array.from(state.usedSecretKeys),
   }
+}
+
+// Persist only non-secret variable values. Names of secrets are kept so a replay
+// can explain which variables it must re-resolve, never the secret values.
+export function variableSnapshot(values, secretKeys = []) {
+  const hidden = new Set(secretKeys)
+  const out = {}
+  for (const [key, info] of values) {
+    if (hidden.has(key) || info.secret === true) continue
+    out[key] = String(info.value)
+  }
+  return out
 }

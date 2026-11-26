@@ -66,8 +66,9 @@ export function createSseWriter(res, options = {}) {
   res.on('drain', flush)
 
   return {
-    send(event, data) {
-      return raw('event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n')
+    send(event, data, id = null) {
+      const prefix = id === null || id === undefined ? '' : 'id: ' + String(id) + '\n'
+      return raw(prefix + 'event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n')
     },
     comment(text) {
       return raw(': ' + String(text || '') + '\n\n')

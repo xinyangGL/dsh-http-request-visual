@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -438,6 +438,66 @@ test('schema v3 store upgrades to v5 with a backup and space metadata', async ()
   assert.equal(existsSync(store.storeFile() + '.v3.bak'), true)
 })
 
+test('environment revisions and history provenance survive a reload', () => {
+  const seeded = store.emptyStore()
+  seeded.revision = 9
+  seeded.projects = [{
+    id: 'p_prov',
+    key: 'c:/workspace/prov',
+    path: 'C:/workspace/prov',
+    name: 'prov',
+    alias: null,
+    kind: 'workspace',
+    status: 'active',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    lastSeenAt: '2026-01-01T00:00:00.000Z',
+    rev: 1,
+  }]
+  seeded.environments = [{
+    id: 'e_prov',
+    projectId: 'p_prov',
+    name: 'Prov env',
+    variables: [{ key: 'base', value: 'http://127.0.0.1', secret: false, enabled: true }],
+    order: 0,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    rev: 4,
+  }]
+  seeded.history = [{
+    id: 'h_prov',
+    projectId: 'p_prov',
+    requestId: null,
+    callId: 'c_prov',
+    source: 'panel',
+    sessionId: 's_prov',
+    createdAt: '2026-01-01T00:00:01.000Z',
+    method: 'GET',
+    url: 'http://127.0.0.1/json',
+    status: 200,
+    ms: 3,
+    size: 2,
+    ok: true,
+    verdict: 'passed',
+    expectedHttpFailure: false,
+    error: null,
+    request: null,
+    response: null,
+    assertions: { passed: 0, total: 0, results: [] },
+    environment: { id: 'e_prov', name: 'Prov env', rev: 4 },
+    variables: { base: 'http://127.0.0.1' },
+    secretKeys: ['token'],
+    masked: true,
+  }]
+  writeFileSync(store.storeFile(), JSON.stringify(seeded), 'utf8')
+  store.resetStoreForTests()
+  const loaded = store.loadStore({ reload: true })
+  assert.equal(loaded.environments[0].rev, 4)
+  assert.deepEqual(loaded.history[0].environment, { id: 'e_prov', name: 'Prov env', rev: 4 })
+  assert.equal(loaded.history[0].variables.base, 'http://127.0.0.1')
+  assert.deepEqual(loaded.history[0].secretKeys, ['token'])
+  assert.equal(loaded.history[0].masked, true)
+})
+
 test('case data rows normalize, cap and mask secret values', () => {
   const input = []
   for (let index = 0; index < 55; index += 1) input.push({ name: 'row ' + index, variables: [{ key: 'n', value: String(index) }] })
@@ -464,6 +524,21 @@ test('case data rows normalize, cap and mask secret values', () => {
   assert.equal(safe.rows[1].variables[0].value, '***')
   assert.equal(safe.rows[1].variables[0].masked, true)
   assert.equal(normalized.rows[1].variables[0].value, 's3cret')
+})
+
+test('a held store lock reports store_busy with a retry hint', async () => {
+  const lock = store.storeFile() + '.lock'
+  writeFileSync(lock, JSON.stringify({ pid: process.pid, at: new Date().toISOString(), token: 'other' }))
+  try {
+    await assert.rejects(store.mutate(() => ({}), { lockTimeoutMs: 0 }), (error) => {
+      assert.equal(error.code, 'store_busy')
+      assert.equal(error.status, 409)
+      assert.equal(error.details.retryAfterMs, 50)
+      return true
+    })
+  } finally {
+    rmSync(lock, { force: true })
+  }
 })
 
 test('schema v4 store upgrades to v5 with a backup and memory defaults', async () => {

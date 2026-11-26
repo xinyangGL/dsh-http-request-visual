@@ -8,14 +8,22 @@ import path from 'node:path'
 import { loadStore, publicFlow, publicRequest, publicRunSummary, StoreError } from './store.js'
 import {
   contextSummary,
+  createCase,
   createRequest,
+  createSuite,
+  deleteCase,
+  deleteSuite,
   ensureProjectByCwd,
   listCases,
   listRequests,
   listSuites,
   performSend,
+  promoteHistory,
+  replayHistory,
   resolveSessionCwd,
   saveRequest,
+  updateCase,
+  updateSuite,
 } from './service.js'
 import { createHandler } from './routes.js'
 import {
@@ -120,7 +128,12 @@ function bodyFromArgs(args) {
   // object, and occasionally a plain JSON object. All three are normalized here
   // so a valid-looking call is never silently sent with an empty body.
   const wrapper = bodyObject(args.body)
-  const wrapped = wrapper !== null && typeof wrapper.type === 'string' && Object.prototype.hasOwnProperty.call(wrapper, 'raw')
+  // A wrapper is a typed body object. Requiring only `raw` meant that
+  // {type:'urlencoded', form:{...}} fell through to JSON.stringify and was sent
+  // as a JSON object instead of a form. Accept every wrapper-specific field.
+  const wrapperFields = ['raw', 'form', 'urlencoded', 'formdata', 'binaryBase64', 'body']
+  const wrapped = wrapper !== null && typeof wrapper.type === 'string'
+    && wrapperFields.some((key) => Object.prototype.hasOwnProperty.call(wrapper, key))
   const wrappedType = wrapped ? wrapper.type : ''
   if (wrapped && !BODY_TYPES.includes(wrappedType)) {
     throw new StoreError('invalid_arguments', 'body.type 不支持: ' + wrappedType, 400)
@@ -135,19 +148,32 @@ function bodyFromArgs(args) {
     binaryBase64: '',
   }
   if (type === 'urlencoded' || type === 'formdata') {
-    const source = args.form !== undefined ? args.form : (wrapped && wrapper.form !== undefined ? wrapper.form : args.body)
+    const source = args.form !== undefined
+      ? args.form
+      : (wrapped
+        ? (wrapper.form ?? wrapper.urlencoded ?? wrapper.formdata ?? wrapper.body)
+        : args.body)
     const rows = source !== null && typeof source === 'object' && !Array.isArray(source) ? rowsFromObject(source) : rowList(source)
     if (type === 'urlencoded') body.urlencoded = rows
     else body.formdata = rows
     return body
   }
   if (type === 'binary') {
-    body.binaryBase64 = typeof args.body === 'string' ? args.body : (wrapped && typeof wrapper.raw === 'string' ? wrapper.raw : '')
+    const source = typeof args.body === 'string'
+      ? args.body
+      : (wrapped ? (wrapper.binaryBase64 ?? wrapper.raw ?? wrapper.body ?? '') : '')
+    const raw = typeof source === 'string' ? source : ''
+    const compact = raw.replace(/\s+/g, '')
+    if (compact !== '' && (compact.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(compact))) {
+      throw new StoreError('invalid_arguments', 'binary 正文必须是合法的 base64 字符串', 400)
+    }
+    body.binaryBase64 = compact
     return body
   }
   if (type === 'none') return body
-  if (wrapped && wrapper.raw !== undefined) {
-    body.raw = typeof wrapper.raw === 'string' ? wrapper.raw : JSON.stringify(wrapper.raw)
+  if (wrapped && (wrapper.raw !== undefined || wrapper.body !== undefined)) {
+    const source = wrapper.raw !== undefined ? wrapper.raw : wrapper.body
+    body.raw = typeof source === 'string' ? source : JSON.stringify(source)
     return body
   }
   if (typeof args.body === 'string') body.raw = args.body
@@ -233,14 +259,31 @@ function formatSend(value) {
   if (request !== null) {
     lines.push(String(request.method || '') + ' ' + String(request.url || ''))
   }
-  if (result.response) {
-    lines.push('HTTP ' + result.response.status + ' ' + (result.response.statusText || '') + ' · ' + result.timing.ms + 'ms · ' + result.response.size + 'B')
-    if (Array.isArray(result.response.redirects) && result.response.redirects.length > 0) {
-      lines.push('重定向: ' + result.response.redirects.map((item) => item.status + ' ' + item.url).join(' -> '))
+  const response = result.response
+  if (response) {
+    lines.push('HTTP ' + response.status + ' ' + (response.statusText || '') + ' · ' + result.timing.ms + 'ms · ' + response.size + 'B')
+    if (Array.isArray(response.redirects) && response.redirects.length > 0) {
+      lines.push('重定向: ' + response.redirects.map((item) => item.status + ' ' + item.url).join(' -> '))
     }
-  } else {
-    lines.push('请求失败: [' + String(result.code || value.code || 'error') + '] ' + String(result.message || value.error || ''))
-    if (result.error && typeof result.error === 'object' && result.error.message) lines.push(String(result.error.message))
+  }
+  const failed = result.ok !== true
+  if (failed) {
+    // The actionable failure first: status, error, then the response body. The
+    // full body stays in result.response; this is the part a caller reads.
+    const failure = result.failure || {}
+    lines.push('失败: [' + String(result.code || value.code || 'error') + '] ' + String(result.message || value.error || failure.message || ''))
+    if (failure.status !== null && failure.status !== undefined) {
+      lines.push('状态: ' + failure.status + (failure.statusText ? ' ' + failure.statusText : ''))
+    }
+    const preview = typeof failure.bodyPreview === 'string' ? failure.bodyPreview : ''
+    if (preview !== '') {
+      lines.push('响应正文: ' + (preview.length > SUMMARY_BODY_LIMIT ? preview.slice(0, SUMMARY_BODY_LIMIT) + '…（完整正文见 result.response）' : preview))
+    } else if (typeof failure.bodyBase64 === 'string' && failure.bodyBase64 !== '') {
+      lines.push('响应正文（base64）: ' + failure.bodyBase64.slice(0, SUMMARY_BODY_LIMIT))
+    } else if (response && String(response.bodyText || '') !== '') {
+      const body = String(response.bodyText)
+      lines.push('响应正文: ' + (body.length > SUMMARY_BODY_LIMIT ? body.slice(0, SUMMARY_BODY_LIMIT) + '…（完整正文见 result.response）' : body))
+    }
     const missing = result.details && Array.isArray(result.details.missing)
       ? result.details.missing
       : (Array.isArray(result.error && result.error.missing) ? result.error.missing : [])
@@ -254,22 +297,6 @@ function formatSend(value) {
     }
   }
   if (Array.isArray(result.warnings) && result.warnings.length > 0) lines.push('提示: ' + result.warnings.join(' / '))
-  const response = result.response
-  if (response) {
-    lines.push('--- 响应头 ---')
-    for (const [key, value2] of headersToList(response.headers)) lines.push(key + ': ' + value2)
-    lines.push('--- 响应正文 ---')
-    if (response.binary) {
-      lines.push('（二进制响应，' + response.size + ' 字节，base64 前 2000 字符）')
-      lines.push(String(response.bodyBase64 || '').slice(0, 2000))
-    } else {
-      const body = String(response.bodyText || '')
-      lines.push(body.length > SUMMARY_BODY_LIMIT
-        ? body.slice(0, SUMMARY_BODY_LIMIT) + '…（摘要已截断，完整正文见 result.response）'
-        : body)
-    }
-    if (response.truncated) lines.push('…（响应超过展示上限，已截断）')
-  }
   if (value.historyId) lines.push('历史: ' + value.historyId)
   if (value.project) lines.push('项目: ' + value.project.name + ' (' + value.project.id + ')')
   if (value.savedRequest) lines.push('已保存: ' + value.savedRequest.id + ' ' + value.savedRequest.name)
@@ -383,6 +410,7 @@ function makeSendTool(ctx) {
         httpOk: { type: 'boolean' },
         expectedHttpFailure: { type: 'boolean' },
         details: {},
+        failure: {},
         project: { type: 'object' },
         revision: { type: 'integer' },
         savedRequest: {},
@@ -429,6 +457,7 @@ function makeSendTool(ctx) {
           httpOk: result.httpOk === true,
           expectedHttpFailure: result.expectedHttpFailure === true,
           details: result.details || null,
+          failure: result.failure || null,
           project: out.project,
           revision: out.revision,
           savedRequest: out.savedRequest,
@@ -1047,18 +1076,22 @@ function makeTestTool(ctx) {
   return {
     name: 'http_visual_test',
     description:
-      '运行或查看「接口台」的用例/套件测试。action=run 运行套件（select=all|failed|tag|case）或用例；action=list 列出最近运行；action=report 取 JSON 报告。默认 verbosity=summary 只返回计数与首个失败步骤，避免把完整响应体塞进上下文。用例/套件是界面里维护的回归资产；agent 需要新建可复用测试时用 http_visual_flow 保存并运行流程，不要假设本工具能创建用例或套件。',
+      '运行、查看和维护「接口台」的用例/套件测试。action=run 运行套件（select=all|failed|tag|case）或用例；list 列出最近运行；report 取 JSON 报告；replay 按 historyId 忠实复跑一条历史；promote 把历史保存为请求；save_case/update_case/delete_case 与 save_suite/update_suite/delete_suite 维护回归资产（input 为对象）。默认 verbosity=summary 只返回计数与首个失败步骤，避免把完整响应体塞进上下文。',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
-        action: { type: 'string', enum: ['run', 'list', 'report'], description: '默认 run' },
+        action: { type: 'string', enum: ['run', 'list', 'report', 'replay', 'promote', 'save_case', 'update_case', 'delete_case', 'save_suite', 'update_suite', 'delete_suite'], description: '默认 run' },
         project: { type: 'string', description: '项目 id、项目名或工作区路径；省略时使用当前会话工作区' },
         suite: { type: 'string', description: '套件 id、key 或名称（action=run）' },
         case: { type: 'string', description: '用例 id、key 或名称（action=run；与 suite 二选一）' },
         select: { type: 'string', enum: ['all', 'failed', 'tag', 'case'], description: '套件步骤选择，默认 all；case 只运行 caseId 指定的套件步骤' },
         tag: { type: 'string', description: 'select=tag 时按用例 tag 过滤' },
         caseId: { type: 'string', description: 'select=case 时套件内要运行的用例 id' },
+        id: { type: 'string', description: 'update/delete 时的用例或套件 id' },
+        historyId: { type: 'string', description: 'action=replay/promote 时的历史 id（h_...）' },
+        name: { type: 'string', description: 'action=promote 时保存的请求名称' },
+        input: { type: 'object', additionalProperties: true, description: 'save_case/update_case/save_suite/update_suite 的字段对象' },
         environment: { type: 'string', description: '环境 id 或名称；省略时用项目当前激活环境' },
         stopOnFailure: { type: 'boolean', description: '覆盖套件的失败停止设置' },
         verbosity: { type: 'string', enum: ['summary', 'failures', 'full'], description: '默认 summary；failures 只带失败步骤；full 带全部步骤（响应体最多 512B）' },
@@ -1077,17 +1110,75 @@ function makeTestTool(ctx) {
         run: { type: 'object' },
         runs: { type: 'array', items: { type: 'object' } },
         report: { type: 'object' },
+        case: { type: 'object' },
+        suite: { type: 'object' },
+        request: { type: 'object' },
+        historyId: { type: 'string' },
+        replay: { type: 'object' },
+        result: { type: 'object' },
       }),
       render: renderSummary,
     },
     async execute(args, exec) {
       try {
-        const action = args.action === 'list' || args.action === 'report' ? args.action : 'run'
+        const allowed = ['run', 'list', 'report', 'replay', 'promote', 'save_case', 'update_case', 'delete_case', 'save_suite', 'update_suite', 'delete_suite']
+        const action = allowed.includes(args.action) ? args.action : 'run'
         const cwd = await sessionCwd(ctx, exec)
         const store = loadStore()
         const explicit = typeof args.project === 'string' && args.project.trim() !== '' ? args.project.trim() : ''
         const project = explicit !== '' ? findProject(store, explicit) : (cwd !== '' ? findProject(store, cwd) : null)
         const projectId = project === null ? '' : project.id
+        const input = args.input !== null && typeof args.input === 'object' && !Array.isArray(args.input) ? args.input : null
+        const assetId = typeof args.id === 'string' && args.id !== ''
+          ? args.id
+          : (typeof args.caseId === 'string' && args.caseId !== '' ? args.caseId : '')
+        if (action === 'replay') {
+          if (typeof args.historyId !== 'string' || args.historyId === '') return failure(new StoreError('history_id_required', 'action=replay 需要 historyId', 400))
+          const out = await replayHistory(args.historyId, { source: 'agent', sessionId: sessionIdOf(exec) })
+          const status = out.result && out.result.response ? out.result.response.status : null
+          return {
+            ok: out.result.ok === true,
+            historyId: out.historyId,
+            replay: out.replay,
+            result: out.result,
+            summary: '复跑 ' + args.historyId + ' · ' + (status === null ? '无响应' : 'HTTP ' + status) + ' · ' + (out.result.ok ? '通过' : '失败') + (out.replay.snapshot ? ' · 快照' : ' · 已保存请求'),
+          }
+        }
+        if (action === 'promote') {
+          if (typeof args.historyId !== 'string' || args.historyId === '') return failure(new StoreError('history_id_required', 'action=promote 需要 historyId', 400))
+          const out = await promoteHistory(args.historyId, { name: args.name })
+          return { ok: true, request: out.request, summary: '已保存请求 ' + out.request.id + ' ' + out.request.name }
+        }
+        if (action === 'save_case' || action === 'update_case' || action === 'delete_case') {
+          if (action === 'save_case') {
+            if (input === null) return failure(new StoreError('input_required', 'save_case 需要 input 对象', 400))
+            const out = await createCase({ projectRef: projectId || explicit, cwd: cwd || undefined, input, sessionId: sessionIdOf(exec) })
+            return { ok: true, case: out.case, summary: '已创建用例 ' + out.case.id + ' ' + out.case.name }
+          }
+          if (assetId === '') return failure(new StoreError('case_id_required', 'update_case/delete_case 需要 id', 400))
+          if (action === 'update_case') {
+            if (input === null) return failure(new StoreError('input_required', 'update_case 需要 input 对象', 400))
+            const out = await updateCase(assetId, input)
+            return { ok: true, case: out.case, summary: '已更新用例 ' + out.case.id + ' ' + out.case.name }
+          }
+          const out = await deleteCase(assetId)
+          return { ok: true, summary: '已删除用例 ' + out.deleted }
+        }
+        if (action === 'save_suite' || action === 'update_suite' || action === 'delete_suite') {
+          if (action === 'save_suite') {
+            if (input === null) return failure(new StoreError('input_required', 'save_suite 需要 input 对象', 400))
+            const out = await createSuite({ projectRef: projectId || explicit, cwd: cwd || undefined, input, sessionId: sessionIdOf(exec) })
+            return { ok: true, suite: out.suite, summary: '已创建套件 ' + out.suite.id + ' ' + out.suite.name }
+          }
+          if (assetId === '') return failure(new StoreError('suite_id_required', 'update_suite/delete_suite 需要 id', 400))
+          if (action === 'update_suite') {
+            if (input === null) return failure(new StoreError('input_required', 'update_suite 需要 input 对象', 400))
+            const out = await updateSuite(assetId, input)
+            return { ok: true, suite: out.suite, summary: '已更新套件 ' + out.suite.id + ' ' + out.suite.name }
+          }
+          const out = await deleteSuite(assetId)
+          return { ok: true, summary: '已删除套件 ' + out.deleted }
+        }
         if (action === 'list') {
           const runs = listRuns({ projectId, limit: Math.max(1, Math.min(Number(args.limit) || 10, 50)) })
           const lines = ['最近运行（' + runs.length + '）']
@@ -1104,7 +1195,7 @@ function makeTestTool(ctx) {
         if (typeof args.case === 'string' && args.case.trim() !== '') {
           const needle = args.case.trim().toLowerCase()
           const found = listCases(projectId, '', 200).find((item) => item.id === args.case || (item.key || '').toLowerCase() === needle || item.name.toLowerCase() === needle)
-          if (found === undefined) return failure(new StoreError('case_not_found', '用例不存在: ' + args.case + '；用例需先在界面创建，agent 可改用 http_visual_flow 运行流程', 404))
+          if (found === undefined) return failure(new StoreError('case_not_found', '用例不存在: ' + args.case + '；可先用 action=save_case 创建，或用 http_visual_flow 运行流程', 404))
           out = await runCase({ caseId: found.id, environment: args.environment, source: 'agent', sessionId: sessionIdOf(exec) })
         } else if (typeof args.suite === 'string' && args.suite.trim() !== '') {
           if (args.select === 'case' && (typeof args.caseId !== 'string' || args.caseId.trim() === '')) {
@@ -1115,7 +1206,7 @@ function makeTestTool(ctx) {
           }
           const needle = args.suite.trim().toLowerCase()
           const found = listSuites(projectId, '', 200).find((item) => item.id === args.suite || (item.key || '').toLowerCase() === needle || item.name.toLowerCase() === needle)
-          if (found === undefined) return failure(new StoreError('suite_not_found', '套件不存在: ' + args.suite + '；套件需先在界面创建，agent 可改用 http_visual_flow 运行流程', 404))
+          if (found === undefined) return failure(new StoreError('suite_not_found', '套件不存在: ' + args.suite + '；可先用 action=save_suite 创建，或用 http_visual_flow 运行流程', 404))
           out = await runSuite({
             suiteId: found.id,
             select: args.select,

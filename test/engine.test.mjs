@@ -82,44 +82,11 @@ test('status and time assertions honor their operator subsets', () => {
   assert.equal(time.results[0].passed, true)
   assert.equal(time.results[1].passed, false)
   assert.equal(time.results[2].passed, false)
+  assert.match(time.results[1].error, /time 断言不支持操作符/)
   assert.match(time.results[2].error, /time 断言不支持操作符/)
   assert.equal(store.normalizeAssertions([{ type: 'time', expected: '10' }])[0].op, 'lte')
 })
 
-test('status and time assertions honor their operator subsets', () => {
-  const status = assertions.evaluateAssertions(
-    [
-      { type: 'status', op: 'neq', expected: '500' },
-      { type: 'status', op: 'neq', expected: '200' },
-      { type: 'status', op: 'in', expected: '200,201' },
-      { type: 'status', op: 'contains', expected: '200' },
-    ],
-    { status: 200, headers: [], bodyText: '', ms: 50 },
-  )
-  assert.equal(status.passed, 2)
-  assert.equal(status.total, 4)
-  assert.equal(status.results[0].passed, true)
-  assert.equal(status.results[1].passed, false)
-  assert.equal(status.results[2].passed, true)
-  assert.equal(status.results[3].passed, false)
-  assert.match(status.results[3].error, /status 断言不支持操作符/)
-
-  const time = assertions.evaluateAssertions(
-    [
-      { type: 'time', op: 'gt', expected: '10' },
-      { type: 'time', op: 'eq', expected: '10' },
-      { type: 'time', op: 'contains', expected: '10' },
-    ],
-    { status: 200, headers: [], bodyText: '', ms: 50 },
-  )
-  assert.equal(time.passed, 1)
-  assert.equal(time.total, 3)
-  assert.equal(time.results[0].passed, true)
-  assert.equal(time.results[1].passed, false)
-  assert.equal(time.results[2].passed, false)
-  assert.match(time.results[2].error, /time 断言不支持操作符/)
-  assert.equal(store.normalizeAssertions([{ type: 'time', expected: '10' }])[0].op, 'lte')
-})
 const crossHeaders = { authorization: '' }
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1')
@@ -411,4 +378,75 @@ test('authorization headers are redacted in the result', async () => {
   const result = await send({ headers: [{ key: 'Authorization', value: 'Bearer top-secret', enabled: true }] })
   const header = result.request.headers.find((row) => row.key.toLowerCase() === 'authorization')
   assert.equal(header.value, '***')
+})
+
+test('results carry an environment trace without secret values', async () => {
+  const traced = store.emptyStore()
+  traced.environments = [{
+    id: 'e_trace',
+    projectId: 'p_test',
+    name: 'Trace env',
+    order: 0,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    rev: 7,
+    variables: [
+      { key: 'host', value: '127.0.0.1', secret: false, enabled: true },
+      { key: 'token', value: 's3cret', secret: true, enabled: true },
+    ],
+  }]
+  const result = await send({
+    url: base + '/json?host={{host}}',
+    headers: [{ key: 'Authorization', value: '{{token}}' }],
+  }, { store: traced, environmentId: 'e_trace' })
+  assert.equal(result.ok, true)
+  assert.equal(result.trace.environmentId, 'e_trace')
+  assert.equal(result.trace.environmentName, 'Trace env')
+  assert.equal(result.trace.environmentRev, 7)
+  assert.equal(result.trace.variables.host, '127.0.0.1')
+  assert.equal(Object.prototype.hasOwnProperty.call(result.trace.variables, 'token'), false)
+  assert.deepEqual(result.trace.secretKeys, ['token'])
+  assert.equal(result.trace.masked, true)
+  assert.equal(result.request.headers.find((row) => row.key.toLowerCase() === 'authorization').value, '***')
+})
+
+test('failed calls expose status, message and a body preview', async () => {
+  const failed = await send({ url: base + '/error' })
+  assert.equal(failed.ok, false)
+  assert.equal(failed.code, 'http_error')
+  assert.equal(failed.failure.status, 500)
+  assert.equal(failed.failure.code, 'http_error')
+  assert.match(failed.failure.message, /HTTP 500/)
+  assert.equal(failed.failure.bodyPreview, 'boom')
+  assert.deepEqual(failed.failure.assertionFailures, [])
+  assert.equal(failed.details.status, 500)
+
+  const expected = await send({
+    url: base + '/error',
+    assertions: [
+      { type: 'status', op: 'eq', expected: '500' },
+      { type: 'body', op: 'contains', expected: 'boom' },
+    ],
+  })
+  assert.equal(expected.ok, true)
+  assert.equal(expected.expectedHttpFailure, true)
+  assert.equal(expected.failure, null)
+
+  const bodyOnly = await send({
+    url: base + '/error',
+    assertions: [{ type: 'body', op: 'contains', expected: 'boom' }],
+  })
+  assert.equal(bodyOnly.ok, false)
+  assert.equal(bodyOnly.code, 'http_error')
+  assert.match(bodyOnly.message, /没有通过的状态断言/)
+  assert.equal(bodyOnly.failure.bodyPreview, 'boom')
+
+  const assertionFailed = await send({
+    url: base + '/json',
+    assertions: [{ type: 'status', op: 'eq', expected: '500' }],
+  })
+  assert.equal(assertionFailed.ok, false)
+  assert.equal(assertionFailed.code, 'assertion_failed')
+  assert.equal(assertionFailed.details.failedAssertions.length, 1)
+  assert.equal(assertionFailed.failure.assertionFailures.length, 1)
 })

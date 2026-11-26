@@ -81,6 +81,26 @@ function responseText(response) {
   return ''
 }
 
+function objectText(value, limit = 400) {
+  if (value === null || typeof value !== 'object') return ''
+  const keys = Object.keys(value)
+  if (keys.length === 0) return ''
+  let text = ''
+  try {
+    text = JSON.stringify(value)
+  } catch {
+    return ''
+  }
+  return text.length > limit ? text.slice(0, limit) + '…' : text
+}
+
+function environmentText(environment) {
+  if (environment === null || typeof environment !== 'object') return ''
+  const name = typeof environment.name === 'string' ? environment.name : ''
+  const id = typeof environment.id === 'string' ? environment.id : ''
+  return name !== '' ? name + (id !== '' ? ' · ' + shortId(id) : '') : id
+}
+
 function statusLabel(node) {
   if (node === null || typeof node !== 'object') return ''
   if (node.kind === 'run') return t(phaseKey(node))
@@ -246,6 +266,14 @@ export function LiveDetail(props) {
               /* clipboard access can be denied */
             }
           } }, h(Icon, { name: 'copy', size: 11 }), t('liveDetailCopy')),
+          isHistory && typeof props.onPromote === 'function'
+            ? h('button', {
+                type: 'button',
+                className: 'hv-detail-promote',
+                disabled: props.promoting === true,
+                onClick: props.onPromote,
+              }, h(Icon, { name: 'save', size: 11 }), t(props.promoting === true ? 'livePromoting' : 'livePromote'))
+            : null,
           isHistory && typeof props.onReplay === 'function'
             ? h('button', {
                 type: 'button',
@@ -262,6 +290,9 @@ export function LiveDetail(props) {
             [t('liveDetailSource'), item.source || ''],
             [t('liveDetailProject'), item.projectName || item.projectId || ''],
             [t('liveDetailSession'), item.sessionId || ''],
+            [t('liveDetailEnvironment'), environmentText(item.environment)],
+            [t('liveDetailVariables'), objectText(item.variables)],
+            [t('liveDetailMasked'), item.masked === true ? t('liveDetailMaskedYes') + (Array.isArray(item.secretKeys) && item.secretKeys.length > 0 ? ' · ' + item.secretKeys.join(', ') : '') : ''],
             [t('liveDetailVerdict'), item.verdict || (item.ok === true ? 'passed' : (item.ok === false ? 'failed' : ''))],
             [t('liveDetailSize'), formatBytes(item.size)],
             [t('liveDetailAttempts'), item.attempts && item.attempts > 1 ? String(item.attempts) : ''],

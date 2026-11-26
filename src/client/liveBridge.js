@@ -317,6 +317,9 @@ export function startLiveBridge(injected, kind) {
 
   const unsubscribeLive = subscribeEvents('live', onLive)
   const unsubscribeRun = subscribeEvents('run', onRun)
+  // A reconnect or a gap in the event log is repaired by pulling the bounded
+  // live snapshot instead of replaying every frame into the activity store.
+  const unsubscribeResync = subscribeEvents('resync', () => fetchLiveSnapshot())
   const unsubscribeStatus = subscribeStreamStatus(onStatus)
 
   // The SSE stream only carries new events; pull the small recent snapshot so a
@@ -332,6 +335,7 @@ export function startLiveBridge(injected, kind) {
     stopPolling()
     unsubscribeLive()
     unsubscribeRun()
+    unsubscribeResync()
     unsubscribeStatus()
     unregisterPanel()
   }

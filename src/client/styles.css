@@ -947,13 +947,13 @@
   background: var(--hv-panel); color: var(--hv-muted); cursor: pointer; font-size: 10px;
 }
 .hv-detail-copy-all:hover { border-color: var(--hv-accent); color: var(--hv-accent); }
-.hv-detail-replay {
+.hv-detail-replay, .hv-detail-promote {
   display: inline-flex; align-items: center; gap: 4px; margin-left: 6px;
   padding: 3px 7px; border: 1px solid var(--hv-border); border-radius: 5px;
   background: var(--hv-panel); color: var(--hv-muted); cursor: pointer; font-size: 10px;
 }
-.hv-detail-replay:hover:not(:disabled) { border-color: var(--hv-accent); color: var(--hv-accent); }
-.hv-detail-replay:disabled { opacity: .6; cursor: default; }
+.hv-detail-replay:hover:not(:disabled), .hv-detail-promote:hover:not(:disabled) { border-color: var(--hv-accent); color: var(--hv-accent); }
+.hv-detail-replay:disabled, .hv-detail-promote:disabled { opacity: .6; cursor: default; }
 .hv-detail-section { margin-top: 16px; }
 .hv-detail-section-title {
   margin: 0 0 7px; color: var(--hv-faint);

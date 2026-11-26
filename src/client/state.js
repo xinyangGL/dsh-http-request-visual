@@ -226,9 +226,9 @@ export function useApp() {
         if (Array.isArray(boot.notices) && boot.notices.length > 0) {
           const notice = boot.notices[0]
           notify(typeof notice === 'string' ? notice : String(notice.message || notice.code || ''), 'warn')
-        } else if (cwd === '' && projects.length === 0) {
-          // The gateway's session API is best-effort. If it failed and there is no
-          // existing space, say so instead of showing an unexplained empty picker.
+        } else if (cwd === '' && !(boot.ensured && boot.ensured.project)) {
+          // The gateway's session API is best-effort. If it failed, say so
+          // instead of silently leaving the user in an unrelated space.
           notify(t('autoProjectUnavailable'), 'warn')
         }
       } catch (err) {
@@ -312,11 +312,17 @@ export function useApp() {
         /* ignore malformed run events */
       }
     })
+    const unsubscribeResync = subscribeEvents('resync', () => {
+      Promise.resolve(refresh())
+        .then(() => loadHistory(projectRef.current))
+        .catch(() => {})
+    })
     return () => {
       alive = false
       if (timer !== null) clearTimeout(timer)
       unsubscribeState()
       unsubscribeRun()
+      unsubscribeResync()
     }
   }, [refresh, loadHistory, handleRunEvent])
 

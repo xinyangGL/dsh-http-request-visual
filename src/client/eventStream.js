@@ -7,7 +7,7 @@
 
 import { api } from './api.js'
 
-const EVENT_TYPES = ['state', 'runs', 'live', 'run']
+const EVENT_TYPES = ['state', 'runs', 'live', 'run', 'resync']
 const listeners = new Map()
 const statusListeners = new Set()
 let source = null
