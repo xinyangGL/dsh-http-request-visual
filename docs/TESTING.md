@@ -29,6 +29,8 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 
 0.12.2 新增覆盖：store 的外部锁 409、环境 rev 与 history provenance 重载保留；engine 的 environment trace、失败 details/failure、time 拒绝 `eq`；routes 的 `Last-Event-ID` resync、复跑环境变更/删除 409；tools 的 body wrapper（form/urlencoded/formdata/binaryBase64）、binary 非法 base64、失败摘要与 `failure` 顶层字段、test 工具的 replay/promote/case/suite CRUD；sse 的 `id:` 行。
 
+0.12.3 新增覆盖：promote 对含 `***` 的模板返回 409、环境变更可用 `confirm` 复跑、save_case 缺 requestId、delete_case/delete_suite 必须 confirm 且返回 affectedSuites、history/cases/suites 读取、未知 type 对象按 JSON、urlencoded 字符串解析。
+
 ## 约定
 
 - 每个测试文件使用独立的 `DSH_HTTP_VISUAL_DIR` / `DSH_HOME` 临时目录，动态 `import()` 模块以避开模块级缓存。
@@ -122,3 +124,4 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 82. 0.12.2 复跑 provenance：带环境和 secret 变量发送一条请求，历史详情显示环境、变量与「快照含脱敏值」；删除该环境后复跑返回 409 `replay_environment_missing`，修改环境 rev 后返回 409 `replay_environment_changed`，两种情况都不发送、不写历史。
 83. 0.12.2 保存后复跑：对含 `***` 的历史点「保存为请求」，再点「复跑这条请求」应成功并提示「已复跑 · HTTP xxx」；`GET /history` 中该条 `requestId` 指向新请求。
 84. 0.12.2 body 与 SSE：`{type:"urlencoded",form:{a:1}}` 发送为 `a=1`，`{type:"binaryBase64",binaryBase64:"aGVsbG8="}` 发送 hello，非法 base64 返回 400；DevTools 中 `/events` 帧带 `id:`，断线重连后先收到 `event: resync` 并刷新快照。
+85. 0.12.3 资产与防残缺：`save_case` 不带 requestId 返回 400；`delete_case`/`delete_suite` 不带 confirm 返回 400，带 confirm 后成功且删用例返回 affectedSuites；对含打码模板的历史调 promote 返回 409 `promote_masked_snapshot`；环境 rev 变化后 replay 加 `confirm:true` 能继续；`{type:"message",body:"hi"}` 按 JSON 发送，urlencoded 原始字符串发送为表单。

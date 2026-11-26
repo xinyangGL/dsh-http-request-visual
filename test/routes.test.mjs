@@ -34,6 +34,7 @@ const targetBase = 'http://127.0.0.1:' + targetPort
 
 const { createHandler } = await import('../src/host/routes.js')
 const { performSend } = await import('../src/host/service.js')
+const { mutate } = await import('../src/host/store.js')
 const plugin = http.createServer(createHandler({ version: '0.0.0-test' }))
 await new Promise((resolve) => plugin.listen(0, '127.0.0.1', resolve))
 const base = 'http://127.0.0.1:' + plugin.address().port
@@ -685,6 +686,57 @@ test('history replay reuses saved requests and falls back to snapshots', async (
   const secretChanged = await call('/history/' + secretSend.json.historyId + '/replay', { method: 'POST', body: {} })
   assert.equal(secretChanged.status, 409)
   assert.equal(secretChanged.json.code, 'replay_environment_changed')
+  const confirmed = await call('/history/' + secretSend.json.historyId + '/replay', { method: 'POST', body: { confirm: true } })
+  assert.equal(confirmed.status, 200)
+  assert.equal(confirmed.json.replay.environmentChanged, true)
+
+  const literalEnv = await call('/environments', {
+    method: 'POST',
+    body: { projectId, name: 'Literal env', variables: [{ key: 'literalToken', value: 'abc123', secret: true }] },
+  })
+  const literalSend = await call('/send', {
+    method: 'POST',
+    body: {
+      projectId,
+      environment: literalEnv.json.environment.id,
+      request: {
+        name: 'Literal secret',
+        method: 'GET',
+        url: targetBase + '/json?secret={{literalToken}}',
+        headers: [{ key: 'x-test', value: 'abc123' }],
+        assertions: [{ type: 'status', op: 'eq', expected: '200' }],
+      },
+    },
+  })
+  assert.equal(literalSend.status, 200)
+  const literalEntry = await call('/history?projectId=' + projectId + '&callId=' + literalSend.json.callId)
+  assert.equal(literalEntry.json.history[0].masked, true)
+  assert.ok(literalEntry.json.history[0].request.headers.some((row) => row.value.includes('***')))
+  const literalPromote = await call('/history/' + literalSend.json.historyId + '/promote', { method: 'POST', body: { name: 'literal' } })
+  assert.equal(literalPromote.status, 409)
+  assert.equal(literalPromote.json.code, 'promote_masked_snapshot')
+
+  const legacySent = await performSend({
+    projectRef: projectId,
+    source: 'panel',
+    request: {
+      name: 'Legacy masked',
+      method: 'GET',
+      url: targetBase + '/json',
+      headers: [{ key: 'Authorization', value: 'Bearer live-value' }],
+      assertions: [{ type: 'status', op: 'eq', expected: '200' }],
+    },
+  })
+  await mutate((draft) => {
+    const entry = draft.history.find((item) => item.id === legacySent.historyId)
+    entry.masked = undefined
+    entry.request.headers = [{ key: 'Authorization', value: '***', enabled: true }]
+  }, { domains: ['history'], projectId })
+  const legacyList = await call('/history?projectId=' + projectId + '&callId=' + legacySent.callId)
+  assert.equal(legacyList.json.history[0].masked, true)
+  const legacyPromote = await call('/history/' + legacySent.historyId + '/promote', { method: 'POST', body: { name: 'legacy' } })
+  assert.equal(legacyPromote.status, 409)
+  assert.equal(legacyPromote.json.code, 'promote_masked_snapshot')
 
   const missing = await call('/history/h_missing/replay', { method: 'POST', body: {} })
   assert.equal(missing.status, 404)

@@ -221,7 +221,15 @@ export function maskSecretsInText(text, secrets) {
   if (typeof text !== 'string' || text === '') return text
   let out = text
   for (const secret of secrets) {
-    if (typeof secret !== 'string' || secret.length < 4) continue
+    if (typeof secret !== 'string' || secret === '') continue
+    if (secret.length < 4) {
+      // Very short secrets cannot be safely substring-replaced (a one-letter
+      // token would rewrite unrelated text), but they must not persist verbatim
+      // when they stand alone as a field or query value.
+      const escaped = secret.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      out = out.replace(new RegExp('(^|[^A-Za-z0-9])' + escaped + '(?=$|[^A-Za-z0-9])', 'g'), (_match, prefix) => prefix + '***')
+      continue
+    }
     out = out.split(secret).join('***')
   }
   return out

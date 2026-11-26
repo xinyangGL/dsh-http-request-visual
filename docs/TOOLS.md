@@ -59,7 +59,7 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 }
 ```
 
-0.9.0 起不再同时返回顶层 `request`/`response`，请求与响应只在 `result` 内出现一次。文本正文最多 20000 字符，二进制 base64 最多 2000 字符，被截断时带 `bodyClipped: true`；`summary` 里的正文另有 2000 字符上限，超出时提示「摘要已截断，完整正文见 result.response」。`assertions[].path` 支持 `$.a.b[0]`、`$["key"]`、`*` 通配与递归 `..`，最多 1000 个匹配、深度 32；正则断言限制 pattern 512 字符、输入 20000 字符。`timeoutMs` 最小 1000、最大 120000。`send` 不跨调用保存 Cookie；需要登录态串联时用流程。`body` 接受普通对象（按 JSON 序列化）与 `{type:"json",raw:"…"}` wrapper；wrapper 判定为「`type` 是字符串且同时带 `raw`/`form`/`urlencoded`/`formdata`/`binaryBase64`/`body` 任一自有字段」，`{type:"json"}` 这类只有 type 的对象仍按普通 JSON body。`{type:"urlencoded",form:{a:1}}` 与 `{type:"formdata",form:[…]}` 分别按表单编码发送；`binaryBase64` 必须是合法 base64，否则 400 `invalid_arguments`。`bodyType` 只接受 `json|text|xml|urlencoded|formdata|binary|none`，未知值返回 400 `invalid_arguments`。失败时 `summary` 先给「失败: [code] message」，再给 HTTP 状态与最多 2000 字符的响应正文预览；成功时不再重复响应头与正文。返回顶层 `failure` 为 `{ code, message, status, statusText, url, bodyPreview, bodyBase64, assertionFailures }`，成功为 null。`callId` 在历史、live 与工具返回三处一致；`historyId` 只在历史写入成功后出现。返回顶层还有 `httpOk`（仅 2xx/3xx）、`expectedHttpFailure` 与 `details`；缺变量时 `details.missing` 列出变量名。
+0.9.0 起不再同时返回顶层 `request`/`response`，请求与响应只在 `result` 内出现一次。文本正文最多 20000 字符，二进制 base64 最多 2000 字符，被截断时带 `bodyClipped: true`；`summary` 里的正文另有 2000 字符上限，超出时提示「摘要已截断，完整正文见 result.response」。`assertions[].path` 支持 `$.a.b[0]`、`$["key"]`、`*` 通配与递归 `..`，最多 1000 个匹配、深度 32；正则断言限制 pattern 512 字符、输入 20000 字符。`timeoutMs` 最小 1000、最大 120000。`send` 不跨调用保存 Cookie；需要登录态串联时用流程。`body` 接受普通对象（按 JSON 序列化）与 `{type:"json",raw:"…"}` wrapper；wrapper 判定为「`type` 是字符串且同时带 `raw`/`form`/`urlencoded`/`formdata`/`binaryBase64`/`body` 任一自有字段」，`{type:"json"}` 这类只有 type 的对象仍按普通 JSON body。`{type:"urlencoded",form:{a:1}}` 与 `{type:"formdata",form:[…]}` 分别按表单编码发送；`bodyType:"urlencoded"` 配合原始字符串 `a=1&b=2` 也会解析成表单行，而不是发送空 body；`bodyType:"formdata"` 的原始字符串无法可靠拆成 multipart 字段，会返回 400 `invalid_arguments`，请改用 `form` 数组/对象。`binaryBase64` 必须是合法 base64，否则 400 `invalid_arguments`。未知 `type` 的普通对象（如 `{type:"message",body:"hi"}`）按 JSON 发送，不再误判为 wrapper；只有未知 type 同时带 `raw`/`form`/`binaryBase64` 等 wrapper 字段时才返回 400。`bodyType` 只接受 `json|text|xml|urlencoded|formdata|binary|none`，未知值返回 400 `invalid_arguments`。失败时 `summary` 先给「失败: [code] message」，再给 HTTP 状态与最多 2000 字符的响应正文预览；成功时不再重复响应头与正文。返回顶层 `failure` 为 `{ code, message, status, statusText, url, bodyPreview, bodyBase64, assertionFailures }`，成功为 null。`callId` 在历史、live 与工具返回三处一致；`historyId` 只在历史写入成功后出现。返回顶层还有 `httpOk`（仅 2xx/3xx）、`expectedHttpFailure` 与 `details`；缺变量时 `details.missing` 列出变量名。
 
 结果分两层：`httpOk` 只表示 HTTP 状态是 2xx/3xx；`verdict` 是测试结论。2xx/3xx 有断言时看断言：全部通过即 `verdict=passed`，任一条失败即 `failed` / `code=assertion_failed`。非 2xx/3xx 必须同时满足「全部断言通过」且「至少一条通过的状态断言（`type=status`）」才是 `verdict=passed`、`ok=true`、`expectedHttpFailure=true`、`code=null`；如果只有 body/header/json 断言通过，结果仍是 `failed` / `code=http_error`，并提示缺少通过的状态断言。没有断言时，2xx/3xx 为 `passed`，4xx/5xx 为 `failed` / `code=http_error`。若请求已到达服务器，`response` 仍会返回。通用断言 `op` 接受 `eq|neq|contains|not_contains|matches|not_matches|gt|gte|lt|lte|exists|type|length|in`；`status` 只接受 `eq|neq|in`，`time` 只接受 `neq|gt|gte|lt|lte`（0.12.2 起不再接受 `eq`；旧库里的 `time eq` 读取时归一为 `lte`）。`send`/`save`/`flow` 保存时传未知组合返回 400 `invalid_arguments` 并列出可用值；运行引擎对历史遗留的未知 `op` 会记为失败并给出「不支持的断言操作符」，不会静默按 `eq` 处理。
 
@@ -157,11 +157,11 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 
 ## http_visual_test
 
-运行或查看用例/套件测试，也可维护回归资产：复跑/提升历史、创建/更新/删除用例与套件。默认 `verbosity=summary`，只返回计数和首个失败步骤，不携带完整响应体。
+运行或查看用例/套件测试，也可维护回归资产：列出/复跑/提升历史，列出、创建、更新、删除用例与套件。默认 `verbosity=summary`，只返回计数和首个失败步骤，不携带完整响应体。
 
 | 参数 | 类型 | 说明 |
 | --- | --- | --- |
-| action | string | `run`（默认）\| `list` \| `report` \| `replay` \| `promote` \| `save_case` \| `update_case` \| `delete_case` \| `save_suite` \| `update_suite` \| `delete_suite` |
+| action | string | `run`（默认）\| `list` \| `report` \| `replay` \| `promote` \| `history` \| `cases` \| `suites` \| `save_case` \| `update_case` \| `delete_case` \| `save_suite` \| `update_suite` \| `delete_suite` |
 | project | string | 项目 id、名称或工作区路径 |
 | suite / case | string | id、key 或名称；`action=run` 二选一 |
 | select | string | 套件步骤选择：`all`（默认）\| `failed` \| `tag` \| `case` |
@@ -174,7 +174,9 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 | historyId | string | `action=replay` / `promote` 的历史 id |
 | id / caseId | string | `update_*` / `delete_*` 的资产 id（用例或套件；`caseId` 是 `id` 的别名） |
 | name | string | `promote` 保存的请求名 |
-| input | object | `save_case`/`update_case`/`save_suite`/`update_suite` 的资产内容（字段同 `http_visual_save` / 界面表单） |
+| input | object | `save_case`/`update_case`/`save_suite`/`update_suite` 的资产内容；用例必须含 `requestId` |
+| confirm | boolean | `delete_case`/`delete_suite` 必须显式 true；`replay` 在环境变更且用过 secret 时可用 true 继续 |
+| q | string | `history`/`cases`/`suites` 的关键词过滤 |
 
 返回（run）：
 
@@ -192,8 +194,11 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 ```
 
 - `action=report` 返回 JSON 报告 schemaVersion 1，含运行、项目、步骤（带 `rowId` / `rowName`）、断言、提取与变量，以及 `baseline` / `comparison` / `flake` 对比信息。
-- `action=replay` 调 `POST /history/:id/replay` 的同一实现，按历史 provenance 复跑并返回新 `callId`/`historyId` 与 `replay`；`action=promote` 把历史转成已保存请求，并把该历史链到新请求（返回 `request` 与 `historyId`）。
-- `save_case`/`update_case`/`save_suite`/`update_suite` 直接创建或维护用例/套件；`delete_case`/`delete_suite` 删除资产。用例/套件不再只能界面创建，agent 也可以用 `http_visual_flow` 运行流程。
+- `action=replay` 调 `POST /history/:id/replay` 的同一实现，按历史 provenance 复跑并返回新 `callId`/`historyId` 与 `replay`；环境变更且用过 secret 时默认 409，传 `confirm:true` 可按当前值继续。
+- `action=promote` 把历史转成已保存请求，并把该历史链到新请求（返回 `request` 与 `historyId`）；如果原始模板仍含打码值，返回 409 `promote_masked_snapshot` 并列出 `secretKeys`，避免保存一个会复跑 `***` 的请求。
+- `action=history` 列出最近历史（可按 `q` 过滤），只返回 id/url/status/verdict/环境/变量等元数据，不含请求/响应正文，便于在会话之间找到 `historyId` 再 replay/promote；`cases`/`suites` 列出当前项目的用例与套件。
+- `save_case` 必须带一个真实 `requestId`，否则 400 `request_id_required`；`save_suite` 的步骤可引用 `caseId` 或 `requestId`。
+- `delete_case`/`delete_suite` 必须显式 `confirm:true`；删用例会从引用它的套件步骤中移除该用例，并在 `affectedSuites` 中列出受影响的套件；没有 `requestId` 的步骤会被禁用（避免套件运行时以空请求失败），仍有请求的步骤保持启用但失去用例断言，`affectedSuites[].steps` 会标明 `disabled`/`keptRequest`。
 - 目标不存在：404 `case_not_found` / `suite_not_found`，消息会提示先用 `action=save_case` / `save_suite` 创建，或用 `http_visual_flow` 运行流程；未给目标：400 `target_required`。
 - `select=case` 缺 `caseId` 返回 400 `case_id_required`；`select=tag` 缺 `tag` 返回 400 `tag_required`。
 

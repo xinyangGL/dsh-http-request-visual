@@ -335,6 +335,10 @@ test('send accepts object bodies and rejects unknown body types', async () => {
   assert.equal(wrappedJson.ok, true)
   assert.deepEqual(JSON.parse(lastBody.body), { a: 1 })
 
+  const jsonLike = await send.execute({ project: workspace, method: 'POST', url: targetBase + '/echo-body', body: { type: 'message', body: 'hi' } }, exec)
+  assert.equal(jsonLike.ok, true)
+  assert.deepEqual(JSON.parse(lastBody.body), { type: 'message', body: 'hi' })
+
   const typedOnly = await send.execute({ project: workspace, method: 'POST', url: targetBase + '/echo-body', body: { type: 'json' } }, exec)
   assert.equal(typedOnly.ok, true)
   assert.deepEqual(JSON.parse(lastBody.body), { type: 'json' })
@@ -344,10 +348,18 @@ test('send accepts object bodies and rejects unknown body types', async () => {
   assert.match(lastBody.contentType, /application\/x-www-form-urlencoded/)
   assert.equal(lastBody.body, 'a=1&b=2')
 
+  const formString = await send.execute({ project: workspace, method: 'POST', url: targetBase + '/echo-body', bodyType: 'urlencoded', body: 'a=1&b=2' }, exec)
+  assert.equal(formString.ok, true)
+  assert.equal(lastBody.body, 'a=1&b=2')
+
   const wrappedForm = await send.execute({ project: workspace, method: 'POST', url: targetBase + '/echo-body', body: { type: 'urlencoded', form: { a: '1', b: '2' } } }, exec)
   assert.equal(wrappedForm.ok, true)
   assert.match(lastBody.contentType, /application\/x-www-form-urlencoded/)
   assert.equal(lastBody.body, 'a=1&b=2')
+
+  const formdataString = await send.execute({ project: workspace, method: 'POST', url: targetBase + '/echo-body', bodyType: 'formdata', body: 'a=1' }, exec)
+  assert.equal(formdataString.ok, false)
+  assert.equal(formdataString.code, 'invalid_arguments')
 
   const wrappedMultipart = await send.execute({ project: workspace, method: 'POST', url: targetBase + '/echo-body', body: { type: 'formdata', form: { a: '1' } } }, exec)
   assert.equal(wrappedMultipart.ok, true)
@@ -489,6 +501,18 @@ test('the test tool creates, updates and runs agent-owned cases and suites', asy
   assert.equal(createdCase.case.name, 'Agent case')
   const caseId = createdCase.case.id
 
+  const missingRequest = await testTool.execute({
+    project: workspace,
+    action: 'save_case',
+    input: { name: 'No request' },
+  }, exec)
+  assert.equal(missingRequest.ok, false)
+  assert.equal(missingRequest.code, 'request_id_required')
+
+  const cases = await testTool.execute({ project: workspace, action: 'cases' }, exec)
+  assert.equal(cases.ok, true)
+  assert.ok(cases.cases.some((item) => item.id === caseId))
+
   const updatedCase = await testTool.execute({
     project: workspace,
     action: 'update_case',
@@ -501,7 +525,7 @@ test('the test tool creates, updates and runs agent-owned cases and suites', asy
   const createdSuite = await testTool.execute({
     project: workspace,
     action: 'save_suite',
-    input: { name: 'Agent suite', steps: [{ requestId }] },
+    input: { name: 'Agent suite', steps: [{ caseId }] },
   }, exec)
   assert.equal(createdSuite.ok, true)
   assert.equal(createdSuite.suite.name, 'Agent suite')
@@ -535,8 +559,33 @@ test('the test tool creates, updates and runs agent-owned cases and suites', asy
   assert.equal(promoted.ok, true)
   assert.equal(promoted.request.name, 'Promoted by agent')
 
-  const deletedCase = await testTool.execute({ project: workspace, action: 'delete_case', id: caseId }, exec)
+  const suites = await testTool.execute({ project: workspace, action: 'suites' }, exec)
+  assert.equal(suites.ok, true)
+  assert.ok(suites.suites.some((item) => item.id === suiteId))
+
+  const history = await testTool.execute({ project: workspace, action: 'history', limit: 5 }, exec)
+  assert.equal(history.ok, true)
+  assert.ok(history.history.length > 0)
+  assert.ok(history.history.some((item) => item.id === sent.historyId))
+  const historyEntry = history.history.find((item) => item.id === sent.historyId)
+  assert.equal(historyEntry.response, undefined)
+  assert.equal(historyEntry.request.headers, undefined)
+  assert.equal(typeof historyEntry.request.name, 'string')
+
+  const deniedCase = await testTool.execute({ project: workspace, action: 'delete_case', id: caseId }, exec)
+  assert.equal(deniedCase.ok, false)
+  assert.equal(deniedCase.code, 'confirm_required')
+  const deletedCase = await testTool.execute({ project: workspace, action: 'delete_case', id: caseId, confirm: true }, exec)
   assert.equal(deletedCase.ok, true)
-  const deletedSuite = await testTool.execute({ project: workspace, action: 'delete_suite', id: suiteId }, exec)
+  assert.ok(deletedCase.affectedSuites.some((item) => item.id === suiteId))
+  const affectedSuite = deletedCase.affectedSuites.find((item) => item.id === suiteId)
+  assert.equal(affectedSuite.steps.length, 1)
+  assert.equal(affectedSuite.steps[0].disabled, true)
+  assert.equal(affectedSuite.steps[0].keptRequest, false)
+
+  const deniedSuite = await testTool.execute({ project: workspace, action: 'delete_suite', id: suiteId }, exec)
+  assert.equal(deniedSuite.ok, false)
+  assert.equal(deniedSuite.code, 'confirm_required')
+  const deletedSuite = await testTool.execute({ project: workspace, action: 'delete_suite', id: suiteId, confirm: true }, exec)
   assert.equal(deletedSuite.ok, true)
 })

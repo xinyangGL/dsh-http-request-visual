@@ -5,6 +5,7 @@ import http from 'node:http'
 const store = await import('../src/host/store.js')
 const engine = await import('../src/host/engine.js')
 const assertions = await import('../src/host/assertions.js')
+const util = await import('../src/host/util.js')
 
 const stats = { json: 0, echo: 0, slow: 0 }
 
@@ -407,6 +408,9 @@ test('results carry an environment trace without secret values', async () => {
   assert.equal(Object.prototype.hasOwnProperty.call(result.trace.variables, 'token'), false)
   assert.deepEqual(result.trace.secretKeys, ['token'])
   assert.equal(result.trace.masked, true)
+  assert.equal(util.maskSecretsInText('?t=abc', ['abc']), '?t=***')
+  assert.equal(util.maskSecretsInText('Bearer abc', ['abc']), 'Bearer ***')
+  assert.equal(util.maskSecretsInText('xabc', ['abc']), 'xabc')
   assert.equal(result.request.headers.find((row) => row.key.toLowerCase() === 'authorization').value, '***')
 })
 

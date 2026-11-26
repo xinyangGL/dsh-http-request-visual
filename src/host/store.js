@@ -594,7 +594,11 @@ export function publicHistory(entry) {
     : entry.response
   // environment/variables/secretKeys/masked are provenance, not secrets: the
   // values are non-secret by construction and the secret names are only labels.
-  return { ...entry, url: redactUrl(entry.url), request, response }
+  // Legacy rows have no masked flag; infer the badge from the same conservative
+  // template scan replay/promote use, so the UI agrees with their 409 behavior.
+  const masked = entry.masked === true
+    || (entry.masked === undefined && JSON.stringify(entry.request || {}).includes('***'))
+  return { ...entry, url: redactUrl(entry.url), request, response, masked }
 }
 
 export function publicFlow(flow) {
@@ -866,7 +870,9 @@ function normalizeStore(input) {
         : null,
       variables: isObject(item.variables) ? { ...item.variables } : {},
       secretKeys: Array.isArray(item.secretKeys) ? item.secretKeys.map(String).slice(0, 50) : [],
-      masked: item.masked === true,
+      // Keep undefined for pre-0.12.2 rows: both replay and promote use it
+      // to run the conservative "template still looks masked" scan.
+      masked: item.masked === true ? true : item.masked === false ? false : undefined,
     }))
   store.flows = (Array.isArray(source.flows) ? source.flows : [])
     .filter((item) => isObject(item) && typeof item.projectId === 'string' && item.projectId !== '')

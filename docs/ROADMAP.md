@@ -1,5 +1,13 @@
 # 路线图
 
+## 0.12.3（已发布）
+
+- [x] promote 防残缺：原始模板仍含打码值时返回 409 `promote_masked_snapshot`（附 secretKeys），不再保存会复跑 `***` 的请求；变量型 `Bearer {{token}}` 仍可保存
+- [x] 复跑覆盖：环境 rev 变化且用过 secret 时默认 409，显式 `confirm: true` 可按当前值继续
+- [x] agent 资产读写：`http_visual_test` 新增 history/cases/suites 读取；delete_case/delete_suite 需 `confirm: true`，删用例会报告被清理步骤的套件；save_case 缺 requestId 返回 400
+- [x] body 边界：未知 type + body 按普通 JSON；urlencoded 原始字符串解析为表单行，不再空 body
+- [x] 127 用例、0.12.3 文档与发布包
+
 ## 0.12.2（已发布）
 
 - [x] 失败可读：`send` 失败时 `summary` 直接给失败码/消息、HTTP 状态与 2000 字正文预览，返回顶层新增 `failure`（code/message/status/statusText/url/bodyPreview/bodyBase64/assertionFailures）；成功摘要不再重复响应头与正文
@@ -8,7 +16,7 @@
 - [x] 保存为请求会把历史 `requestId` 链到新请求，之后复跑走已保存请求，不再卡在脱敏快照
 - [x] body 契约：wrapper 支持 raw/form/urlencoded/formdata/binaryBase64/body；binary 校验 base64，非法值 400 `invalid_arguments`
 - [x] agent 资产：`http_visual_test` 新增 replay/promote 与 case/suite 的 save/update/delete
-- [x] SSE `id` + 500 条事件日志 + `Last-Event-ID` 重放，缺口发 `resync` 并刷新快照；首启定位失败即使已有项目也提示
+- [x] SSE `id` + 500 条事件日志；`Last-Event-ID` 用于判断缺口，发 `resync` 并刷新快照（不逐条重放）；首启定位失败即使已有项目也提示
 - [x] 127 用例、0.12.2 文档、历史/当前条截图与发布包
 
 ## 0.12.1（已发布）

@@ -32,7 +32,7 @@
 | PATCH/DELETE | /environments/:id | 更新 / 删除 |
 | POST | /environments/:id/activate | 激活到某项目（`projectId`） |
 | GET/POST | /cases?projectId=&query=&limit= | 用例列表（含 `lastRun`、`lastVerifiedAt`）/ 创建 |
-| GET/PATCH/DELETE | /cases/:id | 读取 / 更新（`baseRev`）/ 删除（套件引用该用例的步骤会被置空） |
+| GET/PATCH/DELETE | /cases/:id | 读取 / 更新（`baseRev`）/ 删除（套件引用该用例的步骤会被置空，响应含 `affectedSuites`） |
 | POST | /cases/:id/run | 运行单个用例；202 `{ runId, run, eventsUrl }` |
 | GET/POST | /suites?projectId=&query=&limit= | 套件列表（含 `lastRun`）/ 创建 |
 | GET/PATCH/DELETE | /suites/:id | 读取 / 更新（`baseRev`）/ 删除（连带其运行记录） |
@@ -54,8 +54,8 @@
 | POST | /send | 发送；body 同 `http_visual_send`，响应含 `callId`、`historyId`、`verdict`、`httpOk`、`expectedHttpFailure`、`details`、`failure`（失败时的 code/message/status/bodyPreview/assertionFailures） |
 | GET/DELETE | /history?projectId= 或 project= | 历史列表 / 清空；`project` 接受工作区路径，服务端解析为项目。GET 支持 `limit`（1–1000）、`sessionId`、`callId`、`requestId`、`source`、`ok`（true/false）、`since`（ISO）与 `q`（≤200 字符，匹配 URL、名称、方法、状态、证据 id、来源、会话）；返回 `{ total, hasMore, history }` |
 | GET | /evidence?projectId=&sessionId=&limit= | 证据包：`{ version, exportedAt, project, sessionId, counts, history, runs }`，`limit` 1–500，`cache-control: no-store`；URL/头/认证打码 |
-| POST | /history/:id/promote | 历史转请求，可传 `name`；创建后把该历史的 `requestId` 指向新请求并返回 `{ request, historyId }`，之后复跑走已保存请求 |
-| POST | /history/:id/replay | 复跑一条历史；按 `requestId` 复用已保存请求，请求已删除时用历史里的模板快照。默认沿用历史记录的环境与变量，body 可覆盖 `variables`、`environment`、`timeoutMs`、`followRedirects`、`verifyTls`、`sessionId`；响应含新 `callId`/`historyId` 与 `replay: { from: "request"\|"snapshot", sourceHistoryId, snapshot, environmentChanged, overridden }`；快照含 `***` 返回 409 `replay_needs_saved_request`，记录环境不存在返回 409 `replay_environment_missing`，环境已变更且用过 secret 返回 409 `replay_environment_changed`，均不发送/不写历史；未知历史 404 `history_not_found` |
+| POST | /history/:id/promote | 历史转请求，可传 `name`；创建后把该历史的 `requestId` 指向新请求并返回 `{ request, historyId }`，之后复跑走已保存请求；原始模板仍含 `***` 时返回 409 `promote_masked_snapshot`（details 含 `secretKeys`），不创建请求 |
+| POST | /history/:id/replay | 复跑一条历史；按 `requestId` 复用已保存请求，请求已删除时用历史里的模板快照。默认沿用历史记录的环境与变量，body 可覆盖 `variables`、`environment`、`timeoutMs`、`followRedirects`、`verifyTls`、`sessionId`，环境变更且用过 secret 时可用 `confirm: true` 继续；响应含新 `callId`/`historyId` 与 `replay: { from: "request"\|"snapshot", sourceHistoryId, snapshot, environmentChanged, overridden }`；快照含 `***` 返回 409 `replay_needs_saved_request`，记录环境不存在返回 409 `replay_environment_missing`，环境已变更且用过 secret 返回 409 `replay_environment_changed`，均不发送/不写历史；未知历史 404 `history_not_found` |
 | POST | /curl | 解析 cURL 为请求模板 |
 | POST | /curl/export | 请求模板导出 cURL 命令 |
 | POST | /import/postman | Postman Collection v2 导入，返回 `{ collection, imported, environment, warnings }` |
@@ -71,7 +71,7 @@
 | 403 | 跨源（cross_origin）、Host 不在白名单（host_not_allowed）、写请求缺插件头（write_header_required） |
 | 404 | 未知路由或实体不存在（含 `flow_not_found`、`case_not_found`、`suite_not_found`、`run_not_found`、`history_not_found`） |
 | 405 | 方法不允许 |
-| 409 | 重名（duplicate_name）、重复 key（duplicate_key）、版本冲突（revision_conflict）、流程版本冲突（flow_rev_conflict）、流程已在运行（run_in_progress）、运行未在跑（run_not_running）、store 锁等待超时或被其他进程接管（store_busy，details 含 `retryAfterMs`）、快照含打码值无法忠实复跑（replay_needs_saved_request）、记录环境已被删除（replay_environment_missing）、环境已变更且历史用过 secret（replay_environment_changed） |
+| 409 | 重名（duplicate_name）、重复 key（duplicate_key）、版本冲突（revision_conflict）、流程版本冲突（flow_rev_conflict）、流程已在运行（run_in_progress）、运行未在跑（run_not_running）、store 锁等待超时或被其他进程接管（store_busy，details 含 `retryAfterMs`）、快照含打码值无法忠实复跑（replay_needs_saved_request）、记录环境已被删除（replay_environment_missing）、环境已变更且历史用过 secret（replay_environment_changed）、模板含打码值无法保存为请求（promote_masked_snapshot） |
 | 413 | 请求体过大；store 超过 16MB 硬上限且下探证据地板后仍超限（store_too_large，details 含 `bytes`/`limit`/已删条数） |
 | 503 | store 读取/解析失败（store_unreadable）或 schemaVersion 高于当前支持（store_schema_unsupported）；原文件保留，修复后可继续 |
 | 500 | 未预期错误（internal） |

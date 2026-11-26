@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.12.3 - 2026-11-26
+
+- Promote guard: a history snapshot whose raw template still contains masked
+  values is refused with 409 `promote_masked_snapshot` (with `secretKeys`)
+  instead of saving a request that would replay `***`. Variable-based
+  snapshots such as `Bearer {{token}}` remain promotable.
+- Replay override: a changed environment with secret keys still returns 409
+  `replay_environment_changed`, but an explicit `confirm: true` can proceed
+  when the caller accepts the current values.
+- Agent assets: `http_visual_test` now has `history`, `cases` and `suites`
+  read actions; `history` returns metadata only (no request/response bodies),
+  so discovery cannot flood a model context. `delete_case`/`delete_suite`
+  require `confirm: true`; a case delete reports the suites whose steps were
+  stripped, disables steps that have no `requestId` left, and keeps
+  request-backed steps enabled with a warning. `save_case` requires a real `requestId` and returns
+  `request_id_required` otherwise.
+- Body edge cases: `{type:"message", body:"hi"}` is ordinary JSON rather than a
+  malformed wrapper; `bodyType:"urlencoded"` with a raw `a=1&b=2` string now
+  parses into form rows instead of sending an empty body.
+- Short secrets: values shorter than four characters are now masked when they
+  stand alone as a field or query value, instead of being stored verbatim.
+- Tests: 127 cases across 12 files. Bundle: 266261 bytes, sha256
+  cef38e66d64b96c0ba51e0bae61b12674b43073418e1f6069bc30271c9e90fc8.
+
 ## 0.12.2 - 2026-11-26
 
 - Failure is actionable: when a call fails, `send` prints the failure code and
@@ -25,9 +49,9 @@
 - Agent assets: `http_visual_test` adds `replay`, `promote`,
   `save_case|update_case|delete_case` and `save_suite|update_suite|delete_suite`,
   so agents can create and maintain cases/suites instead of only running them.
-- SSE: events carry `id:`, the host keeps a bounded 500-event log and replays
-  after `Last-Event-ID`; a gap sends `event: resync` and the panel refreshes
-  its snapshots. First open now warns when the workspace lookup fails even if
+- SSE: events carry `id:` and the host keeps a bounded 500-event log used to
+  detect gaps after `Last-Event-ID`; a gap sends `event: resync` and the panel
+  refreshes its snapshots (individual events are not replayed). First open now warns when the workspace lookup fails even if
   projects already exist.
 - Store accounting: the 8MB soft cap now measures the pretty-printed JSON
   bytes that are actually written (about 4.5% more than the old compact

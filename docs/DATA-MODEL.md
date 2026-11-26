@@ -116,9 +116,9 @@
 - `source`：`agent | panel | curl | postman`。
 - `callId` 与 live 事件、`http_visual_send` 返回一致，可用于把一次调用在历史与右侧栏之间对齐；`ok` 跟随测试结论（有断言时看断言），不是单纯的 HTTP 状态。
 - 响应样本正文最多 4KB，二进制以 base64 存 4KB。
-- 历史里的请求是**模板**（变量未替换、敏感头已打码），用于回填编辑，不复用密钥。0.12.2 起每条历史还记录 `environment: { id, name, rev } | null`、`variables`（只含非 secret 值）、`secretKeys`（本次用到的 secret 变量名）与 `masked`；`promote` 会把该历史链到新请求（回写 `requestId` 并返回 `historyId`），之后复跑走已保存请求。
+- 历史里的请求是**模板**（变量未替换、敏感头已打码），用于回填编辑，不复用密钥。0.12.2 起每条历史还记录 `environment: { id, name, rev } | null`、`variables`（只含非 secret 值）、`secretKeys`（本次用到的 secret 变量名）与 `masked`；`promote` 会把该历史链到新请求（回写 `requestId` 并返回 `historyId`），之后复跑走已保存请求。0.12.3 起若原始模板仍含 `***`，promote 返回 409 `promote_masked_snapshot` 并带 `secretKeys`，避免保存一个会复跑占位凭据的请求；变量型模板（如 `Bearer {{token}}`）仍可保存。
 - `GET /history` 支持 `projectId`/`project`、`limit`（1–1000）、`sessionId`、`callId`、`requestId`、`source`、`ok`（true/false）、`since`（ISO 时间）与 `q`（≤200 字符，匹配证据 id、URL、方法、名称、状态、来源与会话）；返回 `{ total, hasMore, history }`，`hasMore` 表示过滤后还有超出 `limit` 的条目。
-- `POST /history/:id/replay` 重新发送一条历史：`requestId` 仍能在 store 中找到对应请求时复用请求（变量、环境、超时、重定向、TLS 可覆盖），请求已删除时改用历史里的模板快照。0.12.2 起复跑默认沿用记录里的环境与变量；记录环境已被删除返回 409 `replay_environment_missing`，环境 rev 已变且该历史用过 secret 变量返回 409 `replay_environment_changed`，两者都不发送、不写历史。响应带 `replay.from`（`request` 或 `snapshot`）、`replay.snapshot`、`replay.environmentChanged`、`replay.overridden` 与新的 `callId`/`historyId`，复跑本身也写一条历史；快照仍含 `***` 时返回 409 `replay_needs_saved_request`。
+- `POST /history/:id/replay` 重新发送一条历史：`requestId` 仍能在 store 中找到对应请求时复用请求（变量、环境、超时、重定向、TLS 可覆盖），请求已删除时改用历史里的模板快照。0.12.2 起复跑默认沿用记录里的环境与变量；记录环境已被删除返回 409 `replay_environment_missing`，环境 rev 已变且该历史用过 secret 变量返回 409 `replay_environment_changed`，两者都不发送、不写历史；0.12.3 起 `replay` 可带 `confirm: true` 在环境变更后按当前值继续。响应带 `replay.from`（`request` 或 `snapshot`）、`replay.snapshot`、`replay.environmentChanged`、`replay.overridden` 与新的 `callId`/`historyId`，复跑本身也写一条历史；快照仍含 `***` 时返回 409 `replay_needs_saved_request`。
 - `publicHistory` 对顶层 `url`、`request.url`、请求头、认证与响应头打码，正文样本保留。
 
 ## Evidence
@@ -165,7 +165,7 @@
 
 ## Case
 
-用例 = 一个请求 + 自己的断言、提取、变量与记忆，是套件的可复用单元：
+用例 = 一个请求 + 自己的断言、提取、变量与记忆，是套件的可复用单元。删除用例时，引用它的套件步骤会清空 `caseId`；只引用该用例的步骤同时被禁用，仍有 `requestId` 的步骤保持启用但失去用例断言。0.12.3 起 `requestId` 必填；缺失时返回 400 `request_id_required`，避免创建无法运行的用例：
 
 ```json
 {

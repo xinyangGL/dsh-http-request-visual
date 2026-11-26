@@ -602,10 +602,10 @@ export async function replayHistory(id, input = {}) {
     }
     environmentChanged = recorded.rev !== null && recorded.rev !== undefined && current.rev !== recorded.rev
     const secretKeys = Array.isArray(entry.secretKeys) ? entry.secretKeys : []
-    if (environmentChanged && secretKeys.length > 0) {
+    if (environmentChanged && secretKeys.length > 0 && input.confirm !== true) {
       throw new StoreError(
         'replay_environment_changed',
-        '历史记录使用的环境已变更，其中的密钥值可能不同，无法忠实复跑；请确认后从已保存请求重新发送',
+        '历史记录使用的环境已变更，其中的密钥值可能不同；可传 confirm:true 按当前环境继续，或从已保存请求重新发送',
         409,
         { historyId: entry.id, environmentId: recorded.id, secretKeys },
       )
@@ -644,6 +644,23 @@ export async function replayHistory(id, input = {}) {
   }
 }
 
+function templateHasMaskedValue(request) {
+  if (!isObject(request)) return false
+  const masked = (value) => typeof value === 'string' && value.includes('***')
+  if (masked(request.url)) return true
+  if ((request.headers || []).some((row) => isObject(row) && masked(row.value))) return true
+  if ((request.params || []).some((row) => isObject(row) && masked(row.value))) return true
+  if (isObject(request.body)) {
+    if (masked(request.body.raw)) return true
+    if ((request.body.urlencoded || []).some((row) => isObject(row) && masked(row.value))) return true
+    if ((request.body.formdata || []).some((row) => isObject(row) && masked(row.value))) return true
+  }
+  if (isObject(request.auth)) {
+    if (masked(request.auth.token) || masked(request.auth.password) || masked(request.auth.value)) return true
+  }
+  return false
+}
+
 export async function promoteHistory(id, input = {}) {
   return mutate((draft) => {
     const entry = draft.history.find((item) => item.id === id)
@@ -651,6 +668,17 @@ export async function promoteHistory(id, input = {}) {
     const project = draft.projects.find((item) => item.id === entry.projectId)
     if (project === undefined) throw new StoreError('project_not_found', '历史所属项目已删除', 404)
     const source = entry.request || {}
+    // Records written before 0.12.2 have no masked flag. Replay already uses a
+    // conservative legacy scan; promotion must do the same or it would link a
+    // *** request and disable the replay guard.
+    if (entry.masked !== false && templateHasMaskedValue(source)) {
+      throw new StoreError(
+        'promote_masked_snapshot',
+        '历史快照中的敏感值已脱敏，不能直接保存为可用请求；请补充变量后重新发送，或从仍存在的已保存请求复跑',
+        409,
+        { historyId: entry.id, secretKeys: Array.isArray(entry.secretKeys) ? entry.secretKeys : [] },
+      )
+    }
     const request = normalizeRequest({
       ...source,
       projectId: entry.projectId,
@@ -791,6 +819,9 @@ export async function createCase(options) {
     const project = resolveProjectForWrite(draft, projectRef, cwd)
     const item = normalizeCase({ ...input, projectId: project.id })
     assertCaseKey(draft, project.id, item.key, null)
+    if (item.requestId === null || item.requestId === '') {
+      throw new StoreError('request_id_required', '用例必须引用一个已保存请求（requestId）', 400)
+    }
     if (item.requestId !== null && findRequest(draft, item.requestId) === null) {
       throw new StoreError('request_not_found', '请求不存在: ' + item.requestId, 404)
     }
@@ -843,6 +874,9 @@ export async function updateCase(id, patch) {
     const normalized = normalizeCase({ ...merged, id: existing.id, projectId: existing.projectId, createdAt: existing.createdAt })
     normalized.rev = existing.rev + 1
     assertCaseKey(draft, existing.projectId, normalized.key, existing.id)
+    if (normalized.requestId === null || normalized.requestId === '') {
+      throw new StoreError('request_id_required', '用例必须引用一个已保存请求（requestId）', 400)
+    }
     if (normalized.requestId !== null && findRequest(draft, normalized.requestId) === null) {
       throw new StoreError('request_not_found', '请求不存在: ' + normalized.requestId, 404)
     }
@@ -857,10 +891,23 @@ export async function deleteCase(id) {
     const index = (draft.cases || []).findIndex((item) => item.id === id)
     if (index === -1) throw new StoreError('case_not_found', '用例不存在: ' + id, 404)
     draft.cases.splice(index, 1)
+    const affectedSuites = []
     for (const suite of draft.suites || []) {
-      for (const step of suite.steps) if (step.caseId === id) step.caseId = null
+      const steps = []
+      for (const step of suite.steps) {
+        if (step.caseId !== id) continue
+        const keptRequest = typeof step.requestId === 'string' && step.requestId !== ''
+        step.caseId = null
+        // A step that only referenced the deleted case would otherwise run with
+        // an empty request and fail the whole suite. Keep request-backed steps
+        // enabled (they still send, but lose the case assertions) and disable
+        // steps that have nothing left to run.
+        if (!keptRequest) step.enabled = false
+        steps.push({ stepId: step.id, name: step.name, keptRequest, disabled: !keptRequest })
+      }
+      if (steps.length > 0) affectedSuites.push({ id: suite.id, name: suite.name, steps })
     }
-    return { deleted: id, revision: draft.revision }
+    return { deleted: id, affectedSuites, revision: draft.revision }
   }, { domains: ['cases', 'suites'] })
 }
 
