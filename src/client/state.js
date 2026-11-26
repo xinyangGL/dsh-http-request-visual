@@ -476,7 +476,12 @@ export function useApp() {
     setSending(true)
     try {
       const payload = requestId
-        ? { requestId, request: toServer(draft) }
+        ? {
+            requestId,
+            projectId: projectRef.current || undefined,
+            cwd: project && project.path ? project.path : undefined,
+            request: toServer(draft),
+          }
         : { projectId: projectRef.current || undefined, cwd: project && project.path ? project.path : undefined, request: toServer(draft) }
       const out = await api.send(payload)
       setResponse(out.result)

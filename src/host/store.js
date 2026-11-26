@@ -33,7 +33,9 @@ import {
   normalizeRows,
   normalizeVariableRows,
   nowIso,
+  redactHeaderValue,
   redactHeaders,
+  redactResponseHeaders,
   redactUrl,
   redactUrlTemplate,
   redactVariables,
@@ -366,7 +368,7 @@ export function normalizeCase(input, defaults = {}) {
     lastRun: isObject(source.lastRun) ? { ...source.lastRun } : null,
     createdAt: str(source.createdAt, nowIso()),
     updatedAt: nowIso(),
-    rev: 1,
+    rev: Number.isInteger(source.rev) && source.rev > 0 ? source.rev : 1,
   }
 }
 
@@ -405,7 +407,7 @@ export function normalizeSuite(input, defaults = {}) {
     lastRun: isObject(source.lastRun) ? { ...source.lastRun } : null,
     createdAt: str(source.createdAt, nowIso()),
     updatedAt: nowIso(),
-    rev: 1,
+    rev: Number.isInteger(source.rev) && source.rev > 0 ? source.rev : 1,
   }
 }
 
@@ -564,6 +566,25 @@ export function sensitiveHeadersFor(store, projectId) {
   return list
 }
 
+function publicVariables(rows) {
+  if (!Array.isArray(rows)) return []
+  return rows.map((row) => {
+    if (!isObject(row)) return row
+    return row.secret === true ? { ...row, value: '', masked: true } : { ...row }
+  })
+}
+
+function publicParams(rows, extraSensitive = []) {
+  if (!Array.isArray(rows)) return []
+  return rows.map((row) => {
+    if (!isObject(row)) return row
+    const value = str(row.value, '')
+    if (value === '' || !isSensitiveName(row.key, extraSensitive)) return { ...row }
+    const redacted = redactHeaderValue(value)
+    return redacted === value ? { ...row } : { ...row, value: redacted, masked: true }
+  })
+}
+
 export function publicRequest(request, store = null) {
   if (!isObject(request)) return request
   const auth = isObject(request.auth) ? { ...request.auth } : request.auth
@@ -572,13 +593,15 @@ export function publicRequest(request, store = null) {
     if (auth.password) auth.password = '***'
     if (auth.value) auth.value = '***'
   }
-  const variables = Array.isArray(request.variables)
-    ? request.variables.map((variable) => (isObject(variable) && variable.secret === true
-        ? { ...variable, value: '', masked: true }
-        : { ...variable }))
-    : []
   const extraSensitive = store === null ? [] : sensitiveHeadersFor(store, request.projectId)
-  const publicValue = { ...request, url: redactUrlTemplate(request.url, extraSensitive), auth, variables, headers: redactHeaders(request.headers, extraSensitive) }
+  const publicValue = {
+    ...request,
+    url: redactUrlTemplate(request.url, extraSensitive),
+    auth,
+    params: publicParams(request.params, extraSensitive),
+    variables: publicVariables(request.variables),
+    headers: redactHeaders(request.headers, extraSensitive),
+  }
   if (store !== null) publicValue.stats = requestStats(store, request.id)
   return publicValue
 }
@@ -646,7 +669,9 @@ export function publicHistory(entry, store = null) {
   const request = isObject(entry.request)
     ? {
         ...entry.request,
-        url: redactUrl(entry.request.url, extraSensitive),
+        url: redactUrlTemplate(entry.request.url, extraSensitive),
+        params: publicParams(entry.request.params, extraSensitive),
+        variables: publicVariables(entry.request.variables),
         headers: redactHeaders(entry.request.headers, extraSensitive),
         auth: isObject(entry.request.auth)
           ? {
@@ -662,7 +687,7 @@ export function publicHistory(entry, store = null) {
   const response = isObject(entry.response)
     ? {
         ...entry.response,
-        headers: redactHeaders(entry.response.headers, extraSensitive),
+        headers: redactResponseHeaders(entry.response.headers, extraSensitive),
         redirects: redactRedirects(entry.response.redirects, extraSensitive),
       }
     : entry.response
@@ -674,7 +699,7 @@ export function publicHistory(entry, store = null) {
     || (entry.masked === undefined && JSON.stringify(entry.request || {}).includes('***'))
   return {
     ...entry,
-    url: redactUrl(entry.url, extraSensitive),
+    url: redactUrlTemplate(entry.url, extraSensitive),
     request,
     response,
     assertions: publicAssertions(entry.assertions, extraSensitive),
@@ -770,19 +795,21 @@ export function publicRun(run, store = null) {
     variables: redactVariables(run.variables),
     steps: (Array.isArray(run.steps) ? run.steps : []).map((step) => ({
       ...step,
-      url: redactUrl(step.url),
+      url: redactUrlTemplate(step.url, extraSensitive),
       extract: redactExtract(step.extract),
       request: isObject(step.request)
         ? {
             ...step.request,
-            url: redactUrl(step.request.url),
+            url: redactUrlTemplate(step.request.url, extraSensitive),
+            params: publicParams(step.request.params, extraSensitive),
+            variables: publicVariables(step.request.variables),
             headers: redactHeaders(step.request.headers, extraSensitive),
           }
         : step.request,
       response: isObject(step.response)
         ? {
             ...step.response,
-            headers: redactHeaders(step.response.headers, extraSensitive),
+            headers: redactResponseHeaders(step.response.headers, extraSensitive),
             redirects: redactRedirects(step.response.redirects, extraSensitive),
           }
         : step.response,

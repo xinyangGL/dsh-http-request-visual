@@ -27,6 +27,7 @@ import {
   normalizeMethod,
   redactHeaderValue,
   redactHeaders,
+  redactResponseHeaders,
   redactUrl,
   redactUrlTemplate,
   str,
@@ -487,6 +488,11 @@ function sanitizeTemplate(request, usedSecrets, extraSensitive = []) {
     template.auth.password = maskSensitive(template.auth.password)
     template.auth.value = maskSensitive(template.auth.value)
   }
+  template.variables = (template.variables || []).map((row) => {
+    if (!isObject(row) || row.secret !== true) return row
+    if (str(row.value, '') !== '') masked = true
+    return { ...row, value: '' }
+  })
   return { template, masked }
 }
 
@@ -821,7 +827,7 @@ export async function executeRequest(options) {
     response: {
       status: response.status,
       statusText: response.statusText,
-      headers: redactHeaders(rawResponseHeaders, extraSensitive),
+      headers: redactResponseHeaders(rawResponseHeaders, extraSensitive),
       bodyText: responseBodyText.text,
       bodyBase64: responseBodyBase64,
       binary: decoded.binary,
@@ -855,7 +861,7 @@ export function historyResponseSample(result, captureBytes = 4096, extraSensitiv
   return {
     status: result.response.status,
     statusText: result.response.statusText,
-    headers: redactHeaders(result.response.headers, extraSensitive),
+    headers: redactResponseHeaders(result.response.headers, extraSensitive),
     bodyText: truncateText(bodyText, limit).text,
     bodyBase64: truncateText(bodyBase64, limit).text,
     binary: result.response.binary,

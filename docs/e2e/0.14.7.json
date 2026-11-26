@@ -1,0 +1,101 @@
+{
+  "version": "0.14.7",
+  "generatedAt": "2026-11-26T19:40:00.000Z",
+  "bundle": {
+    "path": "client.js",
+    "bytes": 269859,
+    "sha256": "3776bca9ef9998e4d72f07b1d78999a16fa4cdbc21824b64d466dacc1f2ec5c3"
+  },
+  "tests": {
+    "files": 12,
+    "cases": 150,
+    "passed": 150,
+    "failed": 0,
+    "durationMs": 8073.3083,
+    "autoDiscoveryCases": 151,
+    "command": "node --test test/*.test.mjs"
+  },
+  "smoke": {
+    "tools": 8,
+    "routes": 1,
+    "command": "node test/smoke.mjs"
+  },
+  "host": {
+    "version": "0.14.7",
+    "baseUrl": "http://127.0.0.1:60991",
+    "profile": "http-visual-e2e",
+    "revision": 450,
+    "storeBytes": 489071,
+    "projects": 9,
+    "history": 66
+  },
+  "demo": {
+    "projectId": "p_208a48a51dd31e45",
+    "environmentId": "e_dfd45f4d66294ae2",
+    "targetBaseUrl": "http://127.0.0.1:28311"
+  },
+  "evidence": {
+    "templateRequestId": "r_fe39b54ec5773130",
+    "literalRequestId": "r_33f876e98bfc063d",
+    "redirectHistoryId": "h_58c1cb4c6dcfbc3e",
+    "sessionId": "session-e2e-0147",
+    "workspaceFormatVersion": 2,
+    "workspaceDigest": "db8836a2bad9a27f8efbd51bd0a88bf951518405ddfb5c6bffb00001656f837c",
+    "workspaceBytes": 32939,
+    "workspaceRequests": 31,
+    "reportMarkdownBytes": 9207,
+    "reportHtmlBytes": 14142
+  },
+  "screenshots": [
+    {
+      "path": "docs/marketplace-live-0140.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 101810,
+      "sha256": "eb903c6d48b2d6ad98dcff9a6b23b8236d8b7017ac6014fdd4b04a1830ff4702",
+      "note": "0.14.0 panel reused; 0.14.1-0.14.7 changes are backend scope and redaction, visual unchanged"
+    },
+    {
+      "path": "docs/marketplace-live-0130-active.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 25914,
+      "sha256": "216271558674a7d67f85a2c663a54a700df039c3e76f5cab2b090db85e34c9fd",
+      "note": "live run panel reused"
+    }
+  ],
+  "checks": [
+    "PATCH /projects/:id applies sensitiveHeaders [x-trace], captureBodyBytes 4096 and maxHistory 250",
+    "request URL templates survive create, GET, rename and workspace export: ?api_key={{apiKey}} is not projected as ***",
+    "saving an unresolved masked URL returns 409 masked_url_unresolved instead of persisting ***",
+    "send result.request.url masks literal query credentials: ?token=literal-secret becomes ?token=*** and the response text contains no literal-secret",
+    "redirect from/to URLs are masked in the send result and history: /hop?token=start-secret and /token?token=redirect-secret keep host and path but expose token=***",
+    "an unfollowed redirect Location header masks ?token=redirect-secret as token=***",
+    "dryRun result.request.url is masked and has no response body",
+    "a failed send masks result.failure.url and result.request.url: /missing?token=failure-secret becomes token=***",
+    "GET /history returns masked request URL and redirects for the redirect evidence",
+    "http_visual_send with a requestId owned by another project returns 404 request_project_mismatch",
+    "http_visual_send without a resolvable project returns 400 project_required",
+    "workspace export is byte-stable, reports formatVersion 2 and a sha256 digest",
+    "workspace export masks literal query credentials and params while keeping {{apiKey}}, /services/healthcheck and /sk-learn intact",
+    "the export CLI prints exactly the same bytes as GET /workspace/export and --help exits 0",
+    "GET /evidence/report returns Markdown and HTML without start-secret, redirect-secret or failure-secret",
+    "a suite affected by deleteCase bumps rev and reports disabled steps; a stale baseRev returns 409 conflict"
+  ],
+  "unitChecks": [
+    "request, case and suite rev persist across reloads instead of resetting to 1",
+    "publicRequest preserves {{apiKey}} while masking literal URL credentials; publicHistory masks redirect from/to and params",
+    "saving a masked URL restores the stored value only on an exact template match; otherwise masked_url_unresolved",
+    "engine redacts resolved request URLs, failure URLs, redirect from/to, Location headers and dryRun URLs",
+    "secret variables are cleared from stored history and response headers are redacted with project sensitiveHeaders",
+    "path token matching is anchored so sk-learn and task-management are not masked while sk-live-body-42 is",
+    "deleteCase disables request-backed steps and bumps the suite rev; http_visual_test rejects case+suite with invalid_arguments",
+    "the test tool resolves case/suite ids from the full store instead of the latest 200 assets"
+  ],
+  "reproduction": [
+    "npm test",
+    "node build.mjs",
+    "node test/smoke.mjs",
+    "node bin/export-workspace.mjs --project p_208a48a51dd31e45 --out -"
+  ]
+}

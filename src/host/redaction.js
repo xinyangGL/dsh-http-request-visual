@@ -3,7 +3,7 @@
 // copied into an export, a report or a human-readable artifact. It keeps
 // {{variable}} placeholders so an exported template can still be edited.
 
-import { isSensitiveHeader, isSensitiveName, redactHeaderValue } from './util.js'
+import { isSensitiveHeader, isSensitiveName, looksSecretValue, redactHeaderValue } from './util.js'
 
 export function sensitiveKey(key) {
   const lower = String(key || '').trim().toLowerCase()
@@ -110,7 +110,7 @@ function maskLooseText(text) {
     holes.push(match)
     return '\u0000' + (holes.length - 1) + '\u0000'
   })
-  out = out.replace(/\b(?:tok|sk|pk|rk|ghp|gho|ghs|github_pat|xox[baprs])[-_][A-Za-z0-9._-]{1,}/g, '***')
+  out = out.replace(/\b(?:tok|sk|pk|rk|ghp|gho|ghs|github_pat|xox[baprs])[-_][A-Za-z0-9._-]{1,}\b/g, (match) => (looksSecretValue(match, 1) ? '***' : match))
   out = out.replace(/\bAKIA[0-9A-Z]{16}\b/g, '***')
   out = out.replace(/\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b/g, '***')
   return out.replace(/\u0000(\d+)\u0000/g, (match, index) => holes[Number(index)] || '')

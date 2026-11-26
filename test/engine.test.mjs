@@ -316,6 +316,22 @@ test('resolved request, failure and redirect URLs are redacted', async () => {
   assert.doesNotMatch(failed.failure.url, /failure-secret/)
 })
 
+test('unfollowed redirect Location and secret variables are redacted', async () => {
+  const redirected = await send({ url: base + '/hop-secret' }, { followRedirects: false })
+  assert.equal(redirected.response.status, 302)
+  const location = redirected.response.headers.find((row) => String(row.key).toLowerCase() === 'location')
+  assert.match(location.value, /token=\*\*\*/)
+  assert.equal(JSON.stringify(redirected.response.headers).includes('redirect-secret'), false)
+
+  const templated = await send({
+    url: base + '/json',
+    variables: [{ key: 'apiKey', value: 'SUPERSECRET', secret: true, enabled: true }],
+  })
+  const variable = templated.historyRequest.variables.find((row) => row.key === 'apiKey')
+  assert.equal(variable.value, '')
+  assert.equal(JSON.stringify(templated.historyRequest).includes('SUPERSECRET'), false)
+})
+
 test('307 redirect preserves method and body', async () => {
   const result = await send({
     method: 'POST',

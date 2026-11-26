@@ -253,6 +253,8 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 
 0.14.6 起 `http_visual_send` 带 `requestId` 时按项目校验归属（跨项目 404 `request_project_mismatch`）；更新/发送提交服务端生成的掩码 URL 会先精确还原，无法还原返回 409 `masked_url_unresolved`。`http_visual_test` 同时给 `case` 与 `suite` 返回 400 `invalid_arguments`，资产从全量 store 按项目查找，不受列表 200 条上限影响；成功/失败/`dryRun` 的最终 URL、失败 URL 与重定向 from/to 都在返回前打码。
 
+0.14.7 起 `http_visual_send` 带 `requestId` 或 `dryRun` 时必须解析到一个项目：跨项目 404 `request_project_mismatch`，无项目 400 `project_required`。最终请求 URL、失败 `failure.url`、未跟随的 `Location`、重定向 `from`/`to` 与 `dryRun` URL 都在返回前打码，响应头按项目 `sensitiveHeaders` 处理；历史投影同时打码 params/variables 与 redirects。更新/发送提交服务端生成的掩码参数且无法精确还原时返回 409 `masked_value_unresolved`（URL 仍为 `masked_url_unresolved`）。请求/用例/套件的 `rev` 持久化，`deleteCase` 会 bump 套件 `rev`；`http_visual_test` 同时给 `case` 与 `suite` 返回 400 `invalid_arguments`，资产从全量 store 查找。
+
 ## CLI：dsh-http-visual-run-suite
 
 headless 运行套件，读取同一个 store（可用 `DSH_HTTP_VISUAL_DIR` / `DSH_HOME` 指向其他数据目录）：

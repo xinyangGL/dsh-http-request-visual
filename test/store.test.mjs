@@ -201,6 +201,99 @@ test('URL redaction masks credentials without breaking normal resource paths', a
     'https://hooks.slack.com/services/***/***/***',
   )
   assert.equal(util.redactUrl('https://example.com/bot123456:route-secret/send'), 'https://example.com/bot***/send')
+  for (const path of ['sk-learn', 'task-management', 'risk-assessment', 'work-items', 'desk-lamp', 'disk-usage']) {
+    assert.equal(util.redactUrl('https://example.com/' + path), 'https://example.com/' + path)
+  }
+  assert.equal(util.redactUrl('https://example.com/sk-live-body-42'), 'https://example.com/***')
+  const redaction = await import('../src/host/redaction.js')
+  assert.equal(redaction.redactBodyText('sk-learn'), 'sk-learn')
+  assert.equal(redaction.redactBodyText('task-management').includes('***'), false)
+  assert.equal(redaction.redactBodyText('sk-live-body-42 tok-3').includes('sk-live-body-42'), false)
+  assert.equal(redaction.redactBodyText('sk-live-body-42 tok-3').includes('tok-3'), false)
+})
+
+test('public request params and history variables mask values but keep templates', async () => {
+  const project = store.loadStore({ reload: true }).projects[0]
+  const publicRequest = store.publicRequest({
+    id: 'r_projection',
+    projectId: project.id,
+    url: 'https://example.com/secure?token={{token}}',
+    params: [{ key: 'api_key', value: 'param-secret' }, { key: 'page', value: '2' }],
+    variables: [{ key: 'apiKey', value: 'SUPERSECRET', secret: true }],
+    headers: [],
+  })
+  assert.equal(publicRequest.url, 'https://example.com/secure?token={{token}}')
+  assert.equal(publicRequest.params[0].value, '***')
+  assert.equal(publicRequest.params[1].value, '2')
+  assert.equal(publicRequest.variables[0].value, '')
+  assert.equal(publicRequest.variables[0].masked, true)
+
+  const publicHistory = store.publicHistory({
+    id: 'h_projection',
+    projectId: project.id,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    url: 'https://example.com/secure?token={{token}}',
+    request: {
+      url: 'https://example.com/secure?token={{token}}',
+      params: [{ key: 'token', value: 'history-param-secret' }],
+      variables: [{ key: 'apiKey', value: 'SUPERSECRET', secret: true }],
+      headers: [],
+      assertions: [],
+    },
+    response: {
+      headers: [{ key: 'Location', value: 'https://example.com/cb?access_token=redirect-secret' }],
+      redirects: [],
+    },
+    assertions: { results: [] },
+  }, store.loadStore({ reload: true }))
+  assert.equal(publicHistory.url, 'https://example.com/secure?token={{token}}')
+  assert.equal(publicHistory.request.url, 'https://example.com/secure?token={{token}}')
+  assert.equal(publicHistory.request.params[0].value, '***')
+  assert.equal(publicHistory.request.variables[0].value, '')
+  assert.equal(publicHistory.request.variables[0].masked, true)
+  assert.match(publicHistory.response.headers[0].value, /access_token=\*\*\*/)
+  assert.equal(JSON.stringify(publicHistory).includes('SUPERSECRET'), false)
+  assert.equal(JSON.stringify(publicHistory).includes('history-param-secret'), false)
+  assert.equal(JSON.stringify(publicHistory).includes('redirect-secret'), false)
+})
+
+test('masked params round-trip through updates and unresolved masks are rejected', async () => {
+  const project = store.loadStore({ reload: true }).projects[0]
+  const created = await service.createRequest({
+    projectRef: project.id,
+    input: {
+      name: '参数回写',
+      url: 'https://example.com/params',
+      params: [{ key: 'api_key', value: 'param-secret' }, { key: 'page', value: '2' }],
+    },
+  })
+  assert.equal(created.request.params[0].value, '***')
+  const updated = await service.updateRequest(created.request.id, {
+    baseRev: created.request.rev,
+    params: created.request.params,
+  })
+  assert.equal(updated.request.params.find((row) => row.key === 'api_key').value, '***')
+  const raw = store.loadStore({ reload: true }).requests.find((item) => item.id === created.request.id)
+  assert.equal(raw.params.find((row) => row.key === 'api_key').value, 'param-secret')
+  await assert.rejects(
+    () => service.updateRequest(created.request.id, {
+      baseRev: updated.request.rev,
+      params: [{ key: 'client_secret', value: '***' }],
+    }),
+    (error) => {
+      assert.equal(error.code, 'masked_value_unresolved')
+      assert.equal(error.status, 409)
+      return true
+    },
+  )
+  await assert.rejects(
+    () => service.createRequest({ projectRef: project.id, input: { name: '掩码 URL', url: 'https://example.com/x?token=***' } }),
+    (error) => {
+      assert.equal(error.code, 'masked_url_unresolved')
+      assert.equal(error.status, 409)
+      return true
+    },
+  )
 })
 
 test('masked header templates survive a request update round-trip', async () => {

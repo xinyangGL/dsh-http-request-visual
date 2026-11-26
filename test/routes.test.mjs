@@ -13,6 +13,11 @@ fs.mkdirSync(workspace, { recursive: true })
 
 const targetHits = { json: 0, echo: 0 }
 const target = http.createServer((req, res) => {
+  if (req.url.startsWith('/hop-secret')) {
+    res.writeHead(302, { location: '/json?token=redirect-secret' })
+    res.end()
+    return
+  }
   if (req.url.startsWith('/json')) {
     targetHits.json += 1
     res.writeHead(200, { 'content-type': 'application/json' })
@@ -260,7 +265,7 @@ test('send runs assertions and records history', async () => {
   const before = targetHits.json
   const sent = await call('/send', {
     method: 'POST',
-    body: { requestId, request: { assertions: [{ type: 'status', op: 'eq', expected: '200' }] } },
+    body: { projectId, requestId, request: { assertions: [{ type: 'status', op: 'eq', expected: '200' }] } },
   })
   assert.equal(sent.status, 200)
   assert.equal(sent.json.ok, true)
@@ -609,7 +614,7 @@ test('history filters by session, call id and outcome', async () => {
 })
 
 test('history replay reuses saved requests and falls back to snapshots', async () => {
-  const sent = await call('/send', { method: 'POST', body: { requestId } })
+  const sent = await call('/send', { method: 'POST', body: { projectId, requestId } })
   assert.equal(sent.status, 200)
   const before = targetHits.json
   const replayed = await call('/history/' + sent.json.historyId + '/replay', { method: 'POST', body: { sessionId: 's-replay' } })
@@ -952,8 +957,8 @@ test('workspace export redacts bodies and project deletion cascades assets', asy
           token: 'body-token',
           ok: 1,
           message: 'Bearer bearer-body-secret',
-          privateKey: 'pk-live-body',
-          signingKey: 'sk-live-body',
+          privateKey: 'pk-live-body-42',
+          signingKey: 'sk-live-body-42',
           xml: '<password>xml-body-secret</password>',
           xmlAttr: '<password type="text" value="xml-attr-value-secret">xml-attributed-secret</password>',
           xmlNested: '<root><password>xml-nested-secret</password></root>',
@@ -1004,6 +1009,22 @@ test('workspace export redacts bodies and project deletion cascades assets', asy
     body: { projectId, name: 'Credential URL', method: 'GET', url: 'https://user:pass@example.com/path#access_token=secret' },
   })
   assert.equal(credentialUrl.status, 200)
+  const paramRequest = await call('/requests', {
+    method: 'POST',
+    body: {
+      projectId,
+      name: 'Sensitive params',
+      method: 'GET',
+      url: targetBase + '/json',
+      params: [{ key: 'api_key', value: 'param-secret' }, { key: 'page', value: '2' }],
+    },
+  })
+  assert.equal(paramRequest.status, 200)
+  assert.equal(paramRequest.json.request.params[0].value, '***')
+  assert.equal(paramRequest.json.request.params[1].value, '2')
+  const listedParams = await call('/requests?projectId=' + projectId)
+  const listedParam = listedParams.json.requests.find((item) => item.id === paramRequest.json.request.id)
+  assert.equal(listedParam.params[0].value, '***')
 
   const exported = await call('/workspace/export?projectId=' + projectId)
   const pack = JSON.parse(exported.text)
@@ -1013,8 +1034,8 @@ test('workspace export redacts bodies and project deletion cascades assets', asy
   assert.equal(body.body.raw.includes('body-pass'), false)
   assert.equal(body.body.raw.includes('body-token'), false)
   assert.equal(body.body.raw.includes('bearer-body-secret'), false)
-  assert.equal(body.body.raw.includes('pk-live-body'), false)
-  assert.equal(body.body.raw.includes('sk-live-body'), false)
+  assert.equal(body.body.raw.includes('pk-live-body-42'), false)
+  assert.equal(body.body.raw.includes('sk-live-body-42'), false)
   assert.equal(body.body.raw.includes('xml-body-secret'), false)
   assert.equal(body.body.raw.includes('xml-attributed-secret'), false)
   assert.equal(body.body.raw.includes('xml-nested-secret'), false)
@@ -1044,6 +1065,9 @@ test('workspace export redacts bodies and project deletion cascades assets', asy
   assert.equal(credentialOut.url.includes('user:pass'), false)
   assert.equal(credentialOut.url.includes('secret'), false)
   assert.match(credentialOut.url, /\*\*\*:\*\*\*@example\.com\/path#access_token=\*\*\*/)
+  const paramOut = pack.requests.find((item) => item.id === paramRequest.json.request.id)
+  assert.equal(paramOut.params[0].value, '***')
+  assert.equal(paramOut.params[1].value, '2')
 
   await performSend({
     projectRef: projectId,
@@ -1075,6 +1099,27 @@ test('workspace export redacts bodies and project deletion cascades assets', asy
     body: { projectId, request: { method: 'GET', url: targetBase + '/bot123456:state-secret/send?x-trace=state-query-secret' } },
   })
   assert.equal(botSend.status, 200)
+  const variableSend = await call('/send', {
+    method: 'POST',
+    body: {
+      projectId,
+      request: {
+        method: 'GET',
+        url: targetBase + '/json',
+        params: [{ key: 'api_key', value: 'history-param-secret' }],
+        variables: [{ key: 'apiKey', value: 'SUPERSECRET', secret: true }],
+      },
+    },
+  })
+  assert.equal(variableSend.status, 200)
+  const unfollowed = await call('/send', {
+    method: 'POST',
+    body: { projectId, followRedirects: false, request: { method: 'GET', url: targetBase + '/hop-secret' } },
+  })
+  assert.equal(unfollowed.status, 200)
+  const locationHeader = unfollowed.json.result.response.headers.find((row) => String(row.key).toLowerCase() === 'location')
+  assert.match(locationHeader.value, /token=\*\*\*/)
+  assert.equal(JSON.stringify(unfollowed.json.result.response.headers).includes('redirect-secret'), false)
   const state = await call('/state')
   const stateEntry = state.json.state.history.find((item) => item.id === botSend.json.historyId)
   assert.equal(stateEntry.request.url.includes('state-secret'), false)
@@ -1085,6 +1130,11 @@ test('workspace export redacts bodies and project deletion cascades assets', asy
   const replayMaskedPath = await call('/history/' + botSend.json.historyId + '/replay', { method: 'POST', body: {} })
   assert.equal(replayMaskedPath.status, 409)
   assert.equal(replayMaskedPath.json.code, 'replay_needs_saved_request')
+  const variableState = state.json.state.history.find((item) => item.id === variableSend.json.historyId)
+  assert.equal(variableState.request.variables[0].value, '')
+  assert.equal(variableState.request.variables[0].masked, true)
+  assert.equal(JSON.stringify(variableState).includes('SUPERSECRET'), false)
+  assert.equal(variableState.request.params[0].value, '***')
   const traceState = state.json.state.history.find((item) => item.request.url.endsWith('/trace'))
   assert.equal(traceState.request.assertions[1].expected, '***')
   assert.equal(traceState.assertions.results[1].expected, '***')
@@ -1135,9 +1185,17 @@ test('workspace export redacts bodies and project deletion cascades assets', asy
   const deletedCase = await call('/cases/' + doomedCase.json.case.id, { method: 'DELETE' })
   assert.equal(deletedCase.status, 200)
   const suitesAfterCaseDelete = await call('/suites?projectId=' + doomedProject)
-  const disabledStep = suitesAfterCaseDelete.json.suites.find((item) => item.id === doomedSuite.json.suite.id).steps[0]
+  const affectedSuite = suitesAfterCaseDelete.json.suites.find((item) => item.id === doomedSuite.json.suite.id)
+  const disabledStep = affectedSuite.steps[0]
   assert.equal(disabledStep.caseId, null)
   assert.equal(disabledStep.enabled, false)
+  assert.equal(affectedSuite.rev, doomedSuite.json.suite.rev + 1)
+  const staleSuite = await call('/suites/' + doomedSuite.json.suite.id, {
+    method: 'PATCH',
+    body: { baseRev: doomedSuite.json.suite.rev, name: 'Stale suite write' },
+  })
+  assert.equal(staleSuite.status, 409)
+  assert.equal(staleSuite.json.code, 'conflict')
   const removed = await call('/projects/' + doomedProject + '?confirm=1', { method: 'DELETE' })
   assert.equal(removed.status, 200)
   assert.equal(listCases('').some((item) => item.projectId === doomedProject), false)

@@ -588,6 +588,11 @@ function makeSendTool(ctx) {
             return failure(new StoreError('history_project_mismatch', '历史证据不属于当前项目: ' + historyId + '；请切换到它所属的项目再复跑', 404, { historyId }))
           }
         }
+        if (historyId === '' && options.requestId !== undefined) {
+          const scopeStore = loadStore()
+          const scoped = resolveToolProject(scopeStore, args.project, cwd, { action: 'send requestId' })
+          options.projectRef = scoped.id
+        }
         if (historyId === '') {
           if (options.requestId !== undefined) {
             const patch = buildPatch(args)

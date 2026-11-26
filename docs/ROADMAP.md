@@ -1,5 +1,13 @@
 # 路线图
 
+## 0.14.7（已发布）
+
+- [x] 最终请求/失败/重定向/`Location`/`dryRun` URL 与响应头在返回前打码，历史 params/variables 与 redirects 同步投影
+- [x] `send requestId` 与 `dryRun` 项目限域；URL/参数掩码精确还原，否则 409 `masked_value_unresolved`
+- [x] 请求/用例/套件 `rev` 持久化；`deleteCase` 禁用步骤并 bump 套件 rev，陈旧 `baseRev` 409
+- [x] `test` 同时给 case+suite 返回 400，资产按全量 store 查找；路径 token 整段匹配
+- [x] 150 用例（自动发现 151）；`docs/e2e/0.14.7.json`
+
 ## 0.14.6（已发布）
 
 - [x] URL 路径 token 正则整段锚定，普通 `task-management`/`sk-learn` 不再被误打码

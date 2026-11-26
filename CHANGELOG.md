@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.7 - 2026-11-26
+
+- 发送与记录投影补齐隐私缺口：`send` 的最终请求 URL、失败 `failure.url`、重定向 `from`/`to`、未跟随的 `Location`、`dryRun` URL 与响应头都在返回前按项目 `sensitiveHeaders` 打码；历史与 `/state` 的 `response.redirects`、params/variables 同步投影。
+- `send requestId` 与 `dryRun` 都要求可解析的项目：跨项目 404 `request_project_mismatch`，无项目 400 `project_required`。请求、用例与套件的 `rev` 现在持久化，`deleteCase` 禁用步骤并 bump 套件 `rev`，陈旧 `baseRev` 返回 409。
+- 掩码回写更严格：URL 与参数精确匹配时还原原值，参数无法还原返回 409 `masked_value_unresolved`（URL 仍为 `masked_url_unresolved`）；`publicRequest` 保留 `{{var}}`，`publicHistory` 同时打码 params/variables。
+- 路径 token 只按整段匹配（`sk-learn`、`task-management` 不误伤，`sk-live-body-42` 仍打码）；`http_visual_test` 同时给 case+suite 返回 400 `invalid_arguments`，资产按全量 store 查找。
+- 150 tests（`node --test` 自动发现 151），bundle 269859 bytes / sha256 `3776bca9ef9998e4d72f07b1d78999a16fa4cdbc21824b64d466dacc1f2ec5c3`。
+
 ## 0.14.6 - 2026-11-26
 
 - URL 路径凭据识别改为整段匹配：`task-management`、`risk-assessment`、`sk-learn` 等普通单词不再被当成 `sk-`/`rk-` token 打码；Slack webhook、`/bot<id>:<token>`、userinfo 与敏感 fragment 仍按凭据处理。

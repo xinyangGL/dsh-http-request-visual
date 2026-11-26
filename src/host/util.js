@@ -145,6 +145,18 @@ export function redactHeaders(rows, extra = []) {
   })
 }
 
+// A response can carry credentials in a header that is not named like one:
+// a Location header on an unfollowed redirect. Mask the URL value rather than
+// the whole header so the redirect target stays diagnosable.
+export function redactResponseHeaders(rows, extra = []) {
+  return redactHeaders(rows, extra).map((row) => {
+    if (!isObject(row) || String(row.key || '').trim().toLowerCase() !== 'location') return row
+    const value = str(row.value, '')
+    if (value === '' || value === '***') return row
+    return { ...row, value: redactUrl(value, extra) }
+  })
+}
+
 const SENSITIVE_PARAM_NAMES = new Set([
   'token',
   'access_token',
@@ -182,6 +194,18 @@ export function isSensitiveName(name, extra = []) {
   return Array.isArray(extra) && extra.some((item) => String(item || '').trim().toLowerCase() === lower)
 }
 
+// Provider prefixes alone are not enough: a path such as /sk-learn or a word
+// such as task-management must stay readable. Require the suffix to look like a
+// generated credential (a digit, an uppercase rune, or 16+ characters).
+export function looksSecretValue(value, minBody = 1) {
+  const text = str(value, '')
+  const match = /^(?:tok|sk|pk|rk|ghp|gho|ghs|github_pat|xox[baprs])[-_]([A-Za-z0-9._-]+)$/i.exec(text)
+  if (match === null) return false
+  const body = match[1]
+  if (body.length < minBody) return false
+  return /[0-9A-Z]/.test(body) || body.length >= 16
+}
+
 // URL path segments can carry credentials too (Slack webhooks, /bot<token>/).
 // Mask only high-confidence credential shapes so normal resource ids, commit
 // hashes and kebab-case slugs stay usable in saved requests and evidence.
@@ -194,7 +218,7 @@ function looksSecretPathSegment(segment) {
     probe = segment
   }
   if (probe === '' || probe.includes('{{')) return false
-  if (/^(?:tok|sk|pk|rk|ghp|gho|ghs|github_pat|xox[baprs])[-_][A-Za-z0-9._-]{4,}$/i.test(probe)) return true
+  if (looksSecretValue(probe, 4)) return true
   if (/^eyJ[A-Za-z0-9_-]{5,}\./.test(probe)) return true
   if (/^AKIA[0-9A-Z]{16}$/.test(probe)) return true
   return false
@@ -247,7 +271,7 @@ function redactUrlFragment(hash, extraSensitive = [], template = false) {
   if (hash === '' || hash === '#') return hash
   const body = hash.slice(1)
   if (!body.includes('=')) {
-    return looksSecretPathSegment(body) ? '#***' : hash
+    return looksSecretValue(body, 1) || looksSecretPathSegment(body) ? '#***' : hash
   }
   const parts = body.split('&').map((part) => {
     if (part === '') return part

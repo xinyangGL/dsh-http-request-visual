@@ -27,6 +27,7 @@ import {
   publicStore,
   publicSuite,
   setActiveEnvironment,
+  sensitiveHeadersFor,
   storeStats,
   takeNotices,
 } from './store.js'
@@ -265,14 +266,21 @@ async function performDryRun(options) {
   const { requestId, request: requestInput, projectRef, cwd, environment, variables, timeoutMs, followRedirects, verifyTls, allowPrivateNetwork } = options
   const store = loadStore({ reload: true })
   const project = projectRef ? findProject(store, projectRef) : (cwd ? findProject(store, cwd) : null)
-  if (project === null) throw new StoreError('project_not_found', '未找到项目；dryRun 不会自动创建项目，请先指定 project 或 cwd', 404)
+  const scoped = (typeof projectRef === 'string' && projectRef.trim() !== '') || (typeof cwd === 'string' && cwd.trim() !== '')
+  if (project === null) {
+    if (scoped) throw new StoreError('project_not_found', '未找到项目；dryRun 不会自动创建项目，请先指定 project 或 cwd', 404)
+    throw new StoreError('project_required', '按 requestId 预演需要明确项目；请传 project 或已登记的工作区 cwd', 400)
+  }
   let request
   if (requestId) {
     const found = findRequest(store, requestId)
     if (found === null) throw new StoreError('request_not_found', '请求不存在: ' + requestId, 404)
+    if (found.projectId !== project.id) {
+      throw new StoreError('request_project_mismatch', '请求不属于当前项目: ' + requestId, 404, { requestId, projectId: project.id })
+    }
     request = clone(found)
     if (requestInput && typeof requestInput === 'object') {
-      request = normalizeRequest({ ...preserveMasked(request, requestInput), id: request.id, projectId: request.projectId })
+      request = normalizeRequest({ ...preserveMasked(request, requestInput, sensitiveHeadersFor(store, project.id)), id: request.id, projectId: request.projectId })
     }
   } else {
     if (requestInput === undefined || requestInput === null) throw new StoreError('request_required', '需要 requestId 或完整请求', 400)
@@ -353,11 +361,14 @@ export async function performSend(options) {
     } else if (cwd !== undefined && cwd !== null && String(cwd).trim() !== '') {
       scopedProject = findProjectByCwd(store, cwd)
     }
-    if (scopedProject !== null && request.projectId !== scopedProject.id) {
+    if (scopedProject === null) {
+      throw new StoreError('project_required', '按 requestId 发送需要明确项目；请传 project 或已登记的工作区 cwd', 400, { requestId })
+    }
+    if (request.projectId !== scopedProject.id) {
       throw new StoreError('request_project_mismatch', '请求不属于当前项目: ' + requestId, 404, { requestId, projectId: scopedProject.id })
     }
     if (requestInput && typeof requestInput === 'object') {
-      const merged = preserveMasked(request, requestInput)
+      const merged = preserveMasked(request, requestInput, sensitiveHeadersFor(store, project.id))
       request = normalizeRequest({ ...merged, id: request.id, projectId: request.projectId })
     }
   } else {
@@ -587,11 +598,21 @@ export async function createRequest(options) {
   const payload = input || {}
   return mutate((draft) => {
     const project = resolveProjectForWrite(draft, projectRef, cwd)
+    const extraSensitive = sensitiveHeadersFor(draft, project.id)
+    if (str(payload.url, '').includes('***')) {
+      throw new StoreError('masked_url_unresolved', 'URL 仍含掩码值 ***，无法从掩码还原；请重新填写完整 URL 后再保存或发送', 409, { url: payload.url })
+    }
     const request = normalizeRequest({
       ...payload,
       projectId: project.id,
       ownerSessionId: sessionId || '',
     })
+    const maskedParam = (request.params || []).find((row) => isObject(row)
+      && isSensitiveName(row.key, extraSensitive)
+      && str(row.value, '').includes('***'))
+    if (maskedParam !== undefined) {
+      throw new StoreError('masked_value_unresolved', '参数仍含掩码值 ***，无法从掩码还原；请重新填写完整值', 409, { field: 'params', key: maskedParam.key })
+    }
     const duplicate = draft.requests.find((item) => (
       item.projectId === project.id && item.name.toLowerCase() === request.name.toLowerCase()
     ))
@@ -613,7 +634,7 @@ export async function createRequest(options) {
   }, { domains: ['requests'], projectId: null })
 }
 
-function preserveMasked(existing, incoming) {
+function preserveMasked(existing, incoming, extraSensitive = []) {
   const next = { ...existing, ...incoming }
   if (incoming.auth !== undefined && existing.auth) {
     next.auth = { ...existing.auth, ...incoming.auth }
@@ -623,7 +644,7 @@ function preserveMasked(existing, incoming) {
   }
   if (Array.isArray(incoming.headers) && Array.isArray(existing.headers)) {
     next.headers = incoming.headers.map((row) => {
-      if (isObject(row) && isSensitiveHeader(row.key)) {
+      if (isObject(row) && isSensitiveHeader(row.key, extraSensitive)) {
         const previous = existing.headers.find((item) => String(item.key).toLowerCase() === String(row.key).toLowerCase())
         if (previous !== undefined) {
           const previousValue = str(previous.value, '')
@@ -645,11 +666,33 @@ function preserveMasked(existing, incoming) {
       return variable
     }))
   }
+  if (Array.isArray(incoming.params) && Array.isArray(existing.params)) {
+    next.params = incoming.params.map((row) => {
+      if (!isObject(row) || !isSensitiveName(row.key, extraSensitive)) return row
+      const previous = existing.params.find((item) => String(item.key).toLowerCase() === String(row.key).toLowerCase())
+      if (previous === undefined) return row
+      const previousValue = str(previous.value, '')
+      const incomingValue = str(row.value, '')
+      if (incomingValue === previousValue) return { ...row, value: previous.value }
+      if (incomingValue === '***' || incomingValue === redactHeaderValue(previousValue)) {
+        return { ...row, value: previous.value }
+      }
+      return row
+    })
+    const stuck = next.params.find((row) => {
+      if (!isObject(row) || !isSensitiveName(row.key, extraSensitive) || !str(row.value, '').includes('***')) return false
+      const previous = existing.params.find((item) => String(item.key).toLowerCase() === String(row.key).toLowerCase())
+      return previous === undefined || str(previous.value, '') !== str(row.value, '')
+    })
+    if (stuck !== undefined) {
+      throw new StoreError('masked_value_unresolved', '参数仍含掩码值 ***，无法从掩码还原；请重新填写完整值', 409, { field: 'params', key: stuck.key })
+    }
+  }
   // The panel loads a request with credential-bearing URL parts already masked.
   // Saving that draft unchanged must not persist the mask literally; only restore
   // when the incoming URL is exactly the masked projection of the stored one.
   if (typeof incoming.url === 'string' && incoming.url.includes('***') && typeof existing.url === 'string' && existing.url !== '') {
-    if (incoming.url === redactUrlTemplate(existing.url)) next.url = existing.url
+    if (incoming.url === redactUrlTemplate(existing.url, extraSensitive)) next.url = existing.url
   }
   if (typeof incoming.url === 'string' && incoming.url.includes('***') && typeof next.url === 'string' && next.url.includes('***')) {
     throw new StoreError('masked_url_unresolved', 'URL 仍含掩码值 ***，无法从掩码还原；请重新填写完整 URL 后再保存或发送', 409, { url: next.url })
@@ -671,7 +714,7 @@ export async function updateRequest(id, patch) {
     if (baseRev !== null && Number.isFinite(baseRev) && existing.rev !== baseRev) {
       throw new StoreError('conflict', '请求已被其他会话修改', 409, { current: publicRequest(existing) })
     }
-    const merged = preserveMasked(existing, clean)
+    const merged = preserveMasked(existing, clean, sensitiveHeadersFor(draft, existing.projectId))
     if (clean.name !== undefined) {
       const name = str(clean.name, existing.name).trim()
       const duplicate = draft.requests.find((item) => (
@@ -1249,7 +1292,11 @@ export async function deleteCase(id) {
         step.enabled = false
         steps.push({ stepId: step.id, name: step.name, keptRequest, disabled: true })
       }
-      if (steps.length > 0) affectedSuites.push({ id: suite.id, name: suite.name, steps })
+      if (steps.length > 0) {
+        suite.rev = (Number.isInteger(suite.rev) ? suite.rev : 0) + 1
+        suite.updatedAt = nowIso()
+        affectedSuites.push({ id: suite.id, name: suite.name, revision: suite.rev, steps })
+      }
     }
     return { deleted: id, affectedSuites, revision: draft.revision }
   }, { domains: ['cases', 'suites'] })
@@ -1357,7 +1404,7 @@ export async function saveRequest(options) {
       throw new StoreError('request_not_found', '请求不存在: ' + (key || name), 404)
     }
     if (existing !== null) {
-      const merged = preserveMasked(existing, raw)
+      const merged = preserveMasked(existing, raw, sensitiveHeadersFor(draft, existing.projectId))
       const normalized = normalizeRequest({
         ...merged,
         id: existing.id,
