@@ -379,6 +379,11 @@ test('send accepts object bodies and rejects unknown body types', async () => {
   assert.match(lastBody.contentType, /application\/x-www-form-urlencoded/)
   assert.equal(lastBody.body, 'a=1&b=2')
 
+  const wrappedRaw = await send.execute({ project: workspace, method: 'POST', url: targetBase + '/echo-body', body: { type: 'urlencoded', raw: 'a=1&b=2' } }, exec)
+  assert.equal(wrappedRaw.ok, true)
+  assert.match(lastBody.contentType, /application\/x-www-form-urlencoded/)
+  assert.equal(lastBody.body, 'a=1&b=2')
+
   const formdataString = await send.execute({ project: workspace, method: 'POST', url: targetBase + '/echo-body', bodyType: 'formdata', body: 'a=1' }, exec)
   assert.equal(formdataString.ok, false)
   assert.equal(formdataString.code, 'invalid_arguments')
@@ -617,6 +622,58 @@ test('asset tools create, update, run and delete cases and suites', async () => 
   assert.equal(deniedSuite.code, 'confirm_required')
   const deletedSuite = await assets.execute({ project: workspace, kind: 'suite', action: 'delete', id: suiteId, confirm: true }, exec)
   assert.equal(deletedSuite.ok, true)
+})
+
+test('flow and test tools refuse ambiguous or cross-project scopes', async () => {
+  const save = tools.get('http_visual_save')
+  const flowTool = tools.get('http_visual_flow')
+  const testTool = tools.get('http_visual_test')
+  const assets = tools.get('http_visual_assets')
+  const otherWorkspace = path.join(root, 'scope-other')
+  const other = await save.execute({
+    project: otherWorkspace,
+    name: 'Scope other request',
+    method: 'GET',
+    url: targetBase + '/json',
+  }, exec)
+  assert.equal(other.ok, true)
+
+  const crossFlow = await flowTool.execute({
+    project: workspace,
+    action: 'save',
+    name: 'Cross-project flow',
+    steps: [{ requestId: other.request.id }],
+  }, exec)
+  assert.equal(crossFlow.ok, false)
+  assert.equal(crossFlow.code, 'request_project_mismatch')
+
+  const unscopedFlow = await flowTool.execute({
+    action: 'save',
+    name: 'Unscoped flow',
+    steps: [{ requestId: other.request.id }],
+  }, exec)
+  assert.equal(unscopedFlow.ok, false)
+  assert.equal(unscopedFlow.code, 'project_required')
+
+  const typo = await testTool.execute({ action: 'list', project: 'missing-scope-project' }, exec)
+  assert.equal(typo.ok, false)
+  assert.equal(typo.code, 'project_not_found')
+  const allReport = await testTool.execute({ action: 'report', project: 'all', runId: 'run_unused' }, exec)
+  assert.equal(allReport.ok, false)
+  assert.equal(allReport.code, 'project_required')
+
+  const suite = await assets.execute({
+    project: otherWorkspace,
+    kind: 'suite',
+    action: 'save',
+    input: { name: 'Other scope suite', steps: [{ requestId: other.request.id }] },
+  }, exec)
+  assert.equal(suite.ok, true)
+  const runOther = await testTool.execute({ project: otherWorkspace, action: 'run', suite: suite.suite.id }, exec)
+  assert.equal(runOther.ok, true)
+  const crossReport = await testTool.execute({ project: workspace, action: 'report', runId: runOther.runId }, exec)
+  assert.equal(crossReport.ok, false)
+  assert.equal(crossReport.code, 'run_project_mismatch')
 })
 
 test('history reads evidence without sending or writing', async () => {

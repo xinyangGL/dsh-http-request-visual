@@ -38,7 +38,7 @@ import {
   resolveSessionCwd,
 } from './projects.js'
 import { randomUUID } from 'node:crypto'
-import { clone, isObject, isSensitiveHeader, isSensitiveName, nextOrder, normalizeRows, normalizeVariableRows, nowIso, redactHeaderValue, redactUrl, str, uniqueName } from './util.js'
+import { clone, isObject, isSensitiveHeader, isSensitiveName, nextOrder, normalizeRows, normalizeVariableRows, nowIso, redactHeaderValue, redactUrl, redactUrlTemplate, str, uniqueName } from './util.js'
 import { executeRequest, historyResponseSample } from './engine.js'
 import { importPostman } from './postman.js'
 import { publishLive } from './live.js'
@@ -628,6 +628,12 @@ function preserveMasked(existing, incoming) {
       }
       return variable
     }))
+  }
+  // The panel loads a request with credential-bearing URL parts already masked.
+  // Saving that draft unchanged must not persist the mask literally; only restore
+  // when the incoming URL is exactly the masked projection of the stored one.
+  if (typeof incoming.url === 'string' && incoming.url.includes('***') && typeof existing.url === 'string' && existing.url !== '') {
+    if (incoming.url === redactUrlTemplate(existing.url)) next.url = existing.url
   }
   return next
 }

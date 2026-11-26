@@ -69,11 +69,11 @@
 | 200 | 成功 |
 | 202 | 运行已接受（启动或取消） |
 | 304 | `/state` 的 revision 未变 |
-| 400 | 参数非法（invalid_request / invalid_url / invalid_curl）；跨项目 requestId（request_project_mismatch）；`select=failed` 无运行记录（no_failed_history）或上次无失败（no_failed_steps）；套件步骤未指向唯一目标（step_target_required / step_target_conflict）；导出、证据报告、assets 或 history get/send historyId 缺项目范围（project_required）；旧 `http_visual_test` action（deprecated_action） |
+| 400 | 参数非法（invalid_request / invalid_url / invalid_curl）；跨项目 requestId（request_project_mismatch）；`select=failed` 无运行记录（no_failed_history）或上次无失败（no_failed_steps）；套件步骤未指向唯一目标（step_target_required / step_target_conflict）；导出、证据报告、assets 或 history get/send historyId 缺项目范围（project_required）；flow run/save 与 test run/report 缺项目（project_required）；旧 `http_visual_test` action（deprecated_action） |
 | 403 | 跨源（cross_origin）、Host 不在白名单（host_not_allowed）、写请求缺插件头（write_header_required） |
-| 404 | 未知路由或实体不存在（含 `flow_not_found`、`case_not_found`、`suite_not_found`、`run_not_found`、`history_not_found`）；跨项目资产/历史（`asset_project_mismatch` / `history_project_mismatch`） |
+| 404 | 未知路由或实体不存在（含 `flow_not_found`、`case_not_found`、`suite_not_found`、`run_not_found`、`history_not_found`）；跨项目资产/历史（`asset_project_mismatch` / `history_project_mismatch`）；test report 的 run 不属于当前项目（`run_project_mismatch`） |
 | 405 | 方法不允许 |
-| 409 | 删除仍被引用的请求（request_in_use，details 含 cases/suites/flows）；同幂等键不同请求、环境轮换或 `v2:` 记录缺 rev（idempotency_conflict）、重名（duplicate_name）、重复 key（duplicate_key）、版本冲突（revision_conflict）、流程版本冲突（flow_rev_conflict）、流程已在运行（run_in_progress）、运行未在跑（run_not_running）、store 锁等待超时或被其他进程接管（store_busy，details 含 `retryAfterMs`）、快照含打码值无法忠实复跑（replay_needs_saved_request）、记录环境已被删除（replay_environment_missing）、环境已变更且历史用过 secret（replay_environment_changed）、模板含打码值无法保存为请求（promote_masked_snapshot）、历史没有请求模板（replay_snapshot_unavailable / promote_snapshot_unavailable） |
+| 409 | 删除仍被引用的请求（request_in_use，details 含 cases/suites/flows）；同幂等键不同请求、环境轮换或 `v2:` 记录缺 rev（idempotency_conflict）、重名（duplicate_name）、重复 key（duplicate_key）、版本冲突（revision_conflict）、流程版本冲突（flow_rev_conflict）、流程已在运行（run_in_progress）、运行未在跑（run_not_running）、store 锁等待超时或被其他进程接管（store_busy，details 含 `retryAfterMs`）、快照含打码值（含路径/用户名/片段）无法忠实复跑（replay_needs_saved_request）、记录环境已被删除（replay_environment_missing）、环境已变更且历史用过 secret（replay_environment_changed）、模板含打码值无法保存为请求（promote_masked_snapshot）、历史没有请求模板（replay_snapshot_unavailable / promote_snapshot_unavailable） |
 | 413 | 请求体过大；store 超过 16MB 硬上限且下探证据地板后仍超限（store_too_large，details 含 `bytes`/`limit`/已删条数） |
 | 503 | store 读取/解析失败（store_unreadable）或 schemaVersion 高于当前支持（store_schema_unsupported）；原文件保留，修复后可继续 |
 | 500 | 未预期错误（internal） |

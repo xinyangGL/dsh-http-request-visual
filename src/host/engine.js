@@ -464,7 +464,10 @@ function sanitizeTemplate(request, usedSecrets, extraSensitive = []) {
   }
   // Literal credentials must not be written to history. Variable placeholders
   // survive, so a Bearer template can still be promoted and replayed.
-  template.url = redactUrlTemplate(mask(template.url))
+  const beforeUrl = template.url
+  const redactedUrl = redactUrlTemplate(mask(beforeUrl))
+  if (redactedUrl !== beforeUrl) masked = true
+  template.url = redactedUrl
   template.headers = (template.headers || []).map((row) => ({
     ...row,
     value: isSensitiveHeader(row.key, extraSensitive) ? maskSensitive(row.value) : mask(row.value),

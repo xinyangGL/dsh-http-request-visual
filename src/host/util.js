@@ -182,9 +182,9 @@ export function isSensitiveName(name, extra = []) {
   return Array.isArray(extra) && extra.some((item) => String(item || '').trim().toLowerCase() === lower)
 }
 
-// URL path segments can carry credentials too (Slack webhooks, /bot<token>/,
-// signed download paths). Mask only values that look like credentials so normal
-// resource ids and kebab-case slugs stay readable in evidence.
+// URL path segments can carry credentials too (Slack webhooks, /bot<token>/).
+// Mask only high-confidence credential shapes so normal resource ids, commit
+// hashes and kebab-case slugs stay usable in saved requests and evidence.
 function looksSecretPathSegment(segment) {
   if (segment === '' || segment.includes('{{')) return false
   let probe = segment
@@ -194,35 +194,48 @@ function looksSecretPathSegment(segment) {
     probe = segment
   }
   if (probe === '' || probe.includes('{{')) return false
-  if (/^[0-9]+$/.test(probe)) return false
-  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(probe)) return false
-  if (/^[a-z0-9]+(?:-[a-z0-9]+)+$/.test(probe) && !/[A-Z]/.test(probe) && probe.length < 40) return false
   if (/(?:tok|sk|pk|rk|ghp|gho|ghs|github_pat|xox[baprs])[-_][A-Za-z0-9._-]{4,}/i.test(probe)) return true
   if (/^eyJ[A-Za-z0-9_-]{5,}\./.test(probe)) return true
   if (/^AKIA[0-9A-Z]{16}$/.test(probe)) return true
-  if (/^[A-Fa-f0-9]{32,}$/.test(probe)) return true
-  if (/^[A-Z0-9]{8,}$/.test(probe)) return true
-  return probe.length >= 24 && /[0-9]/.test(probe) && /[A-Za-z]/.test(probe)
+  return false
 }
 
-export function redactUrlPath(value) {
+function isSlackWebhookPath(segments) {
+  return segments.length >= 5
+    && segments[1] === 'services'
+    && /^T[A-Z0-9]{4,}$/.test(segments[2])
+    && /^B[A-Z0-9]{4,}$/.test(segments[3])
+    && segments[4].length >= 6
+}
+
+function redactUserinfo(userinfo) {
+  return userinfo.split(':').map((part) => (part.includes('{{') ? part : '***')).join(':')
+}
+
+function redactUrlPath(value) {
   const text = str(value, '')
   if (text === '') return text
   const scheme = text.indexOf('://')
   const authorityStart = scheme >= 0 ? scheme + 3 : 0
   const pathStart = text.indexOf('/', authorityStart)
-  if (pathStart < 0) return text
-  const head = text.slice(0, pathStart)
+  const authorityEnd = pathStart < 0 ? text.length : pathStart
+  const at = text.lastIndexOf('@', authorityEnd - 1)
+  const hasUserinfo = at >= authorityStart && at < authorityEnd
+  const authority = hasUserinfo
+    ? redactUserinfo(text.slice(authorityStart, at)) + '@' + text.slice(at + 1, authorityEnd)
+    : text.slice(authorityStart, authorityEnd)
+  const head = text.slice(0, authorityStart) + authority
+  if (pathStart < 0) return hasUserinfo ? head : text
   let path = text.slice(pathStart)
   const before = path
   path = path.replace(/(^|\/)bot\d+:[^/]+/g, '$1bot***')
   const segments = path.split('/')
-  const slack = /^\/services\//.test(path)
-  let changed = path !== before
+  const slack = isSlackWebhookPath(segments)
+  let changed = path !== before || hasUserinfo
   for (let index = 0; index < segments.length; index += 1) {
     const segment = segments[index]
     if (segment === '' || segment.includes('{{')) continue
-    const slackPart = slack && index >= 2 && index <= 4 && segment.length >= 6
+    const slackPart = slack && index >= 2 && index <= 4
     if (!slackPart && !looksSecretPathSegment(segment)) continue
     segments[index] = '***'
     changed = true
@@ -230,12 +243,38 @@ export function redactUrlPath(value) {
   return changed ? head + segments.join('/') : text
 }
 
+function redactUrlFragment(hash, extraSensitive = [], template = false) {
+  if (hash === '' || hash === '#') return hash
+  const body = hash.slice(1)
+  if (!body.includes('=')) {
+    return looksSecretPathSegment(body) ? '#***' : hash
+  }
+  const parts = body.split('&').map((part) => {
+    if (part === '') return part
+    const eq = part.indexOf('=')
+    if (eq < 0) return part
+    const rawName = part.slice(0, eq)
+    const rawValue = part.slice(eq + 1)
+    if (rawValue === '') return part
+    let name = rawName
+    try {
+      name = decodeURIComponent(rawName.replace(/\+/g, ' '))
+    } catch {
+      name = rawName
+    }
+    if (!isSensitiveName(name, extraSensitive) && !looksSecretPathSegment(rawValue)) return part
+    if (template && rawValue.includes('{{')) return part
+    return rawName + '=***'
+  })
+  return '#' + parts.join('&')
+}
+
 export function redactUrl(value, extraSensitive = []) {
   const text = str(value, '')
   if (text === '') return text
   const hashIndex = text.indexOf('#')
   const beforeHash = hashIndex >= 0 ? text.slice(0, hashIndex) : text
-  const hash = hashIndex >= 0 ? text.slice(hashIndex) : ''
+  const hash = hashIndex >= 0 ? redactUrlFragment(text.slice(hashIndex), extraSensitive, false) : ''
   const queryIndex = beforeHash.indexOf('?')
   const rawBase = queryIndex < 0 ? beforeHash : beforeHash.slice(0, queryIndex)
   const base = redactUrlPath(rawBase)
@@ -255,7 +294,7 @@ export function redactUrl(value, extraSensitive = []) {
     changed = true
     return eq < 0 ? rawName : rawName + '=***'
   })
-  if (!changed) return text
+  if (!changed && hash === (hashIndex >= 0 ? text.slice(hashIndex) : '')) return text
   return base + (queryIndex >= 0 ? '?' + parts.join('&') : '') + hash
 }
 
@@ -268,12 +307,13 @@ export function redactUrlTemplate(value, extraSensitive = []) {
   if (text === '') return text
   const hashIndex = text.indexOf('#')
   const beforeHash = hashIndex >= 0 ? text.slice(0, hashIndex) : text
-  const hash = hashIndex >= 0 ? text.slice(hashIndex) : ''
+  const originalHash = hashIndex >= 0 ? text.slice(hashIndex) : ''
+  const hash = hashIndex >= 0 ? redactUrlFragment(originalHash, extraSensitive, true) : ''
   const queryIndex = beforeHash.indexOf('?')
   const rawBase = queryIndex < 0 ? beforeHash : beforeHash.slice(0, queryIndex)
   const base = redactUrlPath(rawBase)
   const query = queryIndex < 0 ? '' : beforeHash.slice(queryIndex + 1)
-  let changed = base !== rawBase
+  let changed = base !== rawBase || hash !== originalHash
   const parts = query.split('&').map((part) => {
     if (part === '') return part
     const eq = part.indexOf('=')

@@ -1,0 +1,102 @@
+{
+  "version": "0.14.5",
+  "generatedAt": "2026-11-26T10:12:01.956Z",
+  "bundle": {
+    "path": "client.js",
+    "bytes": 269800,
+    "sha256": "175a329c6171227b5d4ac58e573571762b5867ec19097717bd411cd218bd9f12"
+  },
+  "tests": {
+    "files": 12,
+    "cases": 144,
+    "passed": 144,
+    "failed": 0,
+    "durationMs": 5971.9174,
+    "autoDiscoveryCases": 145,
+    "command": "node --test test/*.test.mjs"
+  },
+  "smoke": {
+    "tools": 8,
+    "routes": 1,
+    "command": "node test/smoke.mjs"
+  },
+  "host": {
+    "version": "0.14.5",
+    "baseUrl": "http://127.0.0.1:60990",
+    "profile": "http-visual-e2e",
+    "revision": 402,
+    "storeBytes": 448082,
+    "projects": 8,
+    "history": 58
+  },
+  "demo": {
+    "projectId": "p_208a48a51dd31e45",
+    "environmentId": "e_dfd45f4d66294ae2",
+    "targetBaseUrl": "http://127.0.0.1:28301"
+  },
+  "evidence": {
+    "normalRequestId": "r_0652f5903b510e08",
+    "normalResourceRequestId": "r_d6ba83f85622d253",
+    "credentialRequestId": "r_5bf67e9012952a53",
+    "slackRequestId": "r_153b916924990882",
+    "botRequestId": "r_ba6c43fc4a687bae",
+    "formHistoryId": "h_ba343fb012256864",
+    "botHistoryId": "h_c0779f9f07db24f5",
+    "traceHistoryId": "h_997907447f2dc070",
+    "sessionId": "session-e2e-0145",
+    "workspaceFormatVersion": 2,
+    "workspaceDigest": "1291260f2d26367e6dbb383cac7f2a6afab9c443625a21cbea1b603810ab9f4f",
+    "workspaceBytes": 22088,
+    "workspaceRequests": 20,
+    "reportBytes": 6334,
+    "reportHtmlBytes": 10494
+  },
+  "screenshots": [
+    {
+      "path": "docs/marketplace-live-0140.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 101810,
+      "sha256": "eb903c6d48b2d6ad98dcff9a6b23b8236d8b7017ac6014fdd4b04a1830ff4702",
+      "note": "0.14.0 panel reused; 0.14.1-0.14.5 changes are backend scope and redaction, visual unchanged"
+    },
+    {
+      "path": "docs/marketplace-live-0130-active.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 25914,
+      "sha256": "216271558674a7d67f85a2c663a54a700df039c3e76f5cab2b090db85e34c9fd",
+      "note": "live run panel reused"
+    }
+  ],
+  "checks": [
+    "PATCH /projects/:id applies sensitiveHeaders [x-trace], captureBodyBytes 4096 and maxHistory 250",
+    "ordinary resource paths stay readable in /state: /services/healthcheck and /v1/projects/01H8X9Y2Z3ABCDEF are not masked",
+    "credential URL userinfo and fragment are masked: https://user:pass@example.com/path#access_token=secret becomes https://***:***@example.com/path#access_token=***",
+    "Slack webhook and /bot<id>:<token> paths keep the host but mask the credential segments",
+    "urlencoded rows are sent as a=1&b=2 and create history h_ba343fb012256864",
+    "workspace export is byte-identical across two GETs and reports formatVersion 2 with a sha256 digest",
+    "exported normal paths stay exact while credential, Slack and bot requests keep the same masked forms as /state",
+    "path-masked history is flagged masked=true and POST /history/:id/replay returns 409 replay_needs_saved_request without sending",
+    "send to /trace fails the sensitive $.privateKey assertion and the Markdown report omits trace-header-secret, expected-private, pk-e2e5-secret and tok-e2e5-secret",
+    "Markdown report contains the evidence section; HTML report contains table and pre/code blocks",
+    "GET /evidence/report without projectId/sessionId returns 400 project_required",
+    "export CLI --out - matches the HTTP export byte for byte (22088 bytes, digest 1291260f...)",
+    "export CLI --help exits 0; without a project it exits 2 with project_required"
+  ],
+  "unitChecks": [
+    "normal /services/healthcheck, /v1/projects/<id> and 40-hex commit paths are not over-masked; Slack and bot credentials still are",
+    "userinfo and sensitive URL fragments are masked, while {{var}} placeholders and ordinary fragments stay intact",
+    "updating a request with its masked URL restores the raw credential instead of saving ***",
+    "http_visual_send tool recognizes {type:\"urlencoded\", raw:\"a=1&b=2\"} and sends real form rows",
+    "flow run/save require one project, cross-project requestId returns 400 request_project_mismatch, and an old cross-project flow step fails before sending",
+    "test list accepts all, run/report require one project, project=all/report returns 400 project_required and a foreign run report returns 404 run_project_mismatch",
+    "legacy http_visual_test actions return 400 deprecated_action without executing replay, promote or delete"
+  ],
+  "reproduction": [
+    "npm test",
+    "node build.mjs",
+    "node test/smoke.mjs",
+    "node bin/export-workspace.mjs --project p_208a48a51dd31e45 --out -"
+  ]
+}

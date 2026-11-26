@@ -162,7 +162,7 @@ function bodyFromArgs(args) {
     const source = args.form !== undefined
       ? args.form
       : (wrapped
-        ? (wrapper.form ?? wrapper.urlencoded ?? wrapper.formdata ?? wrapper.body)
+        ? (wrapper.form ?? wrapper.urlencoded ?? wrapper.formdata ?? wrapper.raw ?? wrapper.body)
         : args.body)
     let rows
     if (typeof source === 'string' && type === 'urlencoded') {
@@ -890,8 +890,9 @@ async function flowStepsFromArgs(args, store, projectId, context = {}) {
     if (requestId === null && raw.request !== null && typeof raw.request === 'object') {
       const inline = raw.request
       if (typeof inline.id === 'string' && inline.id !== '') {
-        const found = requests.find((request) => request.projectId === projectId && request.id === inline.id)
+        const found = requests.find((request) => request.id === inline.id)
         if (found === undefined) throw new StoreError('request_not_found', '步骤 ' + position + ' 引用的请求不存在: ' + inline.id, 404)
+        if (found.projectId !== projectId) throw new StoreError('request_project_mismatch', '步骤 ' + position + ' 引用的请求属于其他项目: ' + inline.id, 400, { step: position, requestId: found.id })
         requestId = found.id
       } else {
         if (typeof inline.url !== 'string' || inline.url.trim() === '') {
@@ -925,6 +926,9 @@ async function flowStepsFromArgs(args, store, projectId, context = {}) {
       }
     }
     if (requestId === null) throw new StoreError('request_required', '步骤 ' + position + ' 需要 requestId 或 request 对象', 400)
+    const owned = requests.find((request) => request.id === requestId)
+    if (owned === undefined) throw new StoreError('request_not_found', '步骤 ' + position + ' 引用的请求不存在: ' + requestId, 404, { step: position, requestId })
+    if (owned.projectId !== projectId) throw new StoreError('request_project_mismatch', '步骤 ' + position + ' 引用的请求属于其他项目: ' + requestId, 400, { step: position, requestId })
     assertAssertions(raw.assertions)
     steps.push({
       requestId,
@@ -955,7 +959,7 @@ function makeFlowTool(ctx) {
       properties: {
         action: { type: 'string', enum: ['run', 'save', 'list'], description: '默认 run' },
         flow: { type: 'string', description: '流程 id 或名称（run/save 更新时必填）' },
-        project: { type: 'string', description: '项目 id、项目名或工作区路径；省略时使用当前会话工作区' },
+        project: { type: 'string', description: '项目 id、项目名或工作区路径；省略时使用当前会话工作区。run/save 必须解析到一个项目，不能跨项目绑定请求；list 可显式 project=all' },
         name: { type: 'string', description: 'save 时的流程名称' },
         description: { type: 'string', description: 'save 时的流程说明' },
         steps: {
@@ -1000,6 +1004,12 @@ function makeFlowTool(ctx) {
         }
         if (action !== 'save' && project === null && explicitProject !== '') {
           return failure(new StoreError('project_not_found', '项目不存在: ' + explicitProject, 404))
+        }
+        // A flow belongs to one project. Never accept a missing/ambiguous scope
+        // for save or run: an empty projectId used to make raw requestId lookups
+        // global and allowed one workspace to bind or run another's request.
+        if (action !== 'list' && project === null) {
+          return failure(new StoreError('project_required', '流程 run/save 需要明确项目；请传 project=<id|名称|工作区>，或先用 http_visual_context 登记当前工作区', 400))
         }
         const projectId = project === null ? '' : project.id
         if (action === 'list') {
@@ -1303,7 +1313,7 @@ function makeHistoryTool(ctx) {
   return {
     name: 'http_visual_history',
     description:
-      '只读查看「接口台」的历史证据：action=get 读取一条完整证据（请求模板、响应样本、断言、环境与变量、bodySha256），action=list 按项目/关键词/来源/判定筛选，action=session 查看某个会话的证据。只读：不发送网络请求、不写 store、不产生 live 事件。需要重新发送时用 http_visual_send 或 http_visual_test action=replay，需要保存为可复用请求时用 http_visual_assets kind=request action=promote。',
+      '只读查看「接口台」的历史证据：action=get 读取一条完整证据（请求模板、响应样本、断言、环境与变量、bodySha256），action=list 按项目/关键词/来源/判定筛选，action=session 查看某个会话的证据。只读：不发送网络请求、不写 store、不产生 live 事件。需要重新发送时用 http_visual_send historyId=...，需要保存为可复用请求时用 http_visual_assets kind=request action=promote。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -1601,13 +1611,13 @@ function makeTestTool(ctx) {
   return {
     name: 'http_visual_test',
     description:
-      '运行和查看「接口台」的用例/套件测试。action=run 运行套件（select=all|failed|tag|case）或用例；list 列出最近运行；report 取 JSON 报告。默认 verbosity=summary 只返回计数与首个失败步骤，避免把完整响应体塞进上下文。历史证据改用 http_visual_history；请求/用例/套件的增删改、复跑与 promote 改用 http_visual_assets 与 http_visual_send（historyId）。旧 action（history/cases/suites/replay/promote/save_*/update_*/delete_*）从 0.14.0 起不再暴露，仍可调用以兼容旧脚本，0.15.0 移除。',
+      '运行和查看「接口台」的用例/套件测试。action=run 运行套件（select=all|failed|tag|case）或用例；list 列出最近运行；report 取 JSON 报告。默认 verbosity=summary 只返回计数与首个失败步骤，避免把完整响应体塞进上下文。历史证据改用 http_visual_history；请求/用例/套件的增删改、复跑与 promote 改用 http_visual_assets 与 http_visual_send（historyId）。旧 action（history/cases/suites/replay/promote/save_*/update_*/delete_*）从 0.14.0 起不再暴露，调用会返回 400 deprecated_action；请改用 http_visual_history / http_visual_assets / http_visual_send。',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
-        action: { type: 'string', enum: ['run', 'list', 'report'], description: '默认 run；旧 action 已不再暴露，请用 http_visual_history / http_visual_assets / http_visual_send' },
-        project: { type: 'string', description: '项目 id、项目名或工作区路径；省略时使用当前会话工作区' },
+        action: { type: 'string', enum: ['run', 'list', 'report'], description: '默认 run；旧 action 调用返回 400 deprecated_action，请用 http_visual_history / http_visual_assets / http_visual_send' },
+        project: { type: 'string', description: '项目 id、项目名或工作区路径；省略时使用当前会话工作区。run/report 必须解析到一个项目；list 可显式 project=all' },
         suite: { type: 'string', description: '套件 id、key 或名称（action=run）' },
         case: { type: 'string', description: '用例 id、key 或名称（action=run；与 suite 二选一）' },
         select: { type: 'string', enum: ['all', 'failed', 'tag', 'case'], description: '套件步骤选择，默认 all；case 只运行 caseId 指定的套件步骤' },
@@ -1655,139 +1665,21 @@ function makeTestTool(ctx) {
         const action = requested
         const cwd = await sessionCwd(ctx, exec)
         const store = loadStore()
-        const explicit = typeof args.project === 'string' && args.project.trim() !== '' ? args.project.trim() : ''
-        const project = explicit !== '' ? findProject(store, explicit) : (cwd !== '' ? findProject(store, cwd) : null)
+        // report/run must resolve one project; list may opt into project=all.
+        const project = resolveToolProject(store, args.project, cwd, { action: 'http_visual_test ' + action, allowAll: action === 'list' })
         const projectId = project === null ? '' : project.id
-        const input = args.input !== null && typeof args.input === 'object' && !Array.isArray(args.input) ? args.input : null
-        const assetId = typeof args.id === 'string' && args.id !== ''
-          ? args.id
-          : (typeof args.caseId === 'string' && args.caseId !== '' ? args.caseId : '')
-        if (action === 'replay') {
-          if (typeof args.historyId !== 'string' || args.historyId === '') return failure(new StoreError('history_id_required', 'action=replay 需要 historyId', 400))
-          const out = await replayHistory(args.historyId, {
-            source: 'agent',
-            sessionId: sessionIdOf(exec),
-            environment: typeof args.environment === 'string' ? args.environment : undefined,
-            confirm: args.confirm === true,
-            tool: 'http_visual_test',
-          })
-          const status = out.result && out.result.response ? out.result.response.status : null
-          const result = compactSendResult(out.result, { select: 'summary', maxBodyChars: 2000 })
-          return {
-            ok: out.result.ok === true,
-            historyId: out.historyId,
-            replay: out.replay,
-            result,
-            deprecated: 'http_visual_test action=replay 已弃用；请改用 http_visual_send historyId=' + args.historyId + '（支持 select/maxBodyChars/fields 预算）',
-            summary: '复跑 ' + args.historyId + ' · ' + (status === null ? '无响应' : 'HTTP ' + status) + ' · ' + (out.result.ok ? '通过' : '失败') + (out.replay.snapshot ? ' · 快照' : ' · 已保存请求'),
-          }
-        }
-        if (action === 'promote') {
-          if (typeof args.historyId !== 'string' || args.historyId === '') return failure(new StoreError('history_id_required', 'action=promote 需要 historyId', 400))
-          const out = await promoteHistory(args.historyId, { name: args.name })
-          return { ok: true, request: out.request, summary: '已保存请求 ' + out.request.id + ' ' + out.request.name }
-        }
-        if (action === 'save_case' || action === 'update_case' || action === 'delete_case') {
-          if (action === 'save_case') {
-            if (input === null) return failure(new StoreError('input_required', 'save_case 需要 input 对象', 400))
-            const out = await createCase({ projectRef: projectId || explicit, cwd: cwd || undefined, input, sessionId: sessionIdOf(exec) })
-            return { ok: true, case: out.case, summary: '已创建用例 ' + out.case.id + ' ' + out.case.name }
-          }
-          if (assetId === '') return failure(new StoreError('case_id_required', 'update_case/delete_case 需要 id', 400))
-          if (action === 'update_case') {
-            if (input === null) return failure(new StoreError('input_required', 'update_case 需要 input 对象', 400))
-            const out = await updateCase(assetId, input)
-            return { ok: true, case: out.case, summary: '已更新用例 ' + out.case.id + ' ' + out.case.name }
-          }
-          if (args.confirm !== true) {
-            return failure(new StoreError('confirm_required', 'delete_case 需要 confirm=true；删除会从引用它的套件步骤中移除该用例', 400, { caseId: assetId }))
-          }
-          const out = await deleteCase(assetId)
-          const affected = Array.isArray(out.affectedSuites) ? out.affectedSuites : []
-          const disabled = affected.reduce((count, suite) => count + (suite.steps || []).filter((step) => step.disabled).length, 0)
-          return {
-            ok: true,
-            deleted: out.deleted,
-            affectedSuites: affected,
-            summary: '已删除用例 ' + out.deleted + (affected.length > 0 ? '；已从 ' + affected.map((item) => item.name).join('、') + ' 的步骤中移除引用' + (disabled > 0 ? '，并禁用 ' + disabled + ' 个没有 requestId 的步骤' : '') : ''),
-          }
-        }
-        if (action === 'save_suite' || action === 'update_suite' || action === 'delete_suite') {
-          if (action === 'save_suite') {
-            if (input === null) return failure(new StoreError('input_required', 'save_suite 需要 input 对象', 400))
-            const out = await createSuite({ projectRef: projectId || explicit, cwd: cwd || undefined, input, sessionId: sessionIdOf(exec) })
-            return { ok: true, suite: out.suite, summary: '已创建套件 ' + out.suite.id + ' ' + out.suite.name }
-          }
-          if (assetId === '') return failure(new StoreError('suite_id_required', 'update_suite/delete_suite 需要 id', 400))
-          if (action === 'update_suite') {
-            if (input === null) return failure(new StoreError('input_required', 'update_suite 需要 input 对象', 400))
-            const out = await updateSuite(assetId, input)
-            return { ok: true, suite: out.suite, summary: '已更新套件 ' + out.suite.id + ' ' + out.suite.name }
-          }
-          if (args.confirm !== true) {
-            return failure(new StoreError('confirm_required', 'delete_suite 需要 confirm=true；删除套件会连带删除其运行记录', 400, { suiteId: assetId }))
-          }
-          const out = await deleteSuite(assetId)
-          return { ok: true, deleted: out.deleted, summary: '已删除套件 ' + out.deleted }
-        }
         if (action === 'list') {
           const runs = listRuns({ projectId, limit: Math.max(1, Math.min(Number(args.limit) || 10, 50)) })
           const lines = ['最近运行（' + runs.length + '）']
           for (const run of runs) lines.push('- ' + run.id + ' ' + run.status + ' · ' + run.stepCount + ' 步 · ' + run.passedSteps + ' 通过 · ' + String(run.startedAt || ''))
           return { ok: true, runs, summary: lines.join('\n') }
         }
-        if (action === 'history') {
-          const limit = Math.max(1, Math.min(Number(args.limit) || 20, 100))
-          const needle = String(args.q || '').trim().toLowerCase()
-          const rows = loadStore().history
-            .filter((item) => projectId === '' || item.projectId === projectId)
-            .filter((item) => needle === '' || [item.id, item.callId, item.requestId, item.url, item.method, item.request && item.request.name, item.status].join(' ').toLowerCase().includes(needle))
-            .slice()
-            .reverse()
-            .slice(0, limit)
-            .map((item) => {
-              const entry = publicHistory(item, store)
-              // Discovery must stay cheap: the request/response bodies can be
-              // megabytes, and callers only need the ids to replay or promote.
-              return {
-                id: entry.id,
-                projectId: entry.projectId,
-                requestId: entry.requestId,
-                callId: entry.callId,
-                createdAt: entry.createdAt,
-                source: entry.source,
-                sessionId: entry.sessionId,
-                method: entry.method,
-                url: entry.url,
-                status: entry.status,
-                ms: entry.ms,
-                size: entry.size,
-                ok: entry.ok,
-                verdict: entry.verdict,
-                expectedHttpFailure: entry.expectedHttpFailure,
-                error: entry.error,
-                request: entry.request ? { name: entry.request.name } : null,
-                environment: entry.environment,
-                variables: entry.variables,
-                secretKeys: entry.secretKeys,
-                masked: entry.masked,
-              }
-            })
-          const lines = ['最近历史（' + rows.length + '）']
-          for (const row of rows) lines.push('- ' + row.id + ' ' + row.method + ' ' + (row.request && row.request.name || '') + ' · ' + (row.status === null ? '无响应' : row.status) + ' · ' + (row.verdict || ''))
-          return { ok: true, history: rows, summary: lines.join('\n') }
-        }
-        if (action === 'cases') {
-          const rows = listCases(projectId, String(args.q || ''), Math.max(1, Math.min(Number(args.limit) || 50, 200)))
-          return { ok: true, cases: rows, summary: '用例（' + rows.length + '）\n' + rows.map((row) => '- ' + row.id + ' ' + row.name).join('\n') }
-        }
-        if (action === 'suites') {
-          const rows = listSuites(projectId, String(args.q || ''), Math.max(1, Math.min(Number(args.limit) || 50, 200)))
-          return { ok: true, suites: rows, summary: '套件（' + rows.length + '）\n' + rows.map((row) => '- ' + row.id + ' ' + row.name).join('\n') }
-        }
         if (action === 'report') {
           if (typeof args.runId !== 'string' || args.runId === '') return failure(new StoreError('run_id_required', 'action=report 需要 runId', 400))
           const report = getRunReport(args.runId)
+          if (project === null || report.run.projectId !== project.id) {
+            return failure(new StoreError('run_project_mismatch', '运行记录属于其他项目: ' + args.runId, 404))
+          }
           return { ok: true, report, summary: '报告 ' + report.run.id + ': ' + report.run.status + ' · ' + report.summary.stepCount + ' 步' }
         }
         const verbosity = args.verbosity === 'failures' || args.verbosity === 'full' ? args.verbosity : 'summary'
@@ -1806,7 +1698,7 @@ function makeTestTool(ctx) {
           }
           const needle = args.suite.trim().toLowerCase()
           const found = listSuites(projectId, '', 200).find((item) => item.id === args.suite || (item.key || '').toLowerCase() === needle || item.name.toLowerCase() === needle)
-          if (found === undefined) return failure(new StoreError('suite_not_found', '套件不存在: ' + args.suite + '；可先用 action=save_suite 创建，或用 http_visual_flow 运行流程', 404))
+          if (found === undefined) return failure(new StoreError('suite_not_found', '套件不存在: ' + args.suite + '；可先用 http_visual_assets kind=suite action=save 创建，或用 http_visual_flow 运行流程', 404))
           out = await runSuite({
             suiteId: found.id,
             select: args.select,

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.5 - 2026-11-26
+
+- URL 脱敏改为只命中真实凭据：普通资源路径（如 `/services/healthcheck`、`/v1/projects/<id>`、40 位 commit id）保持可读；Slack webhook、`/bot<id>:<token>`、URL 用户名/密码与 `#access_token=` 片段仍打码，模板变量 `{{var}}` 保留。
+- 历史 `masked` 现在覆盖路径/用户名/片段打码：这类快照复跑返回 409 `replay_needs_saved_request`，不再静默使用 `***`；更新请求时若提交的是服务端生成的掩码 URL，会还原原始 URL。
+- `http_visual_flow` 的 run/save 必须解析到一个项目，跨项目 requestId 返回 400 `request_project_mismatch`；旧流程里的跨项目步骤在发送前直接失败。`http_visual_test` 的 list 可用 all，run/report 必须有明确项目，report 校验 run 的项目归属（404 `run_project_mismatch`），项目名写错返回 404 而不是静默全局。
+- 旧 `http_visual_test` action 的死代码分支删除；工具层 `{type:"urlencoded",raw:"a=1&b=2"}` 能解析成表单行发送，不再得到空 body。
+- 144 tests（`node --test` 自动发现 145），bundle 269800 bytes / sha256 `175a329c6171227b5d4ac58e573571762b5867ec19097717bd411cd218bd9f12`。
+
 ## 0.14.4 - 2026-11-26
 
 - URL 路径凭据也进入脱敏：/services/<workspace>/<channel>/<token> 这类 Slack webhook、/bot<id>:<token>/...、长随机段在 /state、证据报告与工作区导出中保留主机但打码路径；项目 sensitiveHeaders 之外的自定义敏感 query 名也参与导出打码。

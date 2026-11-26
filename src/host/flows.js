@@ -550,6 +550,19 @@ async function executeFlow(options) {
     const step = flow.steps[index]
     const request = step.requestId === null ? null : findRequest(store, step.requestId)
     const label = step.name || (request === null ? '未绑定请求' : request.name)
+    if (request !== null && request.projectId !== project.id) {
+      failed = true
+      pushStep({
+        index, stepId: step.id, requestId: step.requestId, caseId: step.caseId || null,
+        ...rowFields(step), name: label,
+        method: request.method, url: redactUrl(request.url, extraSensitive), skipped: false, ok: false, queued: false, phase: 'failed', status: null, ms: 0, size: 0,
+        assertions: { passed: 0, total: 0, results: [] }, extract: {},
+        error: { code: 'request_project_mismatch', message: '步骤引用的请求属于其他项目: ' + request.id },
+        warnings: [], request: null, response: null, startedAt: nowIso(), finishedAt: nowIso(),
+      })
+      if (stop) break
+      continue
+    }
     if (signal && signal.aborted) {
       aborted = true
       failed = true

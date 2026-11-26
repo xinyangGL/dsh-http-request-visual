@@ -613,6 +613,22 @@ test('runFlow reports request_not_found and disabled steps are skipped', async (
   assert.equal(out.run.steps[0].error.code, 'request_not_found')
   assert.equal(out.run.steps[0].requestId, 'r_missing')
 
+  const foreignProject = (await service.ensureProjectByCwd(path.join(workspace, 'foreign-flow'))).project
+  const foreignRequest = (await service.createRequest({
+    projectRef: foreignProject.id,
+    input: { name: 'Foreign request', method: 'GET', url: targetBase + '/token' },
+  })).request
+  const legacy = await flows.createFlow({ projectRef: project.id, input: { name: '旧跨项目流程', steps: [{ requestId: plainRequest.id }] } })
+  await store.mutate((draft) => {
+    const flow = draft.flows.find((item) => item.id === legacy.flow.id)
+    flow.steps[0].requestId = foreignRequest.id
+    return {}
+  }, { domains: ['flows'], projectId: project.id })
+  const blocked = await flows.runFlow({ flowId: legacy.flow.id })
+  assert.equal(blocked.run.status, 'failed')
+  assert.equal(blocked.run.steps[0].error.code, 'request_project_mismatch')
+  assert.equal(blocked.run.steps[0].status, null)
+
   const skipped = await flows.createFlow({
     projectRef: project.id,
     input: {

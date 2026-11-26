@@ -1,5 +1,13 @@
 # 路线图
 
+## 0.14.5（已发布）
+
+- [x] URL 路径脱敏只命中真实凭据，普通 `/services/healthcheck`、`/v1/projects/<id>` 与 commit id 不再被误伤；用户名/密码与敏感 fragment 也打码
+- [x] 路径/用户名/片段打码的历史标记 `masked=true`，复跑返回 409；更新时掩码 URL 可还原原值
+- [x] flow run/save 与 test run/report 强制项目范围，跨项目 requestId/报告返回 400/404，旧跨项目流程步骤发送前失败
+- [x] 旧 `http_visual_test` action 死分支删除；工具层 urlencoded wrapper `raw` 可解析成表单行
+- [x] 144 用例（自动发现 145）；docs/e2e/0.14.5.json
+
 ## 0.14.4（已发布）
 
 - [x] URL 路径凭据（Slack webhook、bot token、长随机段）在 /state、报告与导出中打码；自定义敏感 query 名参与导出

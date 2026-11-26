@@ -182,6 +182,22 @@ test('public projections mask secrets but raw storage keeps them', async () => {
   assert.equal(stored.variables.find((item) => item.key === 'apiKey').value, 'secret-value')
 })
 
+test('URL redaction masks credentials without breaking normal resource paths', async () => {
+  const util = await import('../src/host/util.js')
+  assert.equal(util.redactUrl('https://example.com/services/healthcheck'), 'https://example.com/services/healthcheck')
+  assert.equal(util.redactUrl('https://example.com/v1/projects/01H8X9Y2Z3ABCDEF'), 'https://example.com/v1/projects/01H8X9Y2Z3ABCDEF')
+  assert.equal(util.redactUrl('https://example.com/commits/0123456789abcdef0123456789abcdef01234567'), 'https://example.com/commits/0123456789abcdef0123456789abcdef01234567')
+  assert.equal(util.redactUrl('https://user:pass@example.com/path'), 'https://***:***@example.com/path')
+  assert.equal(util.redactUrl('https://example.com/cb#access_token=secret&state=ok'), 'https://example.com/cb#access_token=***&state=ok')
+  assert.equal(util.redactUrl('https://example.com/docs#section'), 'https://example.com/docs#section')
+  assert.equal(util.redactUrlTemplate('https://example.com/cb#access_token={{token}}'), 'https://example.com/cb#access_token={{token}}')
+  assert.equal(
+    util.redactUrl('https://hooks.slack.com/services/' + 'T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX'),
+    'https://hooks.slack.com/services/***/***/***',
+  )
+  assert.equal(util.redactUrl('https://example.com/bot123456:route-secret/send'), 'https://example.com/bot***/send')
+})
+
 test('masked header templates survive a request update round-trip', async () => {
   const current = store.loadStore({ reload: true })
   const project = current.projects[0]
@@ -203,6 +219,23 @@ test('masked header templates survive a request update round-trip', async () => 
   assert.equal(stillMasked.value, '***{{token}}')
   const raw = store.loadStore({ reload: true }).requests.find((item) => item.id === created.request.id)
   assert.equal(raw.headers.find((item) => item.key.toLowerCase() === 'x-token').value, 'prefix-{{token}}')
+})
+
+test('masked URL round-trip restores the stored credential', async () => {
+  const current = store.loadStore({ reload: true })
+  const project = current.projects[0]
+  const created = await service.createRequest({
+    projectRef: project.id,
+    input: { name: 'URL credential round-trip', url: 'https://user:pass@example.com/path#access_token=secret' },
+  })
+  assert.match(created.request.url, /\*\*\*:\*\*\*@example\.com\/path#access_token=\*\*\*/)
+  const updated = await service.updateRequest(created.request.id, {
+    url: created.request.url,
+    baseRev: created.request.rev,
+  })
+  assert.match(updated.request.url, /#access_token=\*\*\*/)
+  const raw = store.loadStore({ reload: true }).requests.find((item) => item.id === created.request.id)
+  assert.equal(raw.url, 'https://user:pass@example.com/path#access_token=secret')
 })
 
 test('publicRun masks x-auth names in variables, urls and extract', () => {

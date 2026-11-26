@@ -987,6 +987,21 @@ test('workspace export redacts bodies and project deletion cascades assets', asy
     body: { projectId, name: 'Bot path', method: 'GET', url: targetBase + '/bot123456:route-secret/send' },
   })
   assert.equal(botPath.status, 200)
+  const normalPath = await call('/requests', {
+    method: 'POST',
+    body: { projectId, name: 'Normal path', method: 'GET', url: targetBase + '/services/healthcheck' },
+  })
+  assert.equal(normalPath.status, 200)
+  const normalId = await call('/requests', {
+    method: 'POST',
+    body: { projectId, name: 'Normal resource id', method: 'GET', url: targetBase + '/v1/projects/01H8X9Y2Z3ABCDEF' },
+  })
+  assert.equal(normalId.status, 200)
+  const credentialUrl = await call('/requests', {
+    method: 'POST',
+    body: { projectId, name: 'Credential URL', method: 'GET', url: 'https://user:pass@example.com/path#access_token=secret' },
+  })
+  assert.equal(credentialUrl.status, 200)
 
   const exported = await call('/workspace/export?projectId=' + projectId)
   const pack = JSON.parse(exported.text)
@@ -1019,6 +1034,14 @@ test('workspace export redacts bodies and project deletion cascades assets', asy
   const botOut = pack.requests.find((item) => item.id === botPath.json.request.id)
   assert.equal(botOut.url.includes('route-secret'), false)
   assert.match(botOut.url, /bot\*\*\*\//)
+  const normalOut = pack.requests.find((item) => item.id === normalPath.json.request.id)
+  assert.equal(normalOut.url, targetBase + '/services/healthcheck')
+  const normalIdOut = pack.requests.find((item) => item.id === normalId.json.request.id)
+  assert.equal(normalIdOut.url, targetBase + '/v1/projects/01H8X9Y2Z3ABCDEF')
+  const credentialOut = pack.requests.find((item) => item.id === credentialUrl.json.request.id)
+  assert.equal(credentialOut.url.includes('user:pass'), false)
+  assert.equal(credentialOut.url.includes('secret'), false)
+  assert.match(credentialOut.url, /\*\*\*:\*\*\*@example\.com\/path#access_token=\*\*\*/)
 
   await performSend({
     projectRef: projectId,
@@ -1056,6 +1079,10 @@ test('workspace export redacts bodies and project deletion cascades assets', asy
   assert.equal(stateEntry.request.url.includes('state-query-secret'), false)
   assert.equal(stateEntry.url.includes('state-query-secret'), false)
   assert.match(stateEntry.request.url, /bot\*\*\*\//)
+  assert.equal(stateEntry.masked, true)
+  const replayMaskedPath = await call('/history/' + botSend.json.historyId + '/replay', { method: 'POST', body: {} })
+  assert.equal(replayMaskedPath.status, 409)
+  assert.equal(replayMaskedPath.json.code, 'replay_needs_saved_request')
   const traceState = state.json.state.history.find((item) => item.request.url.endsWith('/trace'))
   assert.equal(traceState.request.assertions[1].expected, '***')
   assert.equal(traceState.assertions.results[1].expected, '***')
