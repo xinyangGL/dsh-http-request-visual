@@ -621,6 +621,8 @@ export function publicFlow(flow) {
 export function publicRunSummary(run) {
   if (!isObject(run)) return run
   const steps = Array.isArray(run.steps) ? run.steps : []
+  const disabled = steps.filter((step) => step.skipped === true && step.reason === 'disabled')
+  const skipped = steps.filter((step) => step.skipped === true && step.reason !== 'disabled')
   const executed = steps.filter((step) => step.queued !== true && step.skipped !== true && step.notRun !== true && step.cancelled !== true)
   return {
     id: run.id,
@@ -640,12 +642,13 @@ export function publicRunSummary(run) {
     startedAt: run.startedAt,
     finishedAt: run.finishedAt,
     ms: run.ms,
-    stepCount: steps.length,
+    stepCount: steps.length - disabled.length,
+    disabledSteps: disabled.length,
     queuedSteps: steps.filter((step) => step.queued === true).length,
     executedSteps: executed.length,
     passedSteps: executed.filter((step) => step.ok === true).length,
     failedSteps: executed.filter((step) => step.ok !== true).length,
-    skippedSteps: steps.filter((step) => step.skipped === true).length,
+    skippedSteps: skipped.length,
     notRunSteps: steps.filter((step) => step.notRun === true).length,
     cancelledSteps: steps.filter((step) => step.cancelled === true).length,
     error: run.error === null || run.error === undefined ? null : run.error,

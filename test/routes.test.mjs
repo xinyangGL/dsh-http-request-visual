@@ -34,7 +34,7 @@ const targetBase = 'http://127.0.0.1:' + targetPort
 
 const { createHandler } = await import('../src/host/routes.js')
 const { performSend } = await import('../src/host/service.js')
-const { mutate } = await import('../src/host/store.js')
+const { loadStore, mutate } = await import('../src/host/store.js')
 const plugin = http.createServer(createHandler({ version: '0.0.0-test' }))
 await new Promise((resolve) => plugin.listen(0, '127.0.0.1', resolve))
 const base = 'http://127.0.0.1:' + plugin.address().port
@@ -737,6 +737,30 @@ test('history replay reuses saved requests and falls back to snapshots', async (
   const legacyPromote = await call('/history/' + legacySent.historyId + '/promote', { method: 'POST', body: { name: 'legacy' } })
   assert.equal(legacyPromote.status, 409)
   assert.equal(legacyPromote.json.code, 'promote_masked_snapshot')
+
+  const literalOnly = await performSend({
+    projectRef: projectId,
+    source: 'panel',
+    request: {
+      name: 'Literal only',
+      method: 'GET',
+      url: targetBase + '/json?token=plain-query&page=2',
+      headers: [{ key: 'Authorization', value: 'Bearer plain-header', enabled: true }],
+      params: [{ key: 'api_key', value: 'plain-param', enabled: true }],
+      auth: { type: 'bearer', token: 'plain-auth-token' },
+      assertions: [{ type: 'status', op: 'eq', expected: '200' }],
+    },
+  })
+  const rawEntry = loadStore({ reload: true }).history.find((item) => item.id === literalOnly.historyId)
+  assert.equal(rawEntry.masked, true)
+  assert.equal(rawEntry.request.headers.find((row) => row.key === 'Authorization').value, '***')
+  assert.match(rawEntry.request.url, /token=\*\*\*/)
+  assert.match(rawEntry.request.url, /page=2/)
+  assert.equal(rawEntry.request.params.find((row) => row.key === 'api_key').value, '***')
+  assert.equal(rawEntry.request.auth.token, '***')
+  const literalReplay = await call('/history/' + literalOnly.historyId + '/replay', { method: 'POST', body: {} })
+  assert.equal(literalReplay.status, 409)
+  assert.equal(literalReplay.json.code, 'replay_needs_saved_request')
 
   const missing = await call('/history/h_missing/replay', { method: 'POST', body: {} })
   assert.equal(missing.status, 404)

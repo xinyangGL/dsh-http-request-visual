@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.12.4 - 2026-11-26
+
+- History masking at write time: literal Authorization/Cookie/x-api-key
+  headers, sensitive query values and auth fields are replaced with `***`
+  before the snapshot is stored, while `{{var}}` placeholders survive so
+  variable-based templates stay promotable. Saved request templates keep
+  their values for faithful replay; read projections still mask them.
+- Case guard: `createCase` rejects a `requestId` from another project with
+  400 `request_project_mismatch`.
+- Honest empty replays: a history without a request template returns 409
+  `replay_snapshot_unavailable` (or `promote_snapshot_unavailable` on
+  promote) instead of pretending to replay.
+- Suite selectors: `select=failed` without any run returns 400
+  `no_failed_history`, and a last run with no failures returns 400
+  `no_failed_steps`.
+- Run counts: disabled steps are reported separately and no longer inflate
+  `stepCount` or `skippedSteps`.
+- Tests: 127 cases across 12 files. Bundle: 266261 bytes, sha256
+  991c08e4596ecb568fbaa849c82b82acdef10f57b7f638e78618abe76b254225.
+
 ## 0.12.3 - 2026-11-26
 
 - Promote guard: a history snapshot whose raw template still contains masked

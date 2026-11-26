@@ -141,6 +141,14 @@ test('context and test tools use the same assets and run engine', async () => {
   }, exec)
   assert.equal(saved.ok, true)
 
+  await assert.rejects(
+    createCase({
+      projectRef: path.join(root, 'other-workspace'),
+      input: { key: 'cross-project', name: 'Cross project', requestId: saved.request.id },
+    }),
+    (error) => error.code === 'request_project_mismatch',
+  )
+
   const createdCase = await createCase({
     projectRef: workspace,
     input: {
@@ -173,6 +181,13 @@ test('context and test tools use the same assets and run engine', async () => {
   assert.match(context.text, /Tool suite/)
 
   const testTool = tools.get('http_visual_test')
+  const neverRun = await createSuite({
+    projectRef: workspace,
+    input: { key: 'never-run', name: 'Never run suite', steps: [{ caseId, enabled: true }] },
+  })
+  const noHistory = await testTool.execute({ project: workspace, suite: neverRun.suite.id, select: 'failed' }, exec)
+  assert.equal(noHistory.ok, false)
+  assert.equal(noHistory.code, 'no_failed_history')
   const run = await testTool.execute({ project: workspace, suite: suiteId, verbosity: 'summary' }, exec)
   assert.equal(run.ok, true)
   assert.equal(run.status, 'passed')
@@ -180,6 +195,10 @@ test('context and test tools use the same assets and run engine', async () => {
   assert.equal(run.counts.passed, 1)
   assert.equal(run.failedStep, null)
   assert.equal(run.run.steps, undefined)
+
+  const noFailed = await testTool.execute({ project: workspace, suite: suiteId, select: 'failed' }, exec)
+  assert.equal(noFailed.ok, false)
+  assert.equal(noFailed.code, 'no_failed_steps')
 
   const failures = await testTool.execute({ project: workspace, suite: suiteId, verbosity: 'full' }, exec)
   assert.equal(failures.ok, true)

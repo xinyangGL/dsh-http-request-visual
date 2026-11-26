@@ -1,5 +1,14 @@
 # 路线图
 
+## 0.12.4（已发布）
+
+- [x] 历史快照写入前打码明文 Authorization/query/auth（保留 `{{var}}`），已保存请求模板保留原值，读取接口继续打码；README 区分两者
+- [x] 跨项目 `requestId` 建用例返回 400 `request_project_mismatch`
+- [x] 无请求模板的历史复跑/保存返回 409 `replay_snapshot_unavailable` / `promote_snapshot_unavailable`
+- [x] `select=failed` 无运行记录返回 400 `no_failed_history`，上次无失败返回 400 `no_failed_steps`
+- [x] 禁用步骤不再计入 `stepCount`/`skippedSteps`，新增 `disabledSteps`
+- [x] 127 用例、0.12.4 文档与发布包
+
 ## 0.12.3（已发布）
 
 - [x] promote 防残缺：原始模板仍含打码值时返回 409 `promote_masked_snapshot`（附 secretKeys），不再保存会复跑 `***` 的请求；变量型 `Bearer {{token}}` 仍可保存

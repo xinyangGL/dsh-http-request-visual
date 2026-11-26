@@ -2,7 +2,7 @@
 
 六个工具都在插件 `apply()` 时注册；每个工具声明 `parameters`（JSON Schema）与 `output.schema`，`render` 返回一段文本摘要供模型直接阅读。
 
-agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_test`（run）时，宿主还会发布只含元数据的 live 事件；0.12.2 起历史还会记录本次使用的环境、非密变量与脱敏标记，复跑按这份 provenance 还原；DSH 客户端据此自动展开原生右侧栏的「实时接口」页签，默认按当前会话过滤，也可在面板切到全部会话。flow 的 `run.start`/`run.step`/`run.end` 与单请求事件走同一条 feed。事件不保存正文、请求头或密钥，URL 在进入 feed 前脱敏；这是展示层，不改变工具返回或运行引擎。0.9.0 起面板还显示实时通道状态与「当前」调用耗时；清空后可在 8 秒内撤销，宿主通过 `POST /live/undo` 恢复内存事件。0.10.0 起单请求的 start/end 事件与工具返回都带 `callId`，end 在历史写入成功后发布并带 `historyId` 与 `persisted:true`；写入失败发 `persisted:false` 与 `history_write_failed`。流程的 `run.end` 同样带 `persisted`。0.11.0 起面板可在「历史」页签按 `callId`/`requestId`/会话回查已落库调用，打开详情抽屉或导出证据 JSON（`GET /evidence`）；这只是同一批事件的展示与导出，不新增 agent 工具，也不改变工具返回。0.12.0 起历史搜索改由服务端执行（`GET /history?q=`，覆盖 URL、名称、方法、状态与证据 id），详情抽屉可直接「复跑这条请求」（`POST /history/:id/replay`：优先复用已保存请求，请求缺失时用历史里的脱敏快照），复跑结果写入新的历史条目；这仍是面板能力，不新增 agent 工具。
+agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_test`（run）时，宿主还会发布只含元数据的 live 事件；0.12.2 起历史还会记录本次使用的环境、非密变量与脱敏标记，复跑按这份 provenance 还原；DSH 客户端据此自动展开原生右侧栏的「实时接口」页签，默认按当前会话过滤，也可在面板切到全部会话。flow 的 `run.start`/`run.step`/`run.end` 与单请求事件走同一条 feed。事件不保存正文、请求头或密钥，URL 在进入 feed 前脱敏；这是展示层，不改变工具返回或运行引擎。0.9.0 起面板还显示实时通道状态与「当前」调用耗时；清空后可在 8 秒内撤销，宿主通过 `POST /live/undo` 恢复内存事件。0.10.0 起单请求的 start/end 事件与工具返回都带 `callId`，end 在历史写入成功后发布并带 `historyId` 与 `persisted:true`；写入失败发 `persisted:false` 与 `history_write_failed`。流程的 `run.end` 同样带 `persisted`。0.11.0 起面板可在「历史」页签按 `callId`/`requestId`/会话回查已落库调用，打开详情抽屉或导出证据 JSON（`GET /evidence`）；这只是同一批事件的展示与导出，不新增 agent 工具，也不改变工具返回。0.12.0 起历史搜索改由服务端执行（`GET /history?q=`，覆盖 URL、名称、方法、状态与证据 id），详情抽屉可直接「复跑这条请求」（`POST /history/:id/replay`：优先复用已保存请求，请求缺失时用历史里的脱敏快照），复跑结果写入新的历史条目。0.12.4 起历史快照在写入时即打码字面 Authorization/query/auth 并保留 `{{var}}`；无请求模板的历史复跑/保存返回 409 `replay_snapshot_unavailable` / `promote_snapshot_unavailable`，不再假装能复现。
 
 ## http_visual_send
 
@@ -194,13 +194,14 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 ```
 
 - `action=report` 返回 JSON 报告 schemaVersion 1，含运行、项目、步骤（带 `rowId` / `rowName`）、断言、提取与变量，以及 `baseline` / `comparison` / `flake` 对比信息。
-- `action=replay` 调 `POST /history/:id/replay` 的同一实现，按历史 provenance 复跑并返回新 `callId`/`historyId` 与 `replay`；环境变更且用过 secret 时默认 409，传 `confirm:true` 可按当前值继续。
-- `action=promote` 把历史转成已保存请求，并把该历史链到新请求（返回 `request` 与 `historyId`）；如果原始模板仍含打码值，返回 409 `promote_masked_snapshot` 并列出 `secretKeys`，避免保存一个会复跑 `***` 的请求。
+- `action=replay` 调 `POST /history/:id/replay` 的同一实现，按历史 provenance 复跑并返回新 `callId`/`historyId` 与 `replay`；环境变更且用过 secret 时默认 409，传 `confirm:true` 可按当前值继续；没有请求模板的历史返回 409 `replay_snapshot_unavailable`。
+- `action=promote` 把历史转成已保存请求，并把该历史链到新请求（返回 `request` 与 `historyId`）；如果原始模板仍含打码值，返回 409 `promote_masked_snapshot` 并列出 `secretKeys`，避免保存一个会复跑 `***` 的请求；历史完全没有请求模板时返回 409 `promote_snapshot_unavailable`。
 - `action=history` 列出最近历史（可按 `q` 过滤），只返回 id/url/status/verdict/环境/变量等元数据，不含请求/响应正文，便于在会话之间找到 `historyId` 再 replay/promote；`cases`/`suites` 列出当前项目的用例与套件。
 - `save_case` 必须带一个真实 `requestId`，否则 400 `request_id_required`；`save_suite` 的步骤可引用 `caseId` 或 `requestId`。
 - `delete_case`/`delete_suite` 必须显式 `confirm:true`；删用例会从引用它的套件步骤中移除该用例，并在 `affectedSuites` 中列出受影响的套件；没有 `requestId` 的步骤会被禁用（避免套件运行时以空请求失败），仍有请求的步骤保持启用但失去用例断言，`affectedSuites[].steps` 会标明 `disabled`/`keptRequest`。
 - 目标不存在：404 `case_not_found` / `suite_not_found`，消息会提示先用 `action=save_case` / `save_suite` 创建，或用 `http_visual_flow` 运行流程；未给目标：400 `target_required`。
-- `select=case` 缺 `caseId` 返回 400 `case_id_required`；`select=tag` 缺 `tag` 返回 400 `tag_required`。
+- `select=case` 缺 `caseId` 返回 400 `case_id_required`；`select=tag` 缺 `tag` 返回 400 `tag_required`。`select=failed` 在套件从未运行过时返回 400 `no_failed_history`，上次运行没有失败步骤时返回 400 `no_failed_steps`。
+- `save_case` 的 `requestId` 必须属于当前项目，跨项目返回 400 `request_project_mismatch`。
 
 ## CLI：dsh-http-visual-run-suite
 

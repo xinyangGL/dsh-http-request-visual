@@ -1065,11 +1065,27 @@ function buildSuiteFlow(store, suite, options = {}) {
   const totalSteps = steps.length
   if (options.select === 'failed') {
     const latest = latestSuiteRun(store, suite.id, { authoritative: true, enabledSteps: totalSteps })
-    const failedStepIds = new Set((latest && Array.isArray(latest.steps) ? latest.steps : [])
+    if (latest === null) {
+      throw new StoreError(
+        'no_failed_history',
+        '套件还没有运行记录，无法只跑失败步骤；请先运行一次完整套件',
+        400,
+        { suiteId: suite.id, remedy: '先运行一次完整套件' },
+      )
+    }
+    const failedStepIds = new Set((Array.isArray(latest.steps) ? latest.steps : [])
       .filter((step) => step.ok === false && step.notRun !== true && step.cancelled !== true && step.skipped !== true)
       .map((step) => step.stepId)
       .filter((stepId) => typeof stepId === 'string' && stepId !== ''))
     steps = steps.filter((step) => failedStepIds.has(step.id))
+    if (steps.length === 0) {
+      throw new StoreError(
+        'no_failed_steps',
+        '上一次运行没有失败步骤，不需要只跑失败步骤；可直接运行全部步骤',
+        400,
+        { suiteId: suite.id, runId: latest.id, remedy: '运行全部步骤' },
+      )
+    }
   }
   if (selectedCaseId !== '') {
     steps = steps.filter((step) => step.caseId === selectedCaseId || step.requestId === selectedCaseId)

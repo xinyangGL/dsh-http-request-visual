@@ -206,6 +206,43 @@ export function redactUrl(value) {
   return base + '?' + parts.join('&') + hash
 }
 
+// Same idea as redactUrl, but preserves {{variable}} placeholders so a history
+// template can still be edited and promoted when the credential is a variable.
+// Literal credential text is replaced with ***; the caller uses the returned
+// string unchanged to detect whether anything was actually masked.
+export function redactUrlTemplate(value) {
+  const text = str(value, '')
+  if (text === '') return text
+  const hashIndex = text.indexOf('#')
+  const beforeHash = hashIndex >= 0 ? text.slice(0, hashIndex) : text
+  const hash = hashIndex >= 0 ? text.slice(hashIndex) : ''
+  const queryIndex = beforeHash.indexOf('?')
+  if (queryIndex < 0) return text
+  const base = beforeHash.slice(0, queryIndex)
+  const query = beforeHash.slice(queryIndex + 1)
+  let changed = false
+  const parts = query.split('&').map((part) => {
+    if (part === '') return part
+    const eq = part.indexOf('=')
+    if (eq < 0) return part
+    const rawName = part.slice(0, eq)
+    const rawValue = part.slice(eq + 1)
+    if (rawValue === '') return part
+    let name = rawName
+    try {
+      name = decodeURIComponent(rawName.replace(/\+/g, ' '))
+    } catch {
+      name = rawName
+    }
+    if (!isSensitiveName(name)) return part
+    const redacted = redactHeaderValue(rawValue)
+    if (redacted !== rawValue) changed = true
+    return rawName + '=' + redacted
+  })
+  if (!changed) return text
+  return base + '?' + parts.join('&') + hash
+}
+
 export function redactVariables(input) {
   if (!isObject(input)) return {}
   const out = {}

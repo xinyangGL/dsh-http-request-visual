@@ -29,7 +29,7 @@ Agent 用 curl 调接口，结果只留在对话里：看不到请求长什么�
 
 「当前」条显示正在执行的步骤和逐秒耗时；上例是运行中的 10 秒慢接口（截图时 422 ms），完成后节点记录约 10.0 s。
 
-两张截图都截于 2026-11-26，对应 0.12.2 的面板；0.12.3 只改宿主契约，面板视觉未变。当前发布包内的 client.js 为 266261 bytes / sha256 `cef38e66d64b96c0ba51e0bae61b12674b43073418e1f6069bc30271c9e90fc8`。同一构建上验证过 `PUT /projects` 返回 405、脱敏快照复跑返回 409 `replay_needs_saved_request`，复跑与环境 provenance 的检查步骤见 `docs/TESTING.md` 手工清单 78/82。
+两张截图都截于 2026-11-26，对应 0.12.2 的面板；0.12.3 只改宿主契约，面板视觉未变。当前发布包内的 client.js 为 266261 bytes / sha256 `991c08e4596ecb568fbaa849c82b82acdef10f57b7f638e78618abe76b254225`。同一构建上验证过 `PUT /projects` 返回 405、脱敏快照复跑返回 409 `replay_needs_saved_request`，复跑与环境 provenance 的检查步骤见 `docs/TESTING.md` 手工清单 78/82。
 
 ![右侧栏在 DSH 会话中的位置](marketplace-live.png)
 
@@ -73,10 +73,10 @@ Agent 用 curl 调接口，结果只留在对话里：看不到请求长什么�
 在 DSH 插件市场安装「接口台」，或：
 
 ```bash
-dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.12.3.tgz
+dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.12.4.tgz
 ```
 
-安装后重启 DSH。插件页面在左侧「接口台」，实时面板在会话右侧栏，也会在 agent 调用时自动打开。0.8.1 起，首次在新工作区调用 `http_visual_context` 会自动登记项目。0.8.2 起，断言失败会同时反映在工具返回值（`ok=false` / `assertion_failed`）与右侧栏红色节点；环境 secret 读取打码，敏感响应头仍可用于流程变量。0.9.0 起，流程跨步骤共享 Cookie，步骤可设超时/重试/TLS/重定向；`send` 只返回一份结果，`flow` 默认不返回正文；右侧栏显示连接状态、当前调用耗时，清空后可撤销。0.10.0 起，工具返回与历史都带 `callId`/`historyId`，`verdict` 与 HTTP 状态分开：断言 404 的用例算通过并显示 amber「404 · 预期失败」；`send` 支持对象 body；写路由要求插件请求头且默认只接受本机 Host。0.11.0 起，右侧栏可切「历史」并按 `callId`/`requestId`/会话筛选，点行打开证据详情抽屉，或导出当前范围的 JSON；全页与右侧栏共用一条 SSE，断线指数退避重连；store 改为异步原子写，8MB 软上限裁剪最旧证据，16MB 硬上限拒绝写入。0.12.0 起，打开插件页会按当前会话工作区自动登记并选中项目，不需要先手填路径；历史支持服务端关键词搜索与「复跑这条请求」（已保存请求优先，缺失时用快照）；未知断言操作符、非法 bodyType 等直接返回 `invalid_arguments`，`send` 顶层补 `verdict`/`httpOk`/`expectedHttpFailure`/`details`；store 读失败或 schema 过高返回 503 并保留原文件，锁带 token 与心跳，硬上限可下探证据地板。0.12.1 起，status/time 断言按类型校验操作符，非 2xx 只有在存在通过的状态断言时才算预期失败；含打码值的快照复跑返回 409，不再静默发送 `***`；`send` 摘要正文 2000、store 配额按实际写盘字节计算。0.12.2 起，调用失败时 `send` 摘要直接给出失败码、HTTP 状态与正文预览，面板失败节点同样直接显示状态和错误；历史记录环境/变量/脱敏标记，复跑沿用记录环境，环境删除或变更返回 409；「保存为请求」会把历史链到新请求；body wrapper 支持 form/urlencoded/formdata/binaryBase64；`http_visual_test` 可创建与维护用例/套件；SSE 支持 Last-Event-ID 重放与 resync。0.12.3 起，原始模板仍含打码值的历史「保存为请求」会返回 409 `promote_masked_snapshot`，不再生成会复跑 `***` 的请求；环境变更后的复跑可用 `confirm` 显式继续；`http_visual_test` 可列 history/cases/suites，删除资产必须 `confirm: true`，`save_case` 必须有 requestId；未知 type 的对象按普通 JSON，urlencoded 字符串会解析成表单行。
+安装后重启 DSH。插件页面在左侧「接口台」，实时面板在会话右侧栏，也会在 agent 调用时自动打开。0.8.1 起，首次在新工作区调用 `http_visual_context` 会自动登记项目。0.8.2 起，断言失败会同时反映在工具返回值（`ok=false` / `assertion_failed`）与右侧栏红色节点；环境 secret 读取打码，敏感响应头仍可用于流程变量。0.9.0 起，流程跨步骤共享 Cookie，步骤可设超时/重试/TLS/重定向；`send` 只返回一份结果，`flow` 默认不返回正文；右侧栏显示连接状态、当前调用耗时，清空后可撤销。0.10.0 起，工具返回与历史都带 `callId`/`historyId`，`verdict` 与 HTTP 状态分开：断言 404 的用例算通过并显示 amber「404 · 预期失败」；`send` 支持对象 body；写路由要求插件请求头且默认只接受本机 Host。0.11.0 起，右侧栏可切「历史」并按 `callId`/`requestId`/会话筛选，点行打开证据详情抽屉，或导出当前范围的 JSON；全页与右侧栏共用一条 SSE，断线指数退避重连；store 改为异步原子写，8MB 软上限裁剪最旧证据，16MB 硬上限拒绝写入。0.12.0 起，打开插件页会按当前会话工作区自动登记并选中项目，不需要先手填路径；历史支持服务端关键词搜索与「复跑这条请求」（已保存请求优先，缺失时用快照）；未知断言操作符、非法 bodyType 等直接返回 `invalid_arguments`，`send` 顶层补 `verdict`/`httpOk`/`expectedHttpFailure`/`details`；store 读失败或 schema 过高返回 503 并保留原文件，锁带 token 与心跳，硬上限可下探证据地板。0.12.1 起，status/time 断言按类型校验操作符，非 2xx 只有在存在通过的状态断言时才算预期失败；含打码值的快照复跑返回 409，不再静默发送 `***`；`send` 摘要正文 2000、store 配额按实际写盘字节计算。0.12.2 起，调用失败时 `send` 摘要直接给出失败码、HTTP 状态与正文预览，面板失败节点同样直接显示状态和错误；历史记录环境/变量/脱敏标记，复跑沿用记录环境，环境删除或变更返回 409；「保存为请求」会把历史链到新请求；body wrapper 支持 form/urlencoded/formdata/binaryBase64；`http_visual_test` 可创建与维护用例/套件；SSE 支持 Last-Event-ID 重放与 resync。0.12.3 起，原始模板仍含打码值的历史「保存为请求」会返回 409 `promote_masked_snapshot`，不再生成会复跑 `***` 的请求；环境变更后的复跑可用 `confirm` 显式继续；`http_visual_test` 可列 history/cases/suites，删除资产必须 `confirm: true`，`save_case` 必须有 requestId；未知 type 的对象按普通 JSON，urlencoded 字符串会解析成表单行。0.12.4 起，历史快照在写入时就会打码字面 Authorization/query/auth 且保留 `{{var}}`，已保存请求模板仍保留原值以便复跑；跨项目 requestId 建用例返回 400，禁用步骤不再占运行计数。
 
 ## 安全与隐私
 
@@ -99,4 +99,4 @@ dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.12.
 
 ---
 
-版本 0.12.3 · 测试 127 项 · 客户端 bundle 266261 bytes
+版本 0.12.4 · 测试 127 项 · 客户端 bundle 266261 bytes

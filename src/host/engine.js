@@ -22,9 +22,12 @@ import {
   headerRowsToObject,
   isObject,
   isSensitiveHeader,
+  isSensitiveName,
   maskSecretsInText,
   normalizeMethod,
+  redactHeaderValue,
   redactHeaders,
+  redactUrlTemplate,
   str,
   truncateText,
 } from './util.js'
@@ -450,21 +453,37 @@ function describeNetworkError(error, url) {
 
 function sanitizeTemplate(request, usedSecrets) {
   const template = JSON.parse(JSON.stringify(request))
+  let masked = usedSecrets.length > 0
   const mask = (value) => maskSecretsInText(String(value || ''), usedSecrets)
-  template.url = mask(template.url)
-  template.headers = (template.headers || []).map((row) => ({ ...row, value: mask(row.value) }))
-  template.params = (template.params || []).map((row) => ({ ...row, value: mask(row.value) }))
+  const maskSensitive = (value) => {
+    const text = mask(value)
+    if (text === '') return text
+    const redacted = redactHeaderValue(text)
+    if (redacted !== text) masked = true
+    return redacted
+  }
+  // Literal credentials must not be written to history. Variable placeholders
+  // survive, so a Bearer template can still be promoted and replayed.
+  template.url = redactUrlTemplate(mask(template.url))
+  template.headers = (template.headers || []).map((row) => ({
+    ...row,
+    value: isSensitiveHeader(row.key) ? maskSensitive(row.value) : mask(row.value),
+  }))
+  template.params = (template.params || []).map((row) => ({
+    ...row,
+    value: isSensitiveName(row.key) ? maskSensitive(row.value) : mask(row.value),
+  }))
   if (template.body) {
     template.body.raw = mask(template.body.raw)
     template.body.urlencoded = (template.body.urlencoded || []).map((row) => ({ ...row, value: mask(row.value) }))
     template.body.formdata = (template.body.formdata || []).map((row) => ({ ...row, value: mask(row.value) }))
   }
   if (template.auth) {
-    template.auth.token = mask(template.auth.token)
-    template.auth.password = mask(template.auth.password)
-    template.auth.value = mask(template.auth.value)
+    template.auth.token = maskSensitive(template.auth.token)
+    template.auth.password = maskSensitive(template.auth.password)
+    template.auth.value = maskSensitive(template.auth.value)
   }
-  return template
+  return { template, masked }
 }
 
 function buildResultError(code, message, extra = {}) {
@@ -518,14 +537,15 @@ export async function executeRequest(options) {
   const values = mergeLayers(layers)
   const resolvedInfo = resolveRequest(request, values)
   const missing = resolvedInfo.missing
-  const historyTemplate = sanitizeTemplate(request, resolvedInfo.usedSecrets)
+  const sanitized = sanitizeTemplate(request, resolvedInfo.usedSecrets)
+  const historyTemplate = sanitized.template
   const trace = {
     environmentId: collected.selectedId || '',
     environmentName: collected.selectedName || '',
     environmentRev: collected.selectedRev ?? null,
     variables: variableSnapshot(values, resolvedInfo.usedSecretKeys),
     secretKeys: resolvedInfo.usedSecretKeys,
-    masked: resolvedInfo.usedSecrets.length > 0,
+    masked: sanitized.masked,
   }
   if (missing.length > 0) {
     const message = '缺少变量: ' + missing.join(', ')

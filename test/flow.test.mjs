@@ -607,6 +607,11 @@ test('runFlow reports request_not_found and disabled steps are skipped', async (
   assert.equal(skippedRun.run.steps[0].ok, true)
   assert.equal(skippedRun.run.steps[1].ok, true)
   assert.equal(skippedRun.run.variables.word, 'world')
+  const skippedSummary = flows.listFlowRuns(skipped.flow.id)[0]
+  assert.equal(skippedSummary.stepCount, 1)
+  assert.equal(skippedSummary.disabledSteps, 1)
+  assert.equal(skippedSummary.skippedSteps, 0)
+  assert.equal(skippedSummary.executedSteps, 1)
 })
 
 test('runFlow resolves flows by name and rejects unknown flow', async () => {

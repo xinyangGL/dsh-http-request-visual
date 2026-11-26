@@ -579,6 +579,14 @@ export async function replayHistory(id, input = {}) {
   const entry = store.history.find((item) => item.id === id)
   if (entry === undefined) throw new StoreError('history_not_found', '历史记录不存在: ' + id, 404)
   const saved = entry.requestId ? store.requests.find((item) => item.id === entry.requestId) : undefined
+  if (saved === undefined && (!isObject(entry.request) || str(entry.request.url, '') === '')) {
+    throw new StoreError(
+      'replay_snapshot_unavailable',
+      '这条历史没有可复跑的请求模板；请用仍存在的已保存请求重新发送，或补充变量后重新发起',
+      409,
+      { historyId: entry.id },
+    )
+  }
   // Records written before provenance existed have no masked flag. Keep the
   // old conservative guard only for them; new records know exactly whether a
   // secret was resolved, so a literal "***" in a body no longer blocks replay.
@@ -668,6 +676,14 @@ export async function promoteHistory(id, input = {}) {
     const project = draft.projects.find((item) => item.id === entry.projectId)
     if (project === undefined) throw new StoreError('project_not_found', '历史所属项目已删除', 404)
     const source = entry.request || {}
+    if (!isObject(entry.request) || str(entry.request.url, '') === '') {
+      throw new StoreError(
+        'promote_snapshot_unavailable',
+        '这条历史没有可保存为请求的模板；请用仍存在的已保存请求，或重新发送后再保存',
+        409,
+        { historyId: entry.id },
+      )
+    }
     // Records written before 0.12.2 have no masked flag. Replay already uses a
     // conservative legacy scan; promotion must do the same or it would link a
     // *** request and disable the replay guard.
@@ -822,8 +838,12 @@ export async function createCase(options) {
     if (item.requestId === null || item.requestId === '') {
       throw new StoreError('request_id_required', '用例必须引用一个已保存请求（requestId）', 400)
     }
-    if (item.requestId !== null && findRequest(draft, item.requestId) === null) {
+    const referenced = item.requestId === null || item.requestId === '' ? null : findRequest(draft, item.requestId)
+    if (referenced === null) {
       throw new StoreError('request_not_found', '请求不存在: ' + item.requestId, 404)
+    }
+    if (referenced.projectId !== project.id) {
+      throw new StoreError('request_project_mismatch', '请求不属于当前项目: ' + item.requestId, 400, { requestId: item.requestId, projectId: project.id })
     }
     draft.cases.push(item)
     return { case: publicCase(clone(item)), project: clone(project), revision: draft.revision }
