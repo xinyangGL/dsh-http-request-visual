@@ -5,6 +5,7 @@
 import { publicHistory, publicRunSummary } from './store.js'
 import { getRunReport } from './flows.js'
 import { redactBodyText, redactText } from './redaction.js'
+import { isSensitiveHeader, isSensitiveName } from './util.js'
 
 const MAX_REPORT_HISTORY = 500
 const MAX_REPORT_RUNS = 50
@@ -22,6 +23,14 @@ function verdictText(value) {
   if (value === 'passed') return '通过'
   if (value === 'failed') return '失败'
   return String(value || '—')
+}
+
+function assertionSensitive(assertion) {
+  const probe = [assertion.path, assertion.header, assertion.name]
+    .filter((value) => typeof value === 'string' && value !== '')
+    .join(' ')
+  if (probe === '') return false
+  return probe.split(/[^A-Za-z0-9_-]+/).filter((part) => part !== '').some((part) => isSensitiveName(part) || isSensitiveHeader(part))
 }
 
 function cell(value) {
@@ -143,7 +152,10 @@ export function sessionReportMarkdown(report) {
       if (message !== '') lines.push('- 错误: ' + message)
       const failedAssertions = assertionFailures(entry)
       for (const assertion of failedAssertions) {
-        lines.push('- 断言失败: ' + redactText(String(assertion.type || '') + ' ' + String(assertion.op || '') + ' 期望 ' + String(assertion.expected === undefined ? '' : assertion.expected) + ' 实际 ' + String(assertion.actual === undefined ? '' : assertion.actual)))
+        const expected = assertion.expected === undefined ? '' : String(assertion.expected)
+        const actual = assertion.actual === undefined ? '' : String(assertion.actual)
+        const sensitive = assertionSensitive(assertion)
+        lines.push('- 断言失败: ' + redactText(String(assertion.type || '') + ' ' + String(assertion.op || '') + ' 期望 ' + (sensitive ? '***' : redactText(expected)) + ' 实际 ' + (sensitive ? '***' : redactText(actual))))
       }
       const originalBody = entry.response && typeof entry.response.bodyText === 'string' ? entry.response.bodyText : ''
       const body = redactBodyText(originalBody)

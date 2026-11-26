@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.2 - 2026-11-26
+
+- 脱敏覆盖扩展：工作区导出与证据报告识别 camelCase 私钥键（`privateKey`/`signingKey`/`apiKey`）、JSON 字符串里的 `Bearer ...`、XML 密码标签、裸 `tok-`/`sk-`/JWT/AWS 凭证；`{{var}}` 占位符始终保留。断言 path/header 命中敏感名时 expected/actual 一律输出 `***`。
+- `assets` 的 get/update/delete/promote 校验资产与历史所属项目，跨项目返回 404 `asset_project_mismatch`；`deleteCase` 会禁用所有引用步骤（包括仍带 `requestId` 的步骤），避免套件静默失去断言。
+- 0.14.0 写入的 `v2:` 幂等指纹继续兼容，升级后同键同请求仍复用证据；项目 `retention.maxHistory` 高于 200 时不再被全局默认截断。
+- 工作区导出 `formatVersion` 升到 2（步骤字段统一为 `enabled`）；新增 schema v5 → v6 迁移测试；140 tests（`node --test` 自动发现 141），bundle 268789 bytes / sha256 `e66a08379f48be4e9920a7ac565a9267f060f592a0783caa96944818ec65f4df`。
+
 ## 0.14.1 - 2026-11-26
 
 - Privacy hardening after the 0.14.0 review: workspace exports redact

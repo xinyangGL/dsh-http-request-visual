@@ -1,0 +1,85 @@
+{
+  "version": "0.14.2",
+  "generatedAt": "2026-11-26T08:08:00.000Z",
+  "bundle": {
+    "path": "client.js",
+    "bytes": 268789,
+    "sha256": "e66a08379f48be4e9920a7ac565a9267f060f592a0783caa96944818ec65f4df"
+  },
+  "tests": {
+    "files": 12,
+    "cases": 140,
+    "passed": 140,
+    "failed": 0,
+    "durationMs": 6267.9769,
+    "autoDiscoveryCases": 141,
+    "command": "npm test"
+  },
+  "smoke": {
+    "tools": 8,
+    "routes": 1,
+    "command": "node test/smoke.mjs"
+  },
+  "host": {
+    "version": "0.14.2",
+    "baseUrl": "http://127.0.0.1:60990",
+    "profile": "http-visual-e2e",
+    "revision": 382,
+    "storeBytes": 404603,
+    "projects": 8,
+    "history": 51
+  },
+  "demo": {
+    "projectId": "p_208a48a51dd31e45",
+    "environmentId": "e_dfd45f4d66294ae2",
+    "targetBaseUrl": "http://127.0.0.1:28301"
+  },
+  "evidence": {
+    "leakRequestBodyId": "r_6c230dc3558d2eda",
+    "historyId": "h_ef62282561c620d2",
+    "sessionId": "session-e2e-0142",
+    "workspaceFormatVersion": 2,
+    "workspaceDigest": "302b26f007c06f144d64923d61625c26dbe274783f272622f3a636f6b2b70262",
+    "workspaceBytes": 9468,
+    "workspaceRequests": 7
+  },
+  "screenshots": [
+    {
+      "path": "docs/marketplace-live-0140.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 101810,
+      "sha256": "eb903c6d48b2d6ad98dcff9a6b23b8236d8b7017ac6014fdd4b04a1830ff4702",
+      "note": "0.14.0 panel reused; 0.14.1/0.14.2 changes are export/report hardening, visual unchanged"
+    },
+    {
+      "path": "docs/marketplace-live-0130-active.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 25914,
+      "sha256": "216271558674a7d67f85a2c663a54a700df039c3e76f5cab2b090db85e34c9fd",
+      "note": "live run panel reused"
+    }
+  ],
+  "checks": [
+    "workspace export formatVersion 2 is byte-identical across two GETs and keeps the {{sk-live}} placeholder",
+    "workspace export redacts Bearer values, camelCase privateKey/signingKey, XML password tags and bare tok- tokens without leaking any of them",
+    "workspace export omits project.path and reports bodyRedacted true",
+    "session report Markdown masks a sensitive $.token assertion expected/actual (neither expected-token nor abc123 appears)",
+    "session report HTML contains table and pre/code blocks",
+    "PATCH /projects/:id applies sensitiveHeaders [x-trace], captureBodyBytes 6144 and maxHistory 250"
+  ],
+  "unitChecks": [
+    "0.14.0 v2: idempotency fingerprints remain reusable after upgrade",
+    "assets get/delete across projects return 404 asset_project_mismatch",
+    "deleting a case disables the affected suite step and clears its caseId",
+    "project maxHistory 250 retains 250 entries instead of truncating at 200",
+    "schema v5 stores migrate to v6 with a .v5.bak backup and default settings"
+  ],
+  "reproduction": [
+    "npm test",
+    "node build.mjs",
+    "node test/smoke.mjs",
+    "node bin/export-workspace.mjs --project p_208a48a51dd31e45 --out -"
+  ]
+}

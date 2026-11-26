@@ -63,9 +63,9 @@
 | kind | `workspace`（工作区自动派生）/ `imported`（旧数据导入）/ `manual`（手工创建） |
 | status | `active` / `unbound`（导入但未绑定路径）/ `missing`（路径不存在）/ `conflict`（同 key 多份） |
 | order/createdAt/updatedAt | 排序与时间 |
-| settings | 0.13.0 起可配 `captureBodyBytes`（历史响应样本上限，默认 4096，0–65536）、`sensitiveHeaders`（额外敏感头，小写、最多 32 个）与 `retention`（`historyDays` 0–3650 默认 0 表示不按天淘汰，`maxHistory` 50–1000 默认 200；0.14.1 起写入与 PATCH 后都会立即按项目设置裁剪））。0.14.0 起可通过 `PATCH /projects/:id` 修改，且 `sensitiveHeaders` 与 `captureBodyBytes` 会真正参与脱敏和历史采样 |
+| settings | 0.13.0 起可配 `captureBodyBytes`（历史响应样本上限，默认 4096，0–65536）、`sensitiveHeaders`（额外敏感头，小写、最多 32 个）与 `retention`（`historyDays` 0–3650 默认 0 表示不按天淘汰，`maxHistory` 50–1000 默认 200；0.14.1 起写入与 PATCH 后都会立即按项目设置裁剪，且项目值高于全局默认时不再被 200 截断）。0.14.0 起可通过 `PATCH /projects/:id` 修改，且 `sensitiveHeaders` 与 `captureBodyBytes` 会真正参与脱敏和历史采样 |
 
-项目在界面上称为「空间」：工作区空间按 DSH 工作区 1:1 派生（agent 工具用 `workingDirectory.ensure()` 解析会话目录，面板用 bootstrap 的 cwd）。0.12.0 起面板打开时先向 DSH 当前会话取 cwd，再请求 `GET /bootstrap?cwd=&ensure=1`：工作区项目不存在就自动创建，已存在则只返回（不重复写 store），前端直接选中它，首次使用无需手填路径。导入空间保留原资产但默认 `unbound`，不自动绑定到任意目录。删除空间会级联删除其集合、请求、环境、流程、运行记录与历史，不留孤儿。0.7.0 起移除业务图，`graphs` 字段不再读写；旧 store 中的该字段原样保留、无需迁移。0.13.0 起项目 `settings.captureBodyBytes` 决定历史响应正文的保存上限（CLI 与宿主共用）；`settings.retention` 目前是显式配置项，按天淘汰在 0.15.0 的保留策略里执行。
+项目在界面上称为「空间」：工作区空间按 DSH 工作区 1:1 派生（agent 工具用 `workingDirectory.ensure()` 解析会话目录，面板用 bootstrap 的 cwd）。0.12.0 起面板打开时先向 DSH 当前会话取 cwd，再请求 `GET /bootstrap?cwd=&ensure=1`：工作区项目不存在就自动创建，已存在则只返回（不重复写 store），前端直接选中它，首次使用无需手填路径。导入空间保留原资产但默认 `unbound`，不自动绑定到任意目录。删除空间会级联删除其集合、请求、环境、流程、运行记录与历史，不留孤儿。0.7.0 起移除业务图，`graphs` 字段不再读写；旧 store 中的该字段原样保留、无需迁移。0.13.0 起项目 `settings.captureBodyBytes` 决定历史响应正文的保存上限（CLI 与宿主共用）；`settings.retention` 在每次写入与 PATCH 后立即执行裁剪；`historyDays` 为 0 时不按天淘汰。
 
 ## Request
 
@@ -149,7 +149,7 @@
 ```json
 {
   "format": "dsh-http-visual-workspace",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "schemaVersion": 6,
   "project": { "id": "p_...", "name": "...", "description": "", "settings": { "captureBodyBytes": 4096, "sensitiveHeaders": [], "retention": { "historyDays": 0, "maxHistory": 200 } } },
   "collections": [], "environments": [], "requests": [], "flows": [], "cases": [], "suites": [],
@@ -160,7 +160,7 @@
 
 - 资产按 id 排序，丢弃 `createdAt`/`updatedAt`/`rev`/`lastRun`/`stats`/`lastVerifiedAt`/`ownerSessionId` 等易变字段；用例的 `sourceHistoryId` 与套件的 `baselineRunId` 也不导出（历史与运行不在包内）。
 - URL 的敏感 query、敏感头、param 与 `auth.token/password/value` 在导出时打码并保留 `{{var}}`；环境与请求变量中的 `secret` 值置空、保留 `secret: true`。
-- 正文 JSON 中的敏感键（`password`/`token`/`secret`/`*_key` 等）打码并标记 `bodyRedacted`，urlencoded/formdata 敏感行打码，binary 正文置空并标记 `binaryOmitted`；`project.path` 不导出，流程/套件步骤统一输出 `enabled`。
+- 0.14.2 起 `formatVersion` 为 2：流程/套件步骤统一输出 `enabled`；正文 JSON 中的敏感键（`password`/`token`/`secret`/`*_key`/camelCase `privateKey` 等）打码并标记 `bodyRedacted`，urlencoded/formdata 敏感行打码，binary 正文置空并标记 `binaryOmitted`；`project.path` 不导出，流程/套件步骤统一输出 `enabled`。
 - `digest` 是去掉 `digest` 后 canonical JSON 的 sha256；同一 store 重复导出字节一致，可用于 diff 与回归比对。
 
 ## Flow
@@ -195,7 +195,7 @@
 
 ## Case
 
-用例 = 一个请求 + 自己的断言、提取、变量与记忆，是套件的可复用单元。删除用例时，引用它的套件步骤会清空 `caseId`；只引用该用例的步骤同时被禁用，仍有 `requestId` 的步骤保持启用但失去用例断言。0.12.3 起 `requestId` 必填；缺失时返回 400 `request_id_required`，避免创建无法运行的用例。0.12.4 起 `requestId` 还必须属于当前项目，跨项目返回 400 `request_project_mismatch`。
+用例 = 一个请求 + 自己的断言、提取、变量与记忆，是套件的可复用单元。删除用例时，引用它的套件步骤会清空 `caseId` 并全部禁用（包括仍带 `requestId` 的步骤），避免套件在失去用例断言后静默通过；响应 `affectedSuites` 列出受影响的套件与步骤。0.12.3 起 `requestId` 必填；缺失时返回 400 `request_id_required`，避免创建无法运行的用例。0.12.4 起 `requestId` 还必须属于当前项目，跨项目返回 400 `request_project_mismatch`。
 
 ```json
 {

@@ -3,7 +3,7 @@
 ## 运行
 
 ```bash
-npm test          # node --test，12 个文件 139 个用例（`node --test` 自动发现时还会把 test/smoke.mjs 算作 1 个，共 140）
+npm test          # node --test，12 个文件 140 个用例（`node --test` 自动发现时还会把 test/smoke.mjs 算作 1 个，共 141）
 npm run smoke     # 用 fake ctx 验证插件契约（8 工具 + 1 条 prefix 路由）
 npm run build     # esbuild 打包 src/client/index.jsx -> client.js
 ```
@@ -14,7 +14,7 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 
 | 文件 | 用例 | 重点 |
 | --- | --- | --- |
-| test/store.test.mjs | 19 | 空库 revision/schema v6；项目+请求 CRUD；重名 409 带 id；baseRev 冲突 409；公开投影打码而原始存储保留明文；掩码模板回写恢复原值；`publicRun` 对 `x-auth`/`x-token` 的 URL、variables、extract 打码（含旧数组形）；历史裁剪到 200；v1 迁移幂等 + 备份；v2→v5 与 v3→v5 升级保留数据、补 cases/suites/记忆字段并落盘；v4→v5 备份 `.v4.bak`、补 `cases`/`suites`、保留旧流程与运行；用例数据行归一化、上限与 secret 打码；公开请求/历史的 URL query 敏感值打码；`trimStoreForSize` 在 8MB 软上限下先裁最旧历史到至少 50 条、再裁最旧运行到至少 20 条并报告 `overLimit`；硬上限救援可下探证据地板；store 读失败返回 503 `store_unreadable`、保留原文件且不返回空库；配额按写盘的 pretty JSON 字节计算（不再低估），超大项目触发 413 `store_too_large` 并带 `bytes`；项目 `settings` 的 captureBodyBytes/sensitiveHeaders/retention 归一化与边界钳制 |
+| test/store.test.mjs | 20 | 空库 revision/schema v6；项目+请求 CRUD；重名 409 带 id；baseRev 冲突 409；公开投影打码而原始存储保留明文；掩码模板回写恢复原值；`publicRun` 对 `x-auth`/`x-token` 的 URL、variables、extract 打码（含旧数组形）；历史裁剪到 200；v1 迁移幂等 + 备份；v2→v5 与 v3→v5 升级保留数据、补 cases/suites/记忆字段并落盘；v4→v5 备份 `.v4.bak`、补 `cases`/`suites`、保留旧流程与运行；用例数据行归一化、上限与 secret 打码；公开请求/历史的 URL query 敏感值打码；`trimStoreForSize` 在 8MB 软上限下先裁最旧历史到至少 50 条、再裁最旧运行到至少 20 条并报告 `overLimit`；硬上限救援可下探证据地板；store 读失败返回 503 `store_unreadable`、保留原文件且不返回空库；配额按写盘的 pretty JSON 字节计算（不再低估），超大项目触发 413 `store_too_large` 并带 `bytes`；项目 `settings` 的 captureBodyBytes/sensitiveHeaders/retention 归一化与边界钳制 |
 | test/engine.test.mjs | 21 | 真实 127.0.0.1 HTTP 服务：GET + 断言；断言失败 actual/expected；缺变量不发网络；303 POST→GET；307 保方法保 body；超时；显式内网拒绝；默认策略放行回环并拒绝 RFC1918/元数据字面量；404 保留 body；Authorization 打码；重定向跳转重新校验内网策略；断言失败使 `ok=false`/`code=assertion_failed`；跨源重定向剥离 Authorization；agent 参数不能自行放宽内网策略；策略解析地址固定用于连接；`httpOk`/`verdict`/`expectedHttpFailure` 区分预期 4xx 与断言失败；未知断言操作符返回失败结果并带清晰错误；省略操作符时仍默认 `eq`；status 的 `neq`/`in`/非法 op、time 的 `gt`/`eq`/非法 op；5xx 上只有 body 断言时仍为 failed/`http_error`，不会被当成预期失败 |
 | test/routes.test.mjs | 27 | health、跨源 403、bootstrap 提议项目、同路径幂等、请求 CRUD + 409、send + 历史、/state 304、promote、curl 互转、Postman 导入、SSE 首帧、删除空间级联流程/运行/历史、清空历史 + 未知路由 404；用例/套件 CRUD 与 duplicate_key、套件/用例运行共用运行引擎、`select=failed`、`select=case` 的 `caseId` 与旧 `case` 别名、真正的禁用步骤前缀后的 failed-only、部分 case 通过后 failed-only 仍重跑失败步骤、部分运行不写套件级 `lastVerifiedAt`、`GET /runs` 的 flowId 过滤、JSON 报告 schema v1、`GET /context` 计数与 text、成功运行写 `lastVerifiedAt`/`lastRun`/请求 stats；数据行展开为稳定步骤、行级报告 baseline/flake 与 secret 保留；GET /suggestions 的 key/tag 提议、单条应用与 projectId 校验；`GET /environments` 对 secret 变量返回空值与 `masked:true`；写请求缺 `x-dsh-http-visual: 1` 403、非回环 Host 403、`/health` 不返回 store 路径；并发 send 的 `callId` 在 live start/end 与历史中一致，end 带 `historyId`/`persisted`；不同范围的 `POST /live/undo` 返回 `scopeMismatch`；`GET /history` 按 session/callId/ok/since 过滤并返回 total/hasMore，非法 ok/since 返回 400；`GET /evidence` 按项目/会话导出、顶层 URL 与头打码、`cache-control: no-store`；`GET /bootstrap?ensure=1` 首次创建、再次复用同一项目；`GET /history?q=` 搜索 URL/名称；`POST /history/:id/replay` 复用已保存请求、缺请求时回退快照并返回 `snapshot:true`，含 `***` 的掩码快照返回 409 `replay_needs_saved_request` 且不发送，未知历史 404；`PUT /projects` 返回 405 且 `Allow` 含 GET |
 | test/client.test.mjs | 2 | 用 vm + fake `window.__ModuleLoader__` 加载 client.js：模块 id、`inject=['slots','locale']`、2 个插槽注册、order 52、main key；`preferredProject` 优先实时项目、再回退记住/最近项目 |
@@ -40,6 +40,8 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 0.14.0 新增覆盖：`send historyId` 复跑沿用输出预算并返回 `replay`、`fieldsMissing` 报告缺失路径；`history` 未指定项目时 `project_required`、同毫秒 `beforeId` 续页；`assets kind=request action=save historyId` 直接从证据建请求；`test replay` 返回 `deprecated` 且结果受 summary/2000 字预算；suite 步骤必须唯一指向 request/case；删除被用例、套件或流程引用的请求 `request_in_use`；项目 `settings` PATCH 生效；`/evidence/report` 的 Markdown/HTML 与 `/workspace/export` 的确定性、去 secret、排序；E2E manifest 必须可解析并带 provenance。
 
 0.14.1 新增覆盖：工作区导出对 JSON 正文与 urlencoded 敏感键打码、binary 省略、`project.path` 不导出；项目 retention 在 PATCH 后立即裁剪到 `maxHistory`；流程运行按项目 `sensitiveHeaders`/`captureBodyBytes` 脱敏响应头；删除项目级联清理用例与套件；套件引用跨项目请求返回 `request_project_mismatch`；报告 Markdown/HTML 不泄漏响应正文 secret，HTML 含 `<table>`/`<pre>`；未知项目报告 404；导出 CLI `--out -` 走 stdout；环境 secret 轮换后同幂等键返回 409。
+
+0.14.2 新增覆盖：导出/报告识别 camelCase 私钥键、JSON 字符串中的 `Bearer`、XML 密码标签与裸 `tok-`/`sk-` token，并保留 `{{var}}`；`$.token` 这类敏感断言 path 的 expected/actual 在报告中统一 `***`；`assets` 跨项目 get/delete 返回 404 `asset_project_mismatch`；0.14.0 `v2:` 指纹的同键同请求继续复用；项目 `maxHistory: 250` 在 255 条时保留 250（不再被 200 截断）；schema v5 → v6 生成 `.v5.bak` 并补默认 settings/历史字段。
 
 ## 约定
 
@@ -146,4 +148,6 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 94. 0.14.0 agent 复跑：同一 `historyId` 用 `http_visual_send` 复跑，返回 `replay.snapshot` 或 `replay.from=request`，且 `select:summary` 不返回正文；`fields` 传不存在的路径时 `fieldsMissing` 列出。
 95. 0.14.0 引用完整性：套件步骤同时缺 requestId/caseId 时保存返回 400 `step_target_required`；删除仍被用例、套件或流程引用的请求返回 409 `request_in_use`；`http_visual_test` 的参数表不再出现 `replay`/`promote`/`save_case`，旧 action 调用返回 `deprecated`。
 96. 0.14.1 导出隐私：含 `{"password":"p","token":"t"}` 的正文导出后两值均为 `***` 且 `bodyRedacted:true`；binary 请求 `binaryBase64` 为空、`binaryOmitted:true`；`project.path` 不出现；urlencoded/formdata 敏感行打码。
-97. 0.14.1 限域与保留：PATCH `retention.maxHistory=50` 后发 52 次请求，`GET /history` 只回 50 条；套件引用另一项目请求返回 400 `request_project_mismatch`；环境 secret 轮换后同幂等键返回 409；未知项目 `/evidence/report` 返回 404；HTML 报告含 `<table>` 与 `<pre>`；`docs/e2e/0.14.1.json` 可解析且截图/哈希与当前构建一致。
+97. 0.14.1 限域与保留：PATCH `retention.maxHistory=50` 后发 52 次请求，`GET /history` 只回 50 条；套件引用另一项目请求返回 400 `request_project_mismatch`；环境 secret 轮换后同幂等键返回 409；未知项目 `/evidence/report` 返回 404
+98. 0.14.2 脱敏扩展：正文含 `{"message":"Bearer abc","privateKey":"pk-live","xml":"<password>x</password>"}` 时导出后均不出现原值且 `{{var}}` 保留；`$.token` 断言失败的 Markdown 报告中 expected/actual 均为 `***`
+99. 0.14.2 升级与限域：0.14.0 写入的 `v2:` 指纹同键同请求仍 `idempotent:true`；`assets` 用工作区项目读取其他项目请求返回 404 `asset_project_mismatch`；`maxHistory:250` 注入 255 条后保留 250；schema v5 加载后 `schemaVersion:6`、有 `.v5.bak` 与默认 settings；HTML 报告含 `<table>` 与 `<pre>`；`docs/e2e/0.14.1.json` 可解析且截图/哈希与当前构建一致。

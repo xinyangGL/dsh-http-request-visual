@@ -1145,7 +1145,9 @@ function pruneHistory(store) {
     const maxHistory = Number.isFinite(Number(retention.maxHistory))
       ? Math.max(1, Math.trunc(Number(retention.maxHistory)))
       : HISTORY_LIMIT
-    const limit = Math.min(globalLimit, maxHistory)
+    // A project setting is authoritative; the global value is only the
+    // fallback for stores written before per-project retention existed.
+    const limit = project && project.settings && project.settings.retention ? maxHistory : globalLimit
     const days = Number.isFinite(Number(retention.historyDays)) ? Math.max(0, Number(retention.historyDays)) : 0
     const cutoff = days > 0 ? now - days * 24 * 60 * 60 * 1000 : 0
     const fresh = cutoff === 0 ? list : list.filter((entry) => {

@@ -1,5 +1,12 @@
 # 路线图
 
+## 0.14.2（已发布）
+
+- [x] 脱敏覆盖 camelCase 私钥键、JSON 字符串中的 Bearer、XML 密码标签与裸 token，并保留 `{{var}}`；敏感断言值一律 `***`
+- [x] `assets` 项目归属校验（跨项目 404 `asset_project_mismatch`）；删除用例禁用所有受影响步骤
+- [x] 兼容 0.14.0 `v2:` 幂等指纹；项目 `maxHistory` 不再被 200 截断
+- [x] 工作区导出 `formatVersion: 2`、schema v5 → v6 迁移测试；140 用例（自动发现 141）
+
 ## 0.14.1（已发布）
 
 - [x] 复审隐私修复：工作区导出对正文 JSON 敏感键、urlencoded/formdata 打码，binary 正文省略；会话报告对响应正文与断言 actual/expected 打码；HTML 用 `<table>`/`<pre>` 渲染

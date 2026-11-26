@@ -16,6 +16,8 @@ function sensitiveKey(key) {
     || lower.includes('credential')
     || lower.endsWith('_key')
     || lower.endsWith('-key')
+    // camelCase keys such as privateKey/signingKey/apiKey.
+    || lower.endsWith('key')
 }
 
 function maskJsonValue(value) {
@@ -25,6 +27,10 @@ function maskJsonValue(value) {
   for (const [key, item] of Object.entries(value)) {
     if (sensitiveKey(key) && (typeof item === 'string' || typeof item === 'number')) {
       out[key] = redactHeaderValue(String(item))
+    } else if (typeof item === 'string') {
+      // JSON string values can carry a Bearer token or `token=...` even when
+      // their own key is harmless (for example {"message":"Bearer abc"}).
+      out[key] = maskLooseText(item)
     } else {
       out[key] = maskJsonValue(item)
     }
@@ -41,7 +47,23 @@ function maskLooseText(text) {
     if (value.includes('{{')) return match
     return scheme + ' ***'
   })
-  return out
+  out = out.replace(/<([A-Za-z][\w.:-]{0,63})>([^<>]{1,512})<\/\1>/g, (match, tag, value) => {
+    if (!sensitiveKey(tag)) return match
+    return '<' + tag + '>' + redactHeaderValue(value) + '</' + tag + '>'
+  })
+  // Bare credentials that are not attached to a key: short provider prefixes,
+  // AWS access keys and JWTs. Protect {{variable}} placeholders first so a
+  // value such as {{sk-live}} stays editable after export.
+  const holes = []
+  out = out.replace(/\{\{[^{}]+\}\}/g, (match) => {
+    holes.push(match)
+    return '\u0000' + (holes.length - 1) + '\u0000'
+  })
+  out = out.replace(/\b(?:tok|sk|pk|rk|ghp|gho|ghs|github_pat|xox[baprs])[-_][A-Za-z0-9._-]{2,}/g, '***')
+  out = out.replace(/\bAKIA[0-9A-Z]{16}\b/g, '***')
+  out = out.replace(/\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\b/g, '***')
+  return out.replace(/\u0000(\d+)\u0000/g, (match, index) => holes[Number(index)] || '')
+
 }
 
 // Returns the original string when nothing needed masking. JSON bodies are

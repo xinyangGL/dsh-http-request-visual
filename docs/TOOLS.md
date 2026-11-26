@@ -209,11 +209,11 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 
 `action=list` 返回 `requests`/`cases`/`suites` 与 `total`；`get` 返回 `request`/`case`/`suite`；`save`/`update` 返回更新后的资产。`promote` 调与界面相同的提升逻辑：把历史转成已保存请求并把该历史链到新请求，返回 `request` 与 `historyId`；历史没有请求模板返回 409 `promote_snapshot_unavailable`，模板仍含打码值返回 409 `promote_masked_snapshot`。
 
-`save` 用例必须引用当前项目里真实存在的 `requestId`，否则 400 `request_id_required`；跨项目返回 400 `request_project_mismatch`。删除没有 `requestId` 的用例会从套件步骤中移除并返回 `affectedSuites`；删除必须 `confirm=true`，否则 400 `confirm_required`；目标不存在返回 404 `request_not_found`/`case_not_found`/`suite_not_found`。
+`save` 用例必须引用当前项目里真实存在的 `requestId`，否则 400 `request_id_required`；跨项目返回 400 `request_project_mismatch`。删除用例会清空并禁用引用它的套件步骤，返回 `affectedSuites`（含 `disabled: true`），避免套件在失去断言后静默通过；删除必须 `confirm=true`，否则 400 `confirm_required`。`get`/`update`/`delete` 与 `promote` 都校验资产或历史所属项目，跨项目返回 404 `asset_project_mismatch`；目标不存在返回 404 `request_not_found`/`case_not_found`/`suite_not_found`。
 
 ## http_visual_test
 
-运行或查看用例/套件测试。0.14.0 起参数只暴露 `run`/`list`/`report`；历史读取改用 `http_visual_history`，历史复跑用 `http_visual_send historyId`，用例/套件增删改与提升改用 `http_visual_assets`。旧 action 仍可调用以兼容旧脚本（返回 `deprecated`，`replay` 结果受 summary/2000 字预算），0.15.0 移除。默认 `verbosity=summary`，只返回计数和首个失败步骤，不携带完整响应体。
+运行或查看用例/套件测试。0.14.0 起参数只暴露 `run`/`list`/`report`；历史读取改用 `http_visual_history`，历史复跑用 `http_visual_send historyId`，用例/套件增删改与提升改用 `http_visual_assets`。旧 action 仍可调用以兼容旧脚本（返回 `deprecated`，`replay` 结果受 summary/2000 字预算），0.15.0 移除；新脚本不应再依赖这些名字。默认 `verbosity=summary`，只返回计数和首个失败步骤，不携带完整响应体。
 
 | 参数 | 类型 | 说明 |
 | --- | --- | --- |

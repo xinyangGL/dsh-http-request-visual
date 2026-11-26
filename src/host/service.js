@@ -156,6 +156,26 @@ function environmentFingerprint(store, environmentId) {
   }
 }
 
+// Fingerprints written by 0.14.0 (v2) included the environment id and
+// call-level overrides but not the environment revision/variable hash. Accept
+// them for the same request so upgrading does not turn a legitimate reuse into
+// an idempotency_conflict.
+export function v2Fingerprint(request, context = {}) {
+  const relevant = {
+    method: String(request.method || ''),
+    url: String(request.url || ''),
+    params: request.params || [],
+    headers: request.headers || [],
+    body: request.body || {},
+    auth: request.auth || {},
+    assertions: request.assertions || [],
+    variables: request.variables || [],
+    environment: String(context.environmentId || ''),
+    overrides: context.variables && typeof context.variables === 'object' ? context.variables : {},
+  }
+  return 'v2:' + createHash('sha256').update(JSON.stringify(relevant)).digest('hex')
+}
+
 // Fingerprints written before 0.13.1 did not include the resolved environment or
 // call-level overrides. Keep accepting them for the same request so an upgrade
 // does not turn a legitimate reuse into an idempotency_conflict.
@@ -346,6 +366,7 @@ export async function performSend(options) {
     variables,
   })
   const previousFingerprint = legacyFingerprint(request)
+  const previousV2Fingerprint = v2Fingerprint(request, { environmentId: resolvedEnvironment, variables })
   if (typeof idempotencyKey === 'string' && idempotencyKey !== '') {
     const key = idempotencyKey.slice(0, 128)
     const existing = store.history
@@ -354,7 +375,7 @@ export async function performSend(options) {
       .reverse()
       .find(() => true)
     if (existing !== undefined) {
-      if (existing.requestFingerprint !== '' && existing.requestFingerprint !== requestFingerprint && existing.requestFingerprint !== previousFingerprint) {
+      if (existing.requestFingerprint !== '' && existing.requestFingerprint !== requestFingerprint && existing.requestFingerprint !== previousFingerprint && existing.requestFingerprint !== previousV2Fingerprint) {
         throw new StoreError('idempotency_conflict', '同一个幂等键已用于另一个请求；请换一个 idempotencyKey', 409, {
           idempotencyKey: key,
           historyId: existing.id,
@@ -1174,12 +1195,11 @@ export async function deleteCase(id) {
         if (step.caseId !== id) continue
         const keptRequest = typeof step.requestId === 'string' && step.requestId !== ''
         step.caseId = null
-        // A step that only referenced the deleted case would otherwise run with
-        // an empty request and fail the whole suite. Keep request-backed steps
-        // enabled (they still send, but lose the case assertions) and disable
-        // steps that have nothing left to run.
-        if (!keptRequest) step.enabled = false
-        steps.push({ stepId: step.id, name: step.name, keptRequest, disabled: !keptRequest })
+        // Deleting a case must not silently reduce coverage. Disable every
+        // affected step, including request-backed ones, so a suite cannot keep
+        // passing without the assertions/extract rules that were just removed.
+        step.enabled = false
+        steps.push({ stepId: step.id, name: step.name, keptRequest, disabled: true })
       }
       if (steps.length > 0) affectedSuites.push({ id: suite.id, name: suite.name, steps })
     }

@@ -1457,12 +1457,31 @@ function makeAssetsTool(ctx) {
         }
         const id = typeof args.id === 'string' ? args.id.trim() : ''
         const input = args.input !== null && typeof args.input === 'object' && !Array.isArray(args.input) ? args.input : null
+        const scopedAsset = (assetId) => {
+          const list = kind === 'request' ? store.requests : kind === 'case' ? store.cases : store.suites
+          const entry = (list || []).find((item) => item.id === assetId)
+          if (entry === undefined || projectId === '' || entry.projectId === projectId) return null
+          return failure(new StoreError('asset_project_mismatch', '资产不属于当前项目: ' + assetId, 404, { kind, id: assetId, projectId }))
+        }
+        const scopedHistory = (historyId) => {
+          const entry = store.history.find((item) => item.id === historyId)
+          if (entry === undefined || projectId === '' || entry.projectId === projectId) return null
+          return failure(new StoreError('asset_project_mismatch', '历史证据不属于当前项目: ' + historyId, 404, { kind, historyId, projectId }))
+        }
+        if ((action === 'get' || action === 'update' || action === 'delete') && id !== '') {
+          const scoped = scopedAsset(id)
+          if (scoped !== null) return scoped
+        }
         if (action === 'promote') {
           if (typeof args.historyId !== 'string' || args.historyId === '') return failure(new StoreError('history_id_required', 'action=promote 需要 historyId', 400))
+          const scoped = scopedHistory(args.historyId)
+          if (scoped !== null) return scoped
           const out = await promoteHistory(args.historyId, { name: args.name })
           return { ok: true, request: out.request, historyId: out.historyId, summary: '已把证据 ' + args.historyId + ' 保存为请求 ' + out.request.id + ' 「' + out.request.name + '」' }
         }
         if (kind === 'request' && action === 'save' && typeof args.historyId === 'string' && args.historyId !== '') {
+          const scoped = scopedHistory(args.historyId)
+          if (scoped !== null) return scoped
           const out = await promoteHistory(args.historyId, { name: args.name })
           return { ok: true, request: out.request, historyId: out.historyId, summary: '已把证据 ' + args.historyId + ' 保存为请求 ' + out.request.id + ' 「' + out.request.name + '」' }
         }

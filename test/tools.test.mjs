@@ -43,7 +43,8 @@ await new Promise((resolve) => target.listen(0, '127.0.0.1', resolve))
 const targetBase = 'http://127.0.0.1:' + target.address().port
 
 const mod = await import('../src/host/index.js')
-const { createCase, createSuite } = await import('../src/host/service.js')
+const { createCase, createSuite, v2Fingerprint } = await import('../src/host/service.js')
+const { loadStore, mutate } = await import('../src/host/store.js')
 
 const tools = new Map()
 const ctx = {
@@ -628,7 +629,7 @@ test('history reads evidence without sending or writing', async () => {
   assert.equal(entry.entry.response.status, 200)
   assert.match(entry.entry.response.bodySha256, /^[0-9a-f]{64}$/)
   assert.ok(entry.entry.response.bodyBytes > 0)
-  assert.match(entry.entry.requestFingerprint, /^v2:[0-9a-f]{64}$/)
+  assert.match(entry.entry.requestFingerprint, /^v3:[0-9a-f]{64}$/)
   assert.equal(targetHits, hitsAfterSend)
   const fields = await history.execute({ project: workspace, action: 'get', id: sent.historyId, fields: ['id', 'status'] }, exec)
   assert.deepEqual(Object.keys(fields.entry).sort(), ['id', 'status'])
@@ -675,6 +676,26 @@ test('send supports projections, dry runs and idempotency', async () => {
   assert.equal(conflict.ok, false)
   assert.equal(conflict.code, 'idempotency_conflict')
 
+  // A history row written by 0.14.0 carries a v2 fingerprint. Upgrading must
+  // reuse that evidence rather than turning the same request into a conflict.
+  const v2Hits = targetHits
+  const v2First = await send.execute({ project: workspace, url: targetBase + '/json?v2=1', idempotencyKey: 'idem-v2-compat' }, exec)
+  assert.equal(v2First.ok, true)
+  const stored = loadStore()
+  const v2Entry = stored.history.find((item) => item.idempotencyKey === 'idem-v2-compat')
+  assert.ok(v2Entry)
+  const oldFingerprint = v2Fingerprint(v2Entry.request, { environmentId: '', variables: {} })
+  await mutate((draft) => {
+    const target = draft.history.find((item) => item.id === v2Entry.id)
+    target.requestFingerprint = oldFingerprint
+    return { ok: true }
+  }, { domains: ['history'] })
+  const v2Again = await send.execute({ project: workspace, url: targetBase + '/json?v2=1', idempotencyKey: 'idem-v2-compat' }, exec)
+  assert.equal(v2Again.ok, true)
+  assert.equal(v2Again.idempotent, true)
+  assert.equal(v2Again.historyId, v2First.historyId)
+  assert.equal(targetHits, v2Hits + 1)
+
   const summary = await send.execute({ project: workspace, url: targetBase + '/large', select: 'summary' }, exec)
   assert.equal(summary.ok, true)
   assert.equal(summary.result.response.bodyText, undefined)
@@ -704,6 +725,7 @@ test('send supports projections, dry runs and idempotency', async () => {
 
 test('assets manages requests, cases and suites end to end', async () => {
   const assets = tools.get('http_visual_assets')
+  const sendTool = tools.get('http_visual_send')
   const saved = await assets.execute({
     project: workspace,
     kind: 'request',
@@ -771,6 +793,22 @@ test('assets manages requests, cases and suites end to end', async () => {
   const deniedSuite = await assets.execute({ project: workspace, kind: 'suite', action: 'delete', id: suiteId }, exec)
   assert.equal(deniedSuite.ok, false)
   assert.equal(deniedSuite.code, 'confirm_required')
+  const otherWorkspace = path.join(root, 'other-assets')
+  const seed = await sendTool.execute({ project: otherWorkspace, url: targetBase + '/json?other-seed=1' }, exec)
+  assert.equal(seed.ok, true)
+  const otherRequest = await assets.execute({
+    project: otherWorkspace,
+    kind: 'request',
+    action: 'save',
+    input: { name: 'Other project request', method: 'GET', url: targetBase + '/json?other=1' },
+  }, exec)
+  assert.equal(otherRequest.ok, true)
+  const foreign = await assets.execute({ project: workspace, kind: 'request', action: 'get', id: otherRequest.request.id }, exec)
+  assert.equal(foreign.ok, false)
+  assert.equal(foreign.code, 'asset_project_mismatch')
+  const foreignDelete = await assets.execute({ project: workspace, kind: 'request', action: 'delete', id: otherRequest.request.id, confirm: true }, exec)
+  assert.equal(foreignDelete.ok, false)
+  assert.equal(foreignDelete.code, 'asset_project_mismatch')
   const deletedCase = await assets.execute({ project: workspace, kind: 'case', action: 'delete', id: caseId, confirm: true }, exec)
   assert.equal(deletedCase.ok, true)
   assert.ok(deletedCase.affectedSuites.some((item) => item.id === suiteId))

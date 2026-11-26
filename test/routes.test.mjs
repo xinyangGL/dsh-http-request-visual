@@ -850,6 +850,7 @@ test('session report renders evidence and workspace export is deterministic', as
   assert.equal(second.text, first.text)
   const pack = JSON.parse(first.text)
   assert.equal(pack.format, 'dsh-http-visual-workspace')
+  assert.equal(pack.formatVersion, 2)
   assert.equal(pack.project.id, projectId)
   assert.match(pack.digest, /^[0-9a-f]{64}$/)
   assert.equal(pack.digest, JSON.parse(second.text).digest)
@@ -937,7 +938,19 @@ test('workspace export redacts bodies and project deletion cascades assets', asy
       name: 'Leaky body',
       method: 'POST',
       url: targetBase + '/echo',
-      body: { type: 'json', raw: JSON.stringify({ password: 'body-pass', token: 'body-token', ok: 1 }) },
+      body: {
+        type: 'json',
+        raw: JSON.stringify({
+          password: 'body-pass',
+          token: 'body-token',
+          ok: 1,
+          message: 'Bearer bearer-body-secret',
+          privateKey: 'pk-live-body',
+          signingKey: 'sk-live-body',
+          xml: '<password>xml-body-secret</password>',
+          note: '{{sk-live}}',
+        }),
+      },
     },
   })
   assert.equal(leaky.status, 200)
@@ -954,6 +967,11 @@ test('workspace export redacts bodies and project deletion cascades assets', asy
   assert.equal(body.body.bodyRedacted, true)
   assert.equal(body.body.raw.includes('body-pass'), false)
   assert.equal(body.body.raw.includes('body-token'), false)
+  assert.equal(body.body.raw.includes('bearer-body-secret'), false)
+  assert.equal(body.body.raw.includes('pk-live-body'), false)
+  assert.equal(body.body.raw.includes('sk-live-body'), false)
+  assert.equal(body.body.raw.includes('xml-body-secret'), false)
+  assert.equal(body.body.raw.includes('{{sk-live}}'), true)
   assert.match(body.body.raw, /\*\*\*/)
   const binaryOut = pack.requests.find((item) => item.id === binary.json.request.id)
   assert.equal(binaryOut.body.binaryBase64, '')
@@ -962,11 +980,16 @@ test('workspace export redacts bodies and project deletion cascades assets', asy
   await performSend({
     projectRef: projectId,
     source: 'agent',
-    request: { method: 'GET', url: targetBase + '/secret-json' },
+    request: {
+      method: 'GET',
+      url: targetBase + '/secret-json',
+      assertions: [{ type: 'json', path: '$.token', op: 'eq', expected: 'expected-token' }],
+    },
   })
   const report = await call('/evidence/report?projectId=' + projectId + '&format=md')
   assert.equal(report.status, 200)
   assert.equal(report.text.includes('report-body-secret'), false)
+  assert.equal(report.text.includes('expected-token'), false)
   const reportHtml = await call('/evidence/report?projectId=' + projectId + '&format=html')
   assert.match(reportHtml.text, /<table>/)
   assert.match(reportHtml.text, /<pre><code>/)
@@ -996,8 +1019,14 @@ test('workspace export redacts bodies and project deletion cascades assets', asy
   const doomedProject = doomed.project.id
   const doomedCase = await call('/cases', { method: 'POST', body: { projectId: doomedProject, name: 'Doomed case', requestId: doomed.savedRequest.id } })
   assert.equal(doomedCase.status, 200)
-  const doomedSuite = await call('/suites', { method: 'POST', body: { projectId: doomedProject, name: 'Doomed suite', steps: [{ requestId: doomed.savedRequest.id }] } })
+  const doomedSuite = await call('/suites', { method: 'POST', body: { projectId: doomedProject, name: 'Doomed suite', steps: [{ caseId: doomedCase.json.case.id }] } })
   assert.equal(doomedSuite.status, 200)
+  const deletedCase = await call('/cases/' + doomedCase.json.case.id, { method: 'DELETE' })
+  assert.equal(deletedCase.status, 200)
+  const suitesAfterCaseDelete = await call('/suites?projectId=' + doomedProject)
+  const disabledStep = suitesAfterCaseDelete.json.suites.find((item) => item.id === doomedSuite.json.suite.id).steps[0]
+  assert.equal(disabledStep.caseId, null)
+  assert.equal(disabledStep.enabled, false)
   const removed = await call('/projects/' + doomedProject + '?confirm=1', { method: 'DELETE' })
   assert.equal(removed.status, 200)
   assert.equal(listCases('').some((item) => item.projectId === doomedProject), false)
@@ -1018,6 +1047,25 @@ test('workspace export redacts bodies and project deletion cascades assets', asy
   }
   const history = await call('/history?projectId=' + projectId + '&limit=100')
   assert.equal(history.json.total, 50)
+
+  // A project value above the historical global default must not be capped at 200.
+  await call('/projects/' + projectId, { method: 'PATCH', body: { settings: { retention: { maxHistory: 250 } } } })
+  await mutate((draft) => {
+    const sample = draft.history.find((entry) => entry.projectId === projectId)
+    const now = Date.now()
+    for (let index = 0; index < 205; index += 1) {
+      draft.history.push({
+        ...sample,
+        id: 'h_bulk_' + String(index).padStart(4, '0'),
+        callId: 'call_bulk_' + index,
+        createdAt: new Date(now + index).toISOString(),
+        url: targetBase + '/json?bulk=' + index,
+      })
+    }
+    return { ok: true }
+  }, { domains: ['history'] })
+  const retainedHistory = (await import('../src/host/store.js')).loadStore({ reload: true }).history.filter((entry) => entry.projectId === projectId)
+  assert.equal(retainedHistory.length, 250)
 })
 
 test('clear history and unknown routes', async () => {

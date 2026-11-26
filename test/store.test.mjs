@@ -632,3 +632,47 @@ test('schema v4 store upgrades to v6 with a backup and memory defaults', async (
   assert.equal(store.takeNotices().some((notice) => notice.code === 'migrated_v4'), true)
   assert.equal(existsSync(store.storeFile() + '.v4.bak'), true)
 })
+
+test('schema v5 stores migrate to v6 with a backup and default settings', () => {
+  const v5Root = mkdtempSync(join(tmpdir(), 'hrv-v5-'))
+  process.env.DSH_HOME = join(v5Root, 'dsh')
+  process.env.DSH_HTTP_VISUAL_DIR = join(v5Root, 'data')
+  mkdirSync(process.env.DSH_HTTP_VISUAL_DIR, { recursive: true })
+
+  const legacy = store.emptyStore()
+  legacy.schemaVersion = 5
+  legacy.revision = 17
+  legacy.projects = [{
+    id: 'p-v5',
+    key: 'c:/workspace/v5',
+    path: 'C:/workspace/v5',
+    name: 'v5 空间',
+    alias: null,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    lastSeenAt: '2026-01-01T00:00:00.000Z',
+    rev: 1,
+  }]
+  legacy.history = [{
+    id: 'h-v5',
+    projectId: 'p-v5',
+    callId: 'call-v5',
+    source: 'panel',
+    method: 'GET',
+    url: 'https://example.com/v5',
+    status: 200,
+    verdict: 'passed',
+    createdAt: '2026-01-01T00:00:00.000Z',
+  }]
+  writeFileSync(store.storeFile(), JSON.stringify(legacy), 'utf8')
+
+  store.resetStoreForTests()
+  const migrated = store.loadStore()
+  assert.equal(migrated.schemaVersion, 6)
+  assert.equal(migrated.revision, 17)
+  assert.equal(migrated.projects[0].settings.captureBodyBytes, 4096)
+  assert.deepEqual(migrated.projects[0].settings.sensitiveHeaders, [])
+  assert.equal(migrated.history[0].tool, '')
+  assert.equal(migrated.history[0].requestFingerprint, '')
+  assert.equal(store.takeNotices().some((notice) => notice.code === 'migrated_v5'), true)
+  assert.equal(existsSync(store.storeFile() + '.v5.bak'), true)
+})
