@@ -42,6 +42,7 @@ import {
 import { randomUUID } from 'node:crypto'
 import { clone, isObject, isSensitiveHeader, isSensitiveName, nextOrder, normalizeRows, normalizeVariableRows, nowIso, redactHeaderValue, redactUrl, redactUrlTemplate, str, uniqueName } from './util.js'
 import { executeRequest, historyResponseSample } from './engine.js'
+import { redactBodyText } from './redaction.js'
 import { importPostman } from './postman.js'
 import { publishLive } from './live.js'
 import { buildSuggestions } from './suggestions.js'
@@ -223,6 +224,24 @@ function sensitiveTemplateHasMaskedValue(request) {
   return ''
 }
 
+function redactReusedRequest(request) {
+  if (!isObject(request)) return request
+  const out = { ...request }
+  if (isObject(out.body)) {
+    const body = { ...out.body }
+    if (typeof body.raw === 'string') body.raw = redactBodyText(body.raw)
+    for (const key of ['urlencoded', 'formdata']) {
+      if (!Array.isArray(body[key])) continue
+      body[key] = body[key].map((row) => {
+        if (!isObject(row) || !isSensitiveName(row.key)) return row
+        return { ...row, value: redactHeaderValue(str(row.value, '')) }
+      })
+    }
+    out.body = body
+  }
+  return out
+}
+
 function buildHistory(projectId, request, requestId, result, source, sessionId, callId, meta = {}) {
   const trace = result.trace || null
   return {
@@ -237,7 +256,9 @@ function buildHistory(projectId, request, requestId, result, source, sessionId, 
     source,
     sessionId: sessionId || '',
     method: request.method,
-    url: request.url,
+    // Persist the same template projection the history row exposes: literal
+    // credentials are masked at rest, while {{vars}} stay editable.
+    url: (result.historyRequest && result.historyRequest.url) || redactUrlTemplate(request.url, meta.sensitiveHeaders || []),
     status: result.response ? result.response.status : null,
     ms: result.timing ? result.timing.ms : 0,
     size: result.response ? result.response.size : 0,
@@ -431,6 +452,7 @@ export async function performSend(options) {
           historyId: existing.id,
         })
       }
+      const reusedView = publicHistory(existing, store)
       const reused = {
         ok: existing.ok === true,
         verdict: existing.verdict,
@@ -438,19 +460,19 @@ export async function performSend(options) {
         expectedHttpFailure: existing.expectedHttpFailure === true,
         code: existing.error && existing.error.code ? existing.error.code : (existing.ok === true ? null : 'http_error'),
         message: existing.error && existing.error.message ? existing.error.message : '',
-        request: existing.request,
-        response: existing.response,
-        assertions: existing.assertions,
+        request: redactReusedRequest(reusedView.request),
+        response: reusedView.response,
+        assertions: reusedView.assertions,
         timing: existing.timings || { ms: existing.ms },
         warnings: [],
-        error: existing.error || null,
+        error: reusedView.error || null,
         details: null,
         failure: existing.ok === true ? null : {
           code: existing.error && existing.error.code ? existing.error.code : 'http_error',
           message: existing.error && existing.error.message ? existing.error.message : '',
           status: existing.status,
           statusText: existing.response ? existing.response.statusText : '',
-          url: existing.url,
+          url: reusedView.url,
           bodyPreview: existing.response && existing.response.bodyText ? existing.response.bodyText.slice(0, 2000) : '',
           bodyBase64: '',
           assertionFailures: [],
@@ -1190,7 +1212,7 @@ export function getCase(id) {
   const store = loadStore()
   const item = findCase(store, id)
   if (item === null) throw new StoreError('case_not_found', '用例不存在: ' + id, 404)
-  return publicCase(item)
+  return publicCase(item, store)
 }
 
 export async function createCase(options) {
@@ -1210,7 +1232,7 @@ export async function createCase(options) {
       throw new StoreError('request_project_mismatch', '请求不属于当前项目: ' + item.requestId, 400, { requestId: item.requestId, projectId: project.id })
     }
     draft.cases.push(item)
-    return { case: publicCase(clone(item)), project: clone(project), revision: draft.revision }
+    return { case: publicCase(clone(item), draft), project: clone(project), revision: draft.revision }
   }, { domains: ['cases'], projectId: null })
 }
 
@@ -1226,7 +1248,7 @@ export async function updateCase(id, patch) {
     const existing = findCase(draft, id)
     if (existing === null) throw new StoreError('case_not_found', '用例不存在: ' + id, 404)
     if (baseRev !== null && Number.isFinite(baseRev) && existing.rev !== baseRev) {
-      throw new StoreError('conflict', '用例已被其他会话修改', 409, { current: publicCase(existing) })
+      throw new StoreError('conflict', '用例已被其他会话修改', 409, { current: publicCase(existing, draft) })
     }
     const merged = { ...existing, ...clean }
     if (Array.isArray(clean.variables)) {
@@ -1270,7 +1292,7 @@ export async function updateCase(id, patch) {
     }
     const index = draft.cases.findIndex((item) => item.id === id)
     draft.cases[index] = normalized
-    return { case: publicCase(clone(normalized)), revision: draft.revision }
+    return { case: publicCase(clone(normalized), draft), revision: draft.revision }
   }, { domains: ['cases'] })
 }
 
@@ -1321,7 +1343,7 @@ export function getSuite(id) {
   const store = loadStore()
   const item = findSuite(store, id)
   if (item === null) throw new StoreError('suite_not_found', '套件不存在: ' + id, 404)
-  return publicSuite(item)
+  return publicSuite(item, store)
 }
 
 export async function createSuite(options) {
@@ -1332,7 +1354,7 @@ export async function createSuite(options) {
     assertSuiteKey(draft, project.id, item.key, null)
     validateSuiteSteps(draft, item.steps, project.id)
     draft.suites.push(item)
-    return { suite: publicSuite(clone(item)), project: clone(project), revision: draft.revision }
+    return { suite: publicSuite(clone(item), draft), project: clone(project), revision: draft.revision }
   }, { domains: ['suites'], projectId: null })
 }
 
@@ -1348,7 +1370,7 @@ export async function updateSuite(id, patch) {
     const existing = findSuite(draft, id)
     if (existing === null) throw new StoreError('suite_not_found', '套件不存在: ' + id, 404)
     if (baseRev !== null && Number.isFinite(baseRev) && existing.rev !== baseRev) {
-      throw new StoreError('conflict', '套件已被其他会话修改', 409, { current: publicSuite(existing) })
+      throw new StoreError('conflict', '套件已被其他会话修改', 409, { current: publicSuite(existing, draft) })
     }
     const merged = { ...existing, ...clean }
     if (Array.isArray(clean.variables)) {
@@ -1366,7 +1388,7 @@ export async function updateSuite(id, patch) {
     validateSuiteSteps(draft, normalized.steps, existing.projectId)
     const index = draft.suites.findIndex((item) => item.id === id)
     draft.suites[index] = normalized
-    return { suite: publicSuite(clone(normalized)), revision: draft.revision }
+    return { suite: publicSuite(clone(normalized), draft), revision: draft.revision }
   }, { domains: ['suites'] })
 }
 

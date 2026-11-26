@@ -1,0 +1,126 @@
+{
+  "version": "0.14.8",
+  "generatedAt": "2026-11-26T20:05:00.000Z",
+  "bundle": {
+    "path": "client.js",
+    "bytes": 269859,
+    "sha256": "33fc20fc37f903a396663d3e685fb016c928746bf3fd46829d2839727f091d67"
+  },
+  "tests": {
+    "files": 12,
+    "cases": 150,
+    "passed": 150,
+    "failed": 0,
+    "durationMs": 7116.2387,
+    "autoDiscoveryCases": 151,
+    "command": "node --test test/*.test.mjs"
+  },
+  "smoke": {
+    "tools": 8,
+    "routes": 1,
+    "command": "node test/smoke.mjs"
+  },
+  "host": {
+    "version": "0.14.8",
+    "baseUrl": "http://127.0.0.1:60991",
+    "profile": "http-visual-e2e",
+    "revision": 480,
+    "storeBytes": 525820,
+    "projects": 10,
+    "history": 72
+  },
+  "demo": {
+    "projectId": "p_834386645b01cc6a",
+    "environmentId": null,
+    "targetBaseUrl": "http://127.0.0.1:28311"
+  },
+  "evidence": {
+    "savedRequestId": "r_cc03975bb7bf20c7",
+    "savedHistoryId": "h_25367620204d6a9c",
+    "inlineHistoryId": "h_9f8732331a3e1313",
+    "failHistoryId": "h_6b63f4acd0ea9983",
+    "sessionId": "session-e2e-0148",
+    "workspaceFormatVersion": 2,
+    "workspaceDigest": "49643cff8d60f8edcadae6d15b672cd96f95cf214189eae0f693349c83fd5527",
+    "workspaceBytes": 11271,
+    "workspaceRequests": 10,
+    "reportMarkdownBytes": 2346,
+    "reportHtmlBytes": 4117,
+    "finalRevision": 490
+  },
+  "screenshots": [
+    {
+      "path": "docs/marketplace-live-0140.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 101810,
+      "sha256": "eb903c6d48b2d6ad98dcff9a6b23b8236d8b7017ac6014fdd4b04a1830ff4702",
+      "note": "0.14.0 panel reused; 0.14.1-0.14.8 changes are backend scope and redaction, visual unchanged"
+    },
+    {
+      "path": "docs/marketplace-live-0130-active.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 25914,
+      "sha256": "216271558674a7d67f85a2c663a54a700df039c3e76f5cab2b090db85e34c9fd",
+      "note": "live run panel reused"
+    }
+  ],
+  "checks": [
+    "target on port 28311 answers /token and /echo-body",
+    "the bundled DSH host prints a tokenized URL",
+    "the bundled DSH host answers authenticated E2E requests",
+    "GET /health reports version 0.14.8 with a readable store and built client",
+    "the E2E workspace is registered as its own project",
+    "PATCH /projects/:id applies sensitiveHeaders [x-trace], captureBodyBytes 4096 and maxHistory 250",
+    "saving a request returns its raw template, while the public projection masks accessToken/clientSecret/X-Amz-Signature",
+    "the saved request assertion expected value is *** in the public projection",
+    "the saved request URL masks accessToken/clientSecret/X-Amz-Signature while keeping host and path",
+    "the saved request x-trace header is masked",
+    "the saved request body preview does not contain pk-body-secret and shows *** for secret variables",
+    "a send through the saved request returns a masked URL and does not expose resolved credentials",
+    "an inline send with object variables marked secret returns bodyPreview {\"token\":\"***\"}",
+    "a dryRun send returns bodyPreview {\"token\":\"***\"} and no response",
+    "a failed send masks the final URL as /fail?token=***",
+    "idempotent reuse of the failed history returns failure.url with token=*** and a projected request",
+    "GET /state masks the saved request assertion expected value",
+    "GET /state masks the saved request query values accessToken/clientSecret/X-Amz-Signature",
+    "GET /state masks history assertion expected and actual values",
+    "GET /state masks the x-trace history header",
+    "GET /state masks the failed history URL as /fail?token=***",
+    "a bot URL keeps its id and the {{token}} placeholder instead of masking the whole path",
+    "ordinary /services/healthcheck stays readable",
+    "ordinary /sk-learn stays readable",
+    "ordinary /task-management stays readable",
+    "the raw store history top-level URL masks accessToken/clientSecret/X-Amz-Signature",
+    "the raw store history request URL is masked as well",
+    "the raw store history x-trace header is masked",
+    "the raw store history body keeps {{secret}} and clears the resolved secret value",
+    "the raw store failure history URL masks token=***",
+    "workspace export reports formatVersion 2 and the expected sha256 digest",
+    "workspace export contains no literal accessToken/clientSecret/X-Amz-Signature secret values",
+    "workspace export masks assertion expected values",
+    "workspace export keeps ordinary paths and the bot template",
+    "workspace export preserves bot<id>:{{token}}",
+    "the Markdown evidence report contains no E2E secret values",
+    "the HTML evidence report returns status 200",
+    "the export CLI prints exactly the same bytes as GET /workspace/export",
+    "the export CLI --help exits 0"
+  ],
+  "unitChecks": [
+    "bodyPreview masks secret variables in dryRun, successful and failed sends",
+    "publicRequest, publicRun, publicCase, publicSuite and flow steps mask assertion expected/actual",
+    "idempotent reuse returns a projected request and a masked failure URL",
+    "history stores the redacted historyRequest URL instead of the raw request template URL",
+    "isSensitiveName matches accessToken/clientSecret/session_token/X-Amz-Signature by suffix",
+    "bot<id>:{{token}} keeps its placeholder while literal bot tokens stay masked",
+    "http_visual_assets normalizes object-shaped headers/params/variables instead of dropping them",
+    "reports and workspace exports pass project sensitiveHeaders into body redaction"
+  ],
+  "reproduction": [
+    "npm test",
+    "node build.mjs",
+    "node test/smoke.mjs",
+    "node bin/export-workspace.mjs --project p_834386645b01cc6a --out -"
+  ]
+}

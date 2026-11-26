@@ -53,6 +53,8 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 
 0.14.7 新增覆盖：`send` 带其他项目 `requestId` 返回 404 `request_project_mismatch`，`dryRun` 与 `requestId` 缺项目返回 400 `project_required`；成功/失败/未跟随重定向/`dryRun` 的最终 URL、`failure.url`、`Location` 与重定向 `from`/`to` 打码；历史 params/variables 与 `response.redirects` 同步投影；请求/用例/套件 `rev` 跨 reload 持久化，`deleteCase` 禁用步骤并 bump 套件 `rev`，陈旧 `baseRev` 返回 409；掩码参数无法还原返回 409 `masked_value_unresolved`；`http_visual_test` 同时给 case+suite 返回 400 `invalid_arguments`，资产从全量 store 查找。0.14.7 E2E 证据：`docs/e2e/0.14.7.json` 钉住 bundle/host revision、17 项发送/导出/报告/版本检查与 CLI 字节一致性。
 
+0.14.8 新增覆盖：`send` 的 `dryRun`、成功与网络失败三条请求体预览都把本次解析的 secret 变量替换为 `***`；幂等复用失败时 `failure.url` 打码、返回的 request 走历史投影；历史落盘顶层 URL 使用已脱敏的 `historyRequest.url`；`publicRequest`/`publicRun`/`publicCase`/`publicSuite` 与流程步骤的断言 expected/actual 按项目敏感名打码；`accessToken`/`clientSecret`/`session_token`/`X-Amz-Signature`/`X-Amz-Credential` 按后缀判定为敏感 query；`bot123456:{{token}}` 保留占位符；`http_visual_assets` 的 request 保存/更新接受对象形式 headers/params/variables 并实际落库。0.14.8 E2E 证据：`docs/e2e/0.14.8.json` 钉住 bundle/host revision、39 项发送/导出/报告/CLI 检查。
+
 ## 约定
 
 - 每个测试文件使用独立的 `DSH_HTTP_VISUAL_DIR` / `DSH_HOME` 临时目录，动态 `import()` 模块以避开模块级缓存。
@@ -173,3 +175,5 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 
 108. 0.14.7 发送限域：`send` 带其他项目 `requestId` 返回 404 `request_project_mismatch`；未传项目且工作区未登记时 `dryRun`/`send requestId` 返回 400 `project_required`；成功、失败、未跟随重定向与 `dryRun` 的最终 URL，以及 `Location` 与重定向 `from`/`to` 都打码，响应头按项目敏感名处理。
 109. 0.14.7 版本与掩码：请求/用例/套件 `rev` reload 后保持，删用例 bump 套件 rev 并禁用步骤，陈旧 `baseRev` 与陈旧套件版本均返回 409；参数掩码无法还原返回 409 `masked_value_unresolved`；`http_visual_test` 同时给 case+suite 返回 400；`docs/e2e/0.14.7.json` 可解析且截图/哈希与当前构建一致。
+110. 0.14.8 请求体预览：发送 body 含 `{{secret}}`（secret 变量）的请求，成功、断言失败与 `dryRun` 三种结果的 `request.bodyPreview` 都不含解析值且出现 `***`；网络失败同样。
+111. 0.14.8 投影与输入：幂等复用命中时 `failure.url` 打码且不返回 raw history；`/workspace/export` 与 `/evidence/report` 不含 `accessToken`/`clientSecret`/`X-Amz-Signature` 原值，`bot123456:{{token}}` 保留；`assets` 保存 request 时 headers/params/variables 用对象传入仍能读回；`docs/e2e/0.14.8.json` 可解析且截图/哈希与当前构建一致。

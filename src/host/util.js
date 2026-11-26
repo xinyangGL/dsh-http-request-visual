@@ -187,11 +187,29 @@ const SENSITIVE_PARAM_NAMES = new Set([
   'code',
 ])
 
+const SENSITIVE_NAME_SUFFIXES = [
+  'token',
+  'secret',
+  'password',
+  'passwd',
+  'apikey',
+  'privatekey',
+  'signingkey',
+  'secretkey',
+  'signature',
+  'credential',
+]
+
 export function isSensitiveName(name, extra = []) {
   const lower = String(name || '').trim().toLowerCase()
   if (lower === '') return false
   if (SENSITIVE_PARAM_NAMES.has(lower)) return true
-  return Array.isArray(extra) && extra.some((item) => String(item || '').trim().toLowerCase() === lower)
+  if (Array.isArray(extra) && extra.some((item) => String(item || '').trim().toLowerCase() === lower)) return true
+  // Query/header names vary by provider (accessToken, client_secret,
+  // session_token, X-Amz-Signature, X-Amz-Credential). Match a sensitive
+  // suffix on the compacted name instead of enumerating every spelling.
+  const compact = lower.replace(/[^a-z0-9]/g, '')
+  return SENSITIVE_NAME_SUFFIXES.some((suffix) => compact.length > suffix.length && compact.endsWith(suffix))
 }
 
 // Provider prefixes alone are not enough: a path such as /sk-learn or a word
@@ -252,7 +270,7 @@ function redactUrlPath(value) {
   if (pathStart < 0) return hasUserinfo ? head : text
   let path = text.slice(pathStart)
   const before = path
-  path = path.replace(/(^|\/)bot\d+:[^/]+/g, '$1bot***')
+  path = path.replace(/(^|\/)bot\d+:([^/]+)/g, (match, prefix, token) => (token.includes('{{') ? match : prefix + 'bot***'))
   const segments = path.split('/')
   const slack = isSlackWebhookPath(segments)
   let changed = path !== before || hasUserinfo

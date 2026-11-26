@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.14.8 - 2026-11-26
+
+- 请求体预览统一走 `maskBodyPreview`：`dryRun`、成功响应与网络失败三处的 `request.bodyPreview` 都会把本次解析出的 secret 变量替换为 `***`，不再只截断原文。
+- 幂等复用返回投影后的历史：复用命中时 `request` 走 `publicHistory` 与正文脱敏、`failure.url` 打码；历史落盘的顶层 `url` 改用已脱敏的 `historyRequest.url`，不再保存解析后的 raw URL。
+- 断言投影补齐：`publicRequest`、`publicRun`、`publicCase`、`publicSuite` 与流程步骤的 `assertions` 按项目 `sensitiveHeaders` 与内置敏感名打码 expected/actual。
+- 敏感 query 名改为后缀匹配：`accessToken`、`clientSecret`、`session_token`、`X-Amz-Signature`、`X-Amz-Credential` 等无需逐个登记即打码；`bot123456:{{token}}` 这类占位符不再被提前打码。
+- `http_visual_assets` 的 request 保存/更新先规范化输入：对象形式的 `headers`/`params`/`variables`、body wrapper 与 assertions 不再被静默丢弃；报告与导出正文脱敏会带上项目 `sensitiveHeaders`。
+- 150 tests（`node --test` 自动发现 151），bundle 269859 bytes / sha256 `33fc20fc37f903a396663d3e685fb016c928746bf3fd46829d2839727f091d67`。
+
 ## 0.14.7 - 2026-11-26
 
 - 发送与记录投影补齐隐私缺口：`send` 的最终请求 URL、失败 `failure.url`、重定向 `from`/`to`、未跟随的 `Location`、`dryRun` URL 与响应头都在返回前按项目 `sensitiveHeaders` 打码；历史与 `/state` 的 `response.redirects`、params/variables 同步投影。

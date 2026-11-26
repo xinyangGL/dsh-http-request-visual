@@ -836,11 +836,17 @@ test('assets manages requests, cases and suites end to end', async () => {
       name: 'Assets request',
       method: 'GET',
       url: targetBase + '/json',
+      headers: { 'X-Test': 'one' },
+      params: { page: '2' },
+      variables: { apiKey: 'asset-secret' },
       assertions: [{ type: 'status', op: 'eq', expected: '200' }],
     },
   }, exec)
   assert.equal(saved.ok, true)
   assert.match(saved.request.id, /^r_/)
+  assert.equal(saved.request.headers.find((row) => row.key === 'X-Test').value, 'one')
+  assert.equal(saved.request.params.find((row) => row.key === 'page').value, '2')
+  assert.equal(saved.request.variables.find((row) => row.key === 'apiKey').value, 'asset-secret')
   const requestId = saved.request.id
 
   const requests = await assets.execute({ project: workspace, kind: 'request', q: 'Assets request' }, exec)

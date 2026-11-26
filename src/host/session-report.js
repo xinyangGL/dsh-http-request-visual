@@ -153,7 +153,7 @@ export function sessionReportMarkdown(report) {
         lines.push('- 断言失败: ' + redactText(String(assertion.type || '') + ' ' + String(assertion.op || '') + ' 期望 ' + (sensitive ? '***' : redactText(expected)) + ' 实际 ' + (sensitive ? '***' : redactText(actual))))
       }
       const originalBody = entry.response && typeof entry.response.bodyText === 'string' ? entry.response.bodyText : ''
-      const body = redactBodyText(originalBody)
+      const body = redactBodyText(originalBody, report.sensitiveHeaders)
       if (body !== '') {
         const fence = body.includes('\u0060\u0060\u0060') ? '\u0060\u0060\u0060\u0060' : '\u0060\u0060\u0060'
         lines.push('')

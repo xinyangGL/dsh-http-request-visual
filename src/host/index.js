@@ -199,6 +199,24 @@ function bodyFromArgs(args) {
   return body
 }
 
+// http_visual_assets receives the saved-request shape directly. Agents often
+// pass headers/params as objects and variables as a map; normalize them here
+// instead of letting normalizeRequest drop the object form silently.
+function assetRequestInput(input) {
+  const next = { ...input }
+  if (next.params !== undefined) next.params = rowList(next.params)
+  if (next.headers !== undefined) next.headers = rowList(next.headers)
+  if (next.variables !== undefined) next.variables = variableList(next.variables)
+  if (next.assertions !== undefined) {
+    assertAssertions(next.assertions)
+    next.assertions = Array.isArray(next.assertions) ? next.assertions : []
+  }
+  if (next.body !== undefined || next.bodyType !== undefined || next.form !== undefined) {
+    next.body = bodyFromArgs(next)
+  }
+  return next
+}
+
 function buildRequest(args, fallbackName) {
   assertAssertions(args.assertions)
   const body = bodyFromArgs(args)
@@ -1567,15 +1585,17 @@ function makeAssetsTool(ctx) {
           if (action === 'update' && id === '') return failure(new StoreError('asset_id_required', 'action=update 需要 id', 400))
           if (kind === 'request') {
             if (action === 'save') {
+              const normalized = assetRequestInput(input)
               const out = await saveRequest({
                 projectRef: projectId || (cwd !== '' ? cwd : undefined),
-                input: typeof args.name === 'string' && args.name !== '' ? { ...input, name: args.name } : input,
+                input: typeof args.name === 'string' && args.name !== '' ? { ...normalized, name: args.name } : normalized,
                 sessionId: sessionIdOf(exec),
                 mode: 'upsert',
               })
               return { ok: true, request: out.request, summary: (out.created ? '已创建请求 ' : '已更新请求 ') + out.request.id + ' 「' + out.request.name + '」' }
             }
-            const out = await updateRequest(id, typeof args.name === 'string' && args.name !== '' ? { ...input, name: args.name } : input)
+            const normalized = assetRequestInput(input)
+            const out = await updateRequest(id, typeof args.name === 'string' && args.name !== '' ? { ...normalized, name: args.name } : normalized)
             return { ok: true, request: out.request, summary: '已更新请求 ' + out.request.id + ' 「' + out.request.name + '」' }
           }
           if (kind === 'case') {

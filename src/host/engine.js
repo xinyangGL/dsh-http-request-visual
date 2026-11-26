@@ -496,6 +496,11 @@ function sanitizeTemplate(request, usedSecrets, extraSensitive = []) {
   return { template, masked }
 }
 
+function maskBodyPreview(buffer, usedSecrets) {
+  if (buffer === null || buffer === undefined) return ''
+  return truncateText(maskSecretsInText(buffer.toString('utf8'), usedSecrets), 2000).text
+}
+
 function buildResultError(code, message, extra = {}) {
   return {
     ok: false,
@@ -632,7 +637,7 @@ export async function executeRequest(options) {
         method: normalizeMethod(resolvedInfo.request.method),
         url: redactUrl(finalUrl.toString(), extraSensitive),
         headers: redactHeaders(Object.entries(headers).map(([key, value]) => ({ key, value, enabled: true })), extraSensitive),
-        bodyPreview: prepared.buffer === null ? '' : truncateText(prepared.buffer.toString('utf8'), 2000).text,
+        bodyPreview: maskBodyPreview(prepared.buffer, resolvedInfo.usedSecrets),
         bodyBytes: prepared.buffer === null ? 0 : prepared.buffer.length,
         bodyType: resolvedInfo.request.body.type,
       },
@@ -737,7 +742,7 @@ export async function executeRequest(options) {
       method,
       url: redactUrl(finalUrl.toString(), extraSensitive),
       headers: redactHeaders(Object.entries(headers).map(([key, value]) => ({ key, value, enabled: true })), extraSensitive),
-      bodyPreview: body === null ? '' : truncateText(body.toString('utf8'), 2000).text,
+      bodyPreview: maskBodyPreview(body, resolvedInfo.usedSecrets),
       bodyBytes: body === null ? 0 : body.length,
     }
     return result
@@ -820,7 +825,7 @@ export async function executeRequest(options) {
       method,
       url: redactUrl(finalUrl.toString(), extraSensitive),
       headers: redactHeaders(Object.entries(headers).map(([key, value]) => ({ key, value, enabled: true })), extraSensitive),
-      bodyPreview: body === null ? '' : truncateText(body.toString('utf8'), 2000).text,
+      bodyPreview: maskBodyPreview(body, resolvedInfo.usedSecrets),
       bodyBytes: body === null ? 0 : body.length,
       bodyType: resolvedInfo.request.body.type,
     },

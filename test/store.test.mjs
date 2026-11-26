@@ -210,6 +210,15 @@ test('URL redaction masks credentials without breaking normal resource paths', a
   assert.equal(redaction.redactBodyText('task-management').includes('***'), false)
   assert.equal(redaction.redactBodyText('sk-live-body-42 tok-3').includes('sk-live-body-42'), false)
   assert.equal(redaction.redactBodyText('sk-live-body-42 tok-3').includes('tok-3'), false)
+  assert.equal(util.isSensitiveName('accessToken'), true)
+  assert.equal(util.isSensitiveName('clientSecret'), true)
+  assert.equal(util.isSensitiveName('session_token'), true)
+  assert.equal(util.isSensitiveName('X-Amz-Signature'), true)
+  assert.equal(util.isSensitiveName('X-Amz-Credential'), true)
+  assert.equal(util.isSensitiveName('page'), false)
+  assert.equal(util.redactUrl('https://example.com/login?accessToken=a&clientSecret=b&session_token=c&X-Amz-Signature=d&page=2'), 'https://example.com/login?accessToken=***&clientSecret=***&session_token=***&X-Amz-Signature=***&page=2')
+  assert.equal(util.redactUrlTemplate('https://example.com/bot123456:{{token}}/send'), 'https://example.com/bot123456:{{token}}/send')
+  assert.equal(redaction.redactBodyText('{"x-project-token":"body-secret"}', ['x-project-token']).includes('body-secret'), false)
 })
 
 test('public request params and history variables mask values but keep templates', async () => {
@@ -221,8 +230,14 @@ test('public request params and history variables mask values but keep templates
     params: [{ key: 'api_key', value: 'param-secret' }, { key: 'page', value: '2' }],
     variables: [{ key: 'apiKey', value: 'SUPERSECRET', secret: true }],
     headers: [],
+    assertions: [
+      { type: 'header', op: 'eq', header: 'Authorization', expected: 'Bearer raw-token' },
+      { type: 'status', op: 'eq', expected: '200' },
+    ],
   })
   assert.equal(publicRequest.url, 'https://example.com/secure?token={{token}}')
+  assert.equal(publicRequest.assertions[0].expected, '***')
+  assert.equal(publicRequest.assertions[1].expected, '200')
   assert.equal(publicRequest.params[0].value, '***')
   assert.equal(publicRequest.params[1].value, '2')
   assert.equal(publicRequest.variables[0].value, '')
@@ -244,8 +259,10 @@ test('public request params and history variables mask values but keep templates
       headers: [{ key: 'Location', value: 'https://example.com/cb?access_token=redirect-secret' }],
       redirects: [],
     },
-    assertions: { results: [] },
+    assertions: { results: [{ type: 'header', op: 'eq', header: 'Authorization', expected: 'Bearer raw-token', actual: 'Bearer raw-token' }] },
   }, store.loadStore({ reload: true }))
+  assert.equal(publicHistory.assertions.results[0].expected, '***')
+  assert.equal(publicHistory.assertions.results[0].actual, '***')
   assert.equal(publicHistory.url, 'https://example.com/secure?token={{token}}')
   assert.equal(publicHistory.request.url, 'https://example.com/secure?token={{token}}')
   assert.equal(publicHistory.request.params[0].value, '***')

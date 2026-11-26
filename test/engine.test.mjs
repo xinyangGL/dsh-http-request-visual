@@ -449,6 +449,34 @@ test('results carry an environment trace without secret values', async () => {
   assert.equal(util.maskSecretsInText('Bearer abc', ['abc']), 'Bearer ***')
   assert.equal(util.maskSecretsInText('xabc', ['abc']), 'xabc')
   assert.equal(result.request.headers.find((row) => row.key.toLowerCase() === 'authorization').value, '***')
+
+  const echoed = await send({
+    method: 'POST',
+    url: base + '/json',
+    body: { type: 'json', raw: '{"token":"{{token}}","ok":1}' },
+  }, { store: traced, environmentId: 'e_trace' })
+  assert.equal(echoed.ok, true)
+  assert.equal(echoed.request.bodyPreview.includes('s3cret'), false)
+  assert.match(echoed.request.bodyPreview, /\*\*\*/)
+
+  const failedEcho = await send({
+    method: 'POST',
+    url: base + '/error',
+    body: { type: 'json', raw: '{"password":"{{token}}"}' },
+  }, { store: traced, environmentId: 'e_trace' })
+  assert.equal(failedEcho.ok, false)
+  assert.equal(failedEcho.request.bodyPreview.includes('s3cret'), false)
+  assert.match(failedEcho.request.bodyPreview, /\*\*\*/)
+  assert.equal(String(failedEcho.failure.bodyPreview).includes('s3cret'), false)
+
+  const dry = await send({
+    method: 'POST',
+    url: base + '/json',
+    body: { type: 'json', raw: '{"token":"{{token}}"}' },
+  }, { store: traced, environmentId: 'e_trace', dryRun: true })
+  assert.equal(dry.dryRun, true)
+  assert.equal(dry.request.bodyPreview.includes('s3cret'), false)
+  assert.match(dry.request.bodyPreview, /\*\*\*/)
 })
 
 test('failed calls expose status, message and a body preview', async () => {

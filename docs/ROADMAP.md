@@ -1,5 +1,13 @@
 # 路线图
 
+## 0.14.8（已发布）
+
+- [x] 三条请求体预览路径（`dryRun`/成功/网络失败）按解析出的 secret 变量打码
+- [x] 幂等复用返回投影后的 request 与 `failure.url`；历史落盘 URL 改用已脱敏的 `historyRequest.url`
+- [x] 请求/运行/用例/套件/流程断言 expected/actual 统一投影脱敏
+- [x] 敏感 query 名后缀匹配与 `bot<id>:{{token}}` 占位符保留；assets 对象输入规范化
+- [x] 150 用例（自动发现 151）；`docs/e2e/0.14.8.json`
+
 ## 0.14.7（已发布）
 
 - [x] 最终请求/失败/重定向/`Location`/`dryRun` URL 与响应头在返回前打码，历史 params/variables 与 redirects 同步投影

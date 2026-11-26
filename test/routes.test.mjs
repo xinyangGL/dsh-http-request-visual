@@ -793,6 +793,8 @@ test('history replay reuses saved requests and falls back to snapshots', async (
   const rawEntry = loadStore({ reload: true }).history.find((item) => item.id === literalOnly.historyId)
   assert.equal(rawEntry.masked, true)
   assert.equal(rawEntry.request.headers.find((row) => row.key === 'Authorization').value, '***')
+  assert.match(rawEntry.url, /token=\*\*\*/)
+  assert.equal(rawEntry.url.includes('plain-query'), false)
   assert.match(rawEntry.request.url, /token=\*\*\*/)
   assert.match(rawEntry.request.url, /page=2/)
   assert.equal(rawEntry.request.params.find((row) => row.key === 'api_key').value, '***')
@@ -908,6 +910,29 @@ test('send route forwards dryRun and idempotency keys', async () => {
   assert.equal(second.status, 200)
   assert.equal(second.json.idempotent, true)
   assert.equal(second.json.historyId, first.json.historyId)
+
+  const failFirst = await call('/send', {
+    method: 'POST',
+    body: {
+      projectId,
+      idempotencyKey: 'route-idem-fail',
+      request: { method: 'POST', url: targetBase + '/missing?token=fail-secret', body: { type: 'json', raw: '{"password":"fail-body"}' } },
+    },
+  })
+  assert.equal(failFirst.status, 200)
+  assert.equal(failFirst.json.ok, false)
+  const failSecond = await call('/send', {
+    method: 'POST',
+    body: {
+      projectId,
+      idempotencyKey: 'route-idem-fail',
+      request: { method: 'POST', url: targetBase + '/missing?token=fail-secret', body: { type: 'json', raw: '{"password":"fail-body"}' } },
+    },
+  })
+  assert.equal(failSecond.json.idempotent, true)
+  assert.match(failSecond.json.result.failure.url, /token=\*\*\*/)
+  assert.equal(JSON.stringify(failSecond.json).includes('fail-secret'), false)
+  assert.equal(JSON.stringify(failSecond.json).includes('fail-body'), false)
 
   const patched = await call('/projects/' + projectId, {
     method: 'PATCH',

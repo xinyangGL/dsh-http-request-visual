@@ -84,7 +84,7 @@ export function listFlows(projectId = '') {
     if (current === undefined || String(run.startedAt) > String(current.startedAt)) lastRuns.set(run.flowId, run)
   }
   return flows.map((flow) => ({
-    ...publicFlow(flow),
+    ...publicFlow(flow, store),
     lastRun: lastRuns.has(flow.id) ? publicRunSummary(lastRuns.get(flow.id)) : null,
   }))
 }
@@ -99,7 +99,7 @@ export async function createFlow(options) {
     flow.steps = flow.steps.slice(0, MAX_STEPS)
     draft.flows.push(flow)
     return {
-      flow: publicFlow(clone(flow)),
+      flow: publicFlow(clone(flow), draft),
       project: clone(project),
       revision: draft.revision,
       sessionId,
@@ -143,7 +143,7 @@ export async function updateFlow(id, patch) {
     }
     flow.updatedAt = nowIso()
     flow.rev = (Number.isInteger(flow.rev) ? flow.rev : 1) + 1
-    return { flow: publicFlow(clone(flow)), revision: draft.revision }
+    return { flow: publicFlow(clone(flow), draft), revision: draft.revision }
   }, { domains: ['flows'] })
 }
 

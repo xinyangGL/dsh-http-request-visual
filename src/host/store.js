@@ -601,6 +601,7 @@ export function publicRequest(request, store = null) {
     params: publicParams(request.params, extraSensitive),
     variables: publicVariables(request.variables),
     headers: redactHeaders(request.headers, extraSensitive),
+    assertions: publicAssertions(request.assertions, extraSensitive),
   }
   if (store !== null) publicValue.stats = requestStats(store, request.id)
   return publicValue
@@ -713,8 +714,9 @@ export function publicHistory(entry, store = null) {
   }
 }
 
-export function publicFlow(flow) {
+export function publicFlow(flow, store = null) {
   if (!isObject(flow)) return flow
+  const extraSensitive = store !== null && flow.projectId ? sensitiveHeadersFor(store, flow.projectId) : []
   return {
     ...flow,
     steps: (Array.isArray(flow.steps) ? flow.steps : []).map((step) => ({
@@ -724,7 +726,7 @@ export function publicFlow(flow) {
             ? { ...variable, value: '***', masked: true }
             : { ...variable }))
         : [],
-      assertions: Array.isArray(step.assertions) ? step.assertions.map((item) => ({ ...item })) : [],
+      assertions: publicAssertions(step.assertions, extraSensitive),
       extract: Array.isArray(step.extract) ? step.extract.map((item) => ({ ...item })) : [],
     })),
   }
@@ -804,6 +806,7 @@ export function publicRun(run, store = null) {
             params: publicParams(step.request.params, extraSensitive),
             variables: publicVariables(step.request.variables),
             headers: redactHeaders(step.request.headers, extraSensitive),
+            assertions: publicAssertions(step.request.assertions, extraSensitive),
           }
         : step.request,
       response: isObject(step.response)
@@ -813,12 +816,14 @@ export function publicRun(run, store = null) {
             redirects: redactRedirects(step.response.redirects, extraSensitive),
           }
         : step.response,
+      assertions: publicAssertions(step.assertions, extraSensitive),
     })),
   }
 }
 
-export function publicCase(item) {
+export function publicCase(item, store = null) {
   if (!isObject(item)) return item
+  const extraSensitive = store !== null && item.projectId ? sensitiveHeadersFor(store, item.projectId) : []
   return {
     ...item,
     variables: Array.isArray(item.variables)
@@ -826,7 +831,7 @@ export function publicCase(item) {
           ? { ...variable, value: '***', masked: true }
           : { ...variable }))
       : [],
-    assertions: Array.isArray(item.assertions) ? item.assertions.map((row) => ({ ...row })) : [],
+    assertions: publicAssertions(item.assertions, extraSensitive),
     extract: Array.isArray(item.extract) ? item.extract.map((row) => ({ ...row })) : [],
     rows: (Array.isArray(item.rows) ? item.rows : []).map((row) => ({
       ...row,
@@ -838,8 +843,9 @@ export function publicCase(item) {
   }
 }
 
-export function publicSuite(item) {
+export function publicSuite(item, store = null) {
   if (!isObject(item)) return item
+  const extraSensitive = store !== null && item.projectId ? sensitiveHeadersFor(store, item.projectId) : []
   return {
     ...item,
     variables: Array.isArray(item.variables)
@@ -854,7 +860,7 @@ export function publicSuite(item) {
             ? { ...variable, value: '***', masked: true }
             : { ...variable }))
         : [],
-      assertions: Array.isArray(step.assertions) ? step.assertions.map((row) => ({ ...row })) : [],
+      assertions: publicAssertions(step.assertions, extraSensitive),
       extract: Array.isArray(step.extract) ? step.extract.map((row) => ({ ...row })) : [],
     })),
     notes: Array.isArray(item.notes) ? item.notes.map((row) => ({ ...row })) : [],

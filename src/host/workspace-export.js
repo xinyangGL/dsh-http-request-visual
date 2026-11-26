@@ -85,7 +85,7 @@ function assertionsForExport(assertions, extraSensitive = []) {
 function bodyForExport(body, extraSensitive = []) {
   const source = body && typeof body === 'object' ? body : {}
   const raw = String(source.raw || '')
-  const masked = redactBodyText(raw)
+  const masked = redactBodyText(raw, extraSensitive)
   const binary = String(source.binaryBase64 || '')
   return {
     type: String(source.type || 'none'),
