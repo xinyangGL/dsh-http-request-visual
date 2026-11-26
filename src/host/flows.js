@@ -19,6 +19,7 @@ import {
   findFlow,
   findFlowRun,
   findRequest,
+  findMaskedAssertion,
   findSuite,
   loadStore,
   mutate,
@@ -27,6 +28,8 @@ import {
   publicFlow,
   publicRun,
   publicRunSummary,
+  restoreMaskedAssertions,
+  sensitiveHeadersFor,
 } from './store.js'
 import { clone, isObject, newId, nowIso, redactUrl, str } from './util.js'
 import { collectVariables } from './variables.js'
@@ -138,7 +141,23 @@ export async function updateFlow(id, patch) {
     if (typeof payload.description === 'string') flow.description = payload.description
     if (payload.stopOnFailure !== undefined) flow.stopOnFailure = payload.stopOnFailure !== false
     if (Array.isArray(payload.steps)) {
-      const steps = payload.steps.slice(0, MAX_STEPS).map((step) => normalizeFlowStep(step))
+      const extraSensitive = sensitiveHeadersFor(draft, flow.projectId)
+      const previousSteps = new Map((flow.steps || []).map((step) => [step.id, step]))
+      const steps = payload.steps.slice(0, MAX_STEPS).map((raw) => {
+        const step = normalizeFlowStep(raw)
+        const previous = previousSteps.get(step.id)
+        if (previous !== undefined) step.assertions = restoreMaskedAssertions(step.assertions, previous.assertions, extraSensitive)
+        return step
+      })
+      steps.forEach((step, index) => {
+        const masked = findMaskedAssertion(step.assertions, extraSensitive)
+        if (masked >= 0) {
+          throw new StoreError('masked_value_unresolved', '断言仍含掩码值 ***，无法从掩码还原；请重新填写完整值', 409, {
+            field: 'steps[' + index + '].assertions',
+            index: masked,
+          })
+        }
+      })
       flow.steps = mergeMaskedStepVariables(flow, steps)
     }
     flow.updatedAt = nowIso()
@@ -316,8 +335,8 @@ function liveAssertions(value) {
   }
 }
 
-function eventStep(step) {
-  const safe = publicRun({ variables: {}, steps: [step] }).steps[0]
+function eventStep(step, store = null) {
+  const safe = publicRun({ variables: {}, steps: [step] }, store).steps[0]
   safe.url = redactUrl(safe.url)
   if (safe.request) {
     safe.request = {
@@ -332,8 +351,8 @@ function eventStep(step) {
   return safe
 }
 
-function eventRun(run) {
-  const safe = publicRun(run)
+function eventRun(run, store = null) {
+  const safe = publicRun(run, store)
   return {
     ...safe,
     steps: (Array.isArray(safe.steps) ? safe.steps : []).map((step) => {
@@ -541,7 +560,7 @@ async function executeFlow(options) {
   const pushStep = (step) => {
     steps.push(step)
     emit('run.step', {
-      step: eventStep(step),
+      step: eventStep(step, store),
       totals: runTotals(steps, flow.steps.length),
       variables: publicRun({ variables: runVariables }).variables,
     })
@@ -847,7 +866,7 @@ export async function startRun(options = {}) {
   }
   activeRuns.set(runId, entry)
   activeByFlow.set(flow.id, entry)
-  publishRunEvent(entry, 'run.start', { run: eventRun(initial), total: plan.length })
+  publishRunEvent(entry, 'run.start', { run: eventRun(initial, store), total: plan.length })
   const onEvent = (type, payload) => {
     if (payload && payload.step && Number.isInteger(payload.step.index)) {
       entry.run.steps[payload.step.index] = payload.step
@@ -918,17 +937,17 @@ export async function startRun(options = {}) {
             if (request) request.lastVerifiedAt = final.finishedAt
           }
         }
-        return { run: publicRun(clone(final)), revision: draft.revision }
+        return { run: publicRun(clone(final), draft), revision: draft.revision }
       }, { domains: ['flowRuns', 'requests', 'cases', 'suites'], projectId: project.id })
       entry.run = final
       publishRunEvent(entry, 'run.end', {
-        run: eventRun(final),
+        run: eventRun(final, store),
         totals: out.totals,
         status: final.status,
         revision: savedFinal.revision,
         persisted: true,
       })
-      return { run: savedFinal.run, flow: publicFlow(flow), project: clone(project), revision: savedFinal.revision, totals: out.totals }
+      return { run: savedFinal.run, flow: publicFlow(flow, store), project: clone(project), revision: savedFinal.revision, totals: out.totals }
     } catch (error) {
       const failedRun = {
         ...entry.run,
@@ -948,7 +967,7 @@ export async function startRun(options = {}) {
         /* keep the original error */
       }
       publishRunEvent(entry, 'run.end', {
-        run: eventRun(failedRun),
+        run: eventRun(failedRun, store),
         totals: runTotals(failedRun.steps, flow.steps.length),
         status: 'failed',
         error: failedRun.error,
@@ -967,8 +986,8 @@ export async function startRun(options = {}) {
   done.catch(() => undefined)
   return {
     runId,
-    run: publicRun(initial),
-    flow: publicFlow(flow),
+    run: publicRun(initial, store),
+    flow: publicFlow(flow, store),
     project: clone(project),
     revision: saved.revision,
     done,

@@ -400,6 +400,29 @@ test('flow runs mask project custom sensitive response headers', async () => {
   const detail = flows.getFlowRun(out.run.id)
   assert.equal(detail.steps[0].response.headers.find((row) => String(row.key).toLowerCase() === 'x-trace').value, '***')
   assert.equal(JSON.stringify(detail.steps[0].response.headers).includes('trace-secret-42'), false)
+
+  const assertionRequest = (await service.createRequest({
+    projectRef: project.id,
+    input: {
+      name: '自定义敏感断言',
+      method: 'GET',
+      url: targetBase + '/trace',
+      assertions: [{ type: 'header', op: 'eq', header: 'X-Trace', expected: 'trace-secret-42' }],
+    },
+  })).request
+  const asserted = await flows.createFlow({
+    projectRef: project.id,
+    input: { name: '自定义敏感断言流程', steps: [{ requestId: assertionRequest.id }] },
+  })
+  const assertedRun = await flows.runFlow({ flowId: asserted.flow.id, source: 'agent', sessionId: 's-trace-assert' })
+  assert.equal(assertedRun.run.status, 'passed')
+  const assertionRow = assertedRun.run.steps[0].assertions.results.find((row) => row.type === 'header')
+  assert.equal(assertionRow.expected, '***')
+  assert.equal(JSON.stringify(assertedRun).includes('trace-secret-42'), false)
+  const assertedDetail = flows.getFlowRun(assertedRun.run.id)
+  assert.equal(assertedDetail.steps[0].assertions.results.find((row) => row.type === 'header').expected, '***')
+  assert.equal(JSON.stringify(assertedDetail).includes('trace-secret-42'), false)
+
   await service.updateProjectSettings(project.id, { sensitiveHeaders: [] })
 })
 

@@ -18,14 +18,19 @@ import {
   newRequest,
   normalizeCase,
   normalizeProjectSettings,
+  normalizeFlowStep,
   normalizeRequest,
   normalizeSuite,
+  findMaskedAssertion,
+  publicAssertionFailures,
+  publicAssertions,
   publicCase,
   publicEnvironment,
   publicHistory,
   publicRequest,
   publicStore,
   publicSuite,
+  restoreMaskedAssertions,
   setActiveEnvironment,
   sensitiveHeadersFor,
   storeStats,
@@ -224,22 +229,73 @@ function sensitiveTemplateHasMaskedValue(request) {
   return ''
 }
 
-function redactReusedRequest(request) {
+function redactReusedRequest(request, extraSensitive = []) {
   if (!isObject(request)) return request
   const out = { ...request }
   if (isObject(out.body)) {
     const body = { ...out.body }
-    if (typeof body.raw === 'string') body.raw = redactBodyText(body.raw)
+    if (typeof body.raw === 'string') body.raw = redactBodyText(body.raw, extraSensitive)
     for (const key of ['urlencoded', 'formdata']) {
       if (!Array.isArray(body[key])) continue
       body[key] = body[key].map((row) => {
-        if (!isObject(row) || !isSensitiveName(row.key)) return row
+        if (!isObject(row) || !isSensitiveName(row.key, extraSensitive)) return row
         return { ...row, value: redactHeaderValue(str(row.value, '')) }
       })
     }
     out.body = body
   }
   return out
+}
+
+// A send/dry-run result is returned by the tool, echoed by the panel and
+// printed by formatSend. Mask assertion values with the project's custom
+// sensitive headers before any of those surfaces see them.
+function publicSendResult(result, store, project) {
+  if (!isObject(result) || !isObject(project)) return result
+  const extraSensitive = sensitiveHeadersFor(store, project.id)
+  const sources = result.assertions && Array.isArray(result.assertions.results) ? result.assertions.results : []
+  const out = { ...result }
+  out.assertions = publicAssertions(result.assertions, extraSensitive)
+  if (isObject(result.request)) {
+    out.request = { ...result.request, assertions: publicAssertions(result.request.assertions, extraSensitive) }
+  }
+  if (isObject(result.failure)) {
+    out.failure = {
+      ...result.failure,
+      assertionFailures: publicAssertionFailures(result.failure.assertionFailures, sources, extraSensitive),
+    }
+  }
+  if (isObject(result.details) && Array.isArray(result.details.failedAssertions)) {
+    out.details = {
+      ...result.details,
+      failedAssertions: publicAssertionFailures(result.details.failedAssertions, sources, extraSensitive),
+    }
+  }
+  if (isObject(result.error)) {
+    out.error = { ...result.error }
+    if (isObject(result.error.details) && Array.isArray(result.error.details.failedAssertions)) {
+      out.error.details = {
+        ...result.error.details,
+        failedAssertions: publicAssertionFailures(result.error.details.failedAssertions, sources, extraSensitive),
+      }
+    }
+  }
+  // historyRequest is internal plumbing for buildHistory; it must not travel
+  // through the agent/panel result where it would expose the raw template.
+  delete out.historyRequest
+  return out
+}
+
+function rejectMaskedAssertions(value, extraSensitive, field = 'assertions') {
+  const index = findMaskedAssertion(value, extraSensitive)
+  if (index >= 0) {
+    throw new StoreError(
+      'masked_value_unresolved',
+      '断言仍含掩码值 ***，无法从掩码还原；请重新填写完整值',
+      409,
+      { field, index },
+    )
+  }
 }
 
 function buildHistory(projectId, request, requestId, result, source, sessionId, callId, meta = {}) {
@@ -319,7 +375,7 @@ async function performDryRun(options) {
     allowPrivateNetwork,
     dryRun: true,
   })
-  return { result, project: clone(project), callId: null, historyId: null, revision: store.revision, savedRequest: null, dryRun: true }
+  return { result: publicSendResult(result, store, project), project: clone(project), callId: null, historyId: null, revision: store.revision, savedRequest: null, dryRun: true }
 }
 
 export async function performSend(options) {
@@ -460,7 +516,7 @@ export async function performSend(options) {
         expectedHttpFailure: existing.expectedHttpFailure === true,
         code: existing.error && existing.error.code ? existing.error.code : (existing.ok === true ? null : 'http_error'),
         message: existing.error && existing.error.message ? existing.error.message : '',
-        request: redactReusedRequest(reusedView.request),
+        request: redactReusedRequest(reusedView.request, sensitiveHeadersFor(store, project.id)),
         response: reusedView.response,
         assertions: reusedView.assertions,
         timing: existing.timings || { ms: existing.ms },
@@ -481,7 +537,7 @@ export async function performSend(options) {
         reused: true,
       }
       return {
-        result: reused,
+        result: publicSendResult(reused, store, project),
         project: clone(project),
         callId: existing.callId,
         historyId: existing.id,
@@ -606,7 +662,7 @@ export async function performSend(options) {
     savedRevision = saved.revision
   }
   return {
-    result,
+    result: publicSendResult(result, store, project),
     project,
     callId,
     historyId: recorded.historyId,
@@ -710,6 +766,10 @@ function preserveMasked(existing, incoming, extraSensitive = []) {
       throw new StoreError('masked_value_unresolved', '参数仍含掩码值 ***，无法从掩码还原；请重新填写完整值', 409, { field: 'params', key: stuck.key })
     }
   }
+  if (Array.isArray(incoming.assertions)) {
+    next.assertions = restoreMaskedAssertions(incoming.assertions, existing.assertions, extraSensitive)
+    rejectMaskedAssertions(next.assertions, extraSensitive)
+  }
   // The panel loads a request with credential-bearing URL parts already masked.
   // Saving that draft unchanged must not persist the mask literally; only restore
   // when the incoming URL is exactly the masked projection of the stored one.
@@ -734,7 +794,7 @@ export async function updateRequest(id, patch) {
     const existing = findRequest(draft, id)
     if (existing === null) throw new StoreError('request_not_found', '请求不存在: ' + id, 404)
     if (baseRev !== null && Number.isFinite(baseRev) && existing.rev !== baseRev) {
-      throw new StoreError('conflict', '请求已被其他会话修改', 409, { current: publicRequest(existing) })
+      throw new StoreError('conflict', '请求已被其他会话修改', 409, { current: publicRequest(existing, draft) })
     }
     const merged = preserveMasked(existing, clean, sensitiveHeadersFor(draft, existing.projectId))
     if (clean.name !== undefined) {
@@ -1082,7 +1142,7 @@ export async function promoteHistory(id, input = {}) {
     // Saving a snapshot as a request is also an explicit link: a later replay
     // should use the saved request instead of the masked snapshot.
     entry.requestId = created.id
-    return { request: publicRequest(clone(created)), historyId: entry.id, revision: draft.revision }
+    return { request: publicRequest(clone(created), draft), historyId: entry.id, revision: draft.revision }
   }, { domains: ['requests', 'history'], projectId: input.projectId || null })
 }
 
@@ -1205,7 +1265,7 @@ export function listCases(projectId, query = '', limit = 200) {
     .slice()
     .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
     .slice(0, Math.min(Math.max(Number(limit) || 200, 1), 500))
-    .map(publicCase)
+    .map((item) => publicCase(item, store))
 }
 
 export function getCase(id) {
@@ -1250,7 +1310,11 @@ export async function updateCase(id, patch) {
     if (baseRev !== null && Number.isFinite(baseRev) && existing.rev !== baseRev) {
       throw new StoreError('conflict', '用例已被其他会话修改', 409, { current: publicCase(existing, draft) })
     }
+    const extraSensitive = sensitiveHeadersFor(draft, existing.projectId)
     const merged = { ...existing, ...clean }
+    if (Array.isArray(clean.assertions)) {
+      merged.assertions = restoreMaskedAssertions(clean.assertions, existing.assertions, extraSensitive)
+    }
     if (Array.isArray(clean.variables)) {
       merged.variables = clean.variables.map((variable) => {
         if (variable.masked === true && (variable.value === '' || variable.value === undefined || variable.value === '***')) {
@@ -1278,6 +1342,7 @@ export async function updateCase(id, patch) {
       })
     }
     const normalized = normalizeCase({ ...merged, id: existing.id, projectId: existing.projectId, createdAt: existing.createdAt })
+    if (Array.isArray(clean.assertions)) rejectMaskedAssertions(normalized.assertions, extraSensitive)
     normalized.rev = existing.rev + 1
     assertCaseKey(draft, existing.projectId, normalized.key, existing.id)
     if (normalized.requestId === null || normalized.requestId === '') {
@@ -1336,7 +1401,7 @@ export function listSuites(projectId, query = '', limit = 200) {
     .slice()
     .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
     .slice(0, Math.min(Math.max(Number(limit) || 200, 1), 500))
-    .map(publicSuite)
+    .map((item) => publicSuite(item, store))
 }
 
 export function getSuite(id) {
@@ -1372,6 +1437,7 @@ export async function updateSuite(id, patch) {
     if (baseRev !== null && Number.isFinite(baseRev) && existing.rev !== baseRev) {
       throw new StoreError('conflict', '套件已被其他会话修改', 409, { current: publicSuite(existing, draft) })
     }
+    const extraSensitive = sensitiveHeadersFor(draft, existing.projectId)
     const merged = { ...existing, ...clean }
     if (Array.isArray(clean.variables)) {
       merged.variables = clean.variables.map((variable) => {
@@ -1382,7 +1448,19 @@ export async function updateSuite(id, patch) {
         return variable
       })
     }
+    if (Array.isArray(clean.steps)) {
+      const previousSteps = new Map((existing.steps || []).map((step) => [step.id, step]))
+      merged.steps = clean.steps.map((raw) => {
+        const step = normalizeFlowStep(raw)
+        const previous = previousSteps.get(step.id)
+        if (previous !== undefined) step.assertions = restoreMaskedAssertions(step.assertions, previous.assertions, extraSensitive)
+        return step
+      })
+    }
     const normalized = normalizeSuite({ ...merged, id: existing.id, projectId: existing.projectId, createdAt: existing.createdAt })
+    if (Array.isArray(clean.steps)) {
+      normalized.steps.forEach((step, index) => rejectMaskedAssertions(step.assertions, extraSensitive, 'steps[' + index + '].assertions'))
+    }
     normalized.rev = existing.rev + 1
     assertSuiteKey(draft, existing.projectId, normalized.key, existing.id)
     validateSuiteSteps(draft, normalized.steps, existing.projectId)

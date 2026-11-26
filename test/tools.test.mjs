@@ -945,6 +945,101 @@ test('assets manages requests, cases and suites end to end', async () => {
   assert.equal(deletedRequest.ok, true)
 })
 
+test('send results and asset updates mask custom assertion values', async () => {
+  const assets = tools.get('http_visual_assets')
+  const send = tools.get('http_visual_send')
+
+  const saved = await assets.execute({
+    project: workspace,
+    kind: 'request',
+    action: 'save',
+    input: {
+      name: 'Masked assertion request',
+      method: 'GET',
+      url: targetBase + '/json',
+      assertions: [
+        { type: 'status', op: 'eq', expected: '200' },
+        { type: 'header', op: 'eq', header: 'Authorization', expected: 'Bearer raw-token' },
+      ],
+    },
+  }, exec)
+  assert.equal(saved.ok, true, JSON.stringify(saved))
+  assert.equal(saved.request.assertions[1].expected, '***')
+  const requestId = saved.request.id
+
+  const failed = await send.execute({ project: workspace, requestId }, exec)
+  assert.equal(failed.ok, false, JSON.stringify(failed))
+  assert.equal(failed.code, 'assertion_failed')
+  const onlyHeader = failed.failure.assertionFailures.filter((item) => item.type === 'header')
+  assert.equal(onlyHeader.length, 1)
+  assert.equal(onlyHeader[0].expected, '***')
+  assert.equal(failed.details.failedAssertions.find((item) => item.type === 'header').expected, '***')
+  assert.doesNotMatch(failed.summary, /Bearer raw-token/)
+  assert.doesNotMatch(JSON.stringify(failed), /Bearer raw-token/)
+
+  const createdCase = await assets.execute({
+    project: workspace,
+    kind: 'case',
+    action: 'save',
+    input: {
+      name: 'Masked assertion case',
+      requestId,
+      assertions: [{ type: 'header', op: 'eq', header: 'Authorization', expected: 'Bearer case-token' }],
+    },
+  }, exec)
+  assert.equal(createdCase.ok, true, JSON.stringify(createdCase))
+  assert.equal(createdCase.case.assertions[0].expected, '***')
+  const updatedCase = await assets.execute({
+    project: workspace,
+    kind: 'case',
+    action: 'update',
+    id: createdCase.case.id,
+    input: { assertions: createdCase.case.assertions },
+  }, exec)
+  assert.equal(updatedCase.ok, true, JSON.stringify(updatedCase))
+  assert.equal(updatedCase.case.assertions[0].expected, '***')
+  const rawCase = loadStore().cases.find((item) => item.id === createdCase.case.id)
+  assert.equal(rawCase.assertions[0].expected, 'Bearer case-token')
+
+  const createdSuite = await assets.execute({
+    project: workspace,
+    kind: 'suite',
+    action: 'save',
+    input: {
+      name: 'Masked assertion suite',
+      steps: [{ caseId: createdCase.case.id, assertions: [{ type: 'header', op: 'eq', header: 'Authorization', expected: 'Bearer suite-token' }] }],
+    },
+  }, exec)
+  assert.equal(createdSuite.ok, true, JSON.stringify(createdSuite))
+  const suiteStep = createdSuite.suite.steps[0]
+  assert.equal(suiteStep.assertions[0].expected, '***')
+  const updatedSuite = await assets.execute({
+    project: workspace,
+    kind: 'suite',
+    action: 'update',
+    id: createdSuite.suite.id,
+    input: { steps: [{ id: suiteStep.id, caseId: suiteStep.caseId, assertions: suiteStep.assertions }] },
+  }, exec)
+  assert.equal(updatedSuite.ok, true, JSON.stringify(updatedSuite))
+  assert.equal(updatedSuite.suite.steps[0].assertions[0].expected, '***')
+  const rawSuite = loadStore().suites.find((item) => item.id === createdSuite.suite.id)
+  assert.equal(rawSuite.steps[0].assertions[0].expected, 'Bearer suite-token')
+
+  const unmatchable = await assets.execute({
+    project: workspace,
+    kind: 'case',
+    action: 'update',
+    id: createdCase.case.id,
+    input: { assertions: [{ type: 'header', op: 'eq', header: 'X-Api-Key', expected: '***' }] },
+  }, exec)
+  assert.equal(unmatchable.ok, false)
+  assert.equal(unmatchable.code, 'masked_value_unresolved')
+
+  await assets.execute({ project: workspace, kind: 'suite', action: 'delete', id: createdSuite.suite.id, confirm: true }, exec)
+  await assets.execute({ project: workspace, kind: 'case', action: 'delete', id: createdCase.case.id, confirm: true }, exec)
+  await assets.execute({ project: workspace, kind: 'request', action: 'delete', id: requestId, confirm: true }, exec)
+})
+
 test('agent tools replay evidence, guard scope and hand off deprecated actions', async () => {
   const send = tools.get('http_visual_send')
   const assets = tools.get('http_visual_assets')

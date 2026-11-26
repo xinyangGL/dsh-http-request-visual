@@ -216,7 +216,13 @@ test('URL redaction masks credentials without breaking normal resource paths', a
   assert.equal(util.isSensitiveName('X-Amz-Signature'), true)
   assert.equal(util.isSensitiveName('X-Amz-Credential'), true)
   assert.equal(util.isSensitiveName('page'), false)
+  assert.equal(util.isSensitiveName('pageToken'), false)
+  assert.equal(util.isSensitiveName('nextPageToken'), false)
+  assert.equal(util.isSensitiveName('continuationToken'), false)
+  assert.equal(util.isSensitiveName('syncToken'), false)
+  assert.equal(util.isSensitiveName('x-page-token', ['x-page-token']), true)
   assert.equal(util.redactUrl('https://example.com/login?accessToken=a&clientSecret=b&session_token=c&X-Amz-Signature=d&page=2'), 'https://example.com/login?accessToken=***&clientSecret=***&session_token=***&X-Amz-Signature=***&page=2')
+  assert.equal(util.redactUrl('https://example.com/list?pageToken=next-page&syncToken=sync-cursor'), 'https://example.com/list?pageToken=next-page&syncToken=sync-cursor')
   assert.equal(util.redactUrlTemplate('https://example.com/bot123456:{{token}}/send'), 'https://example.com/bot123456:{{token}}/send')
   assert.equal(redaction.redactBodyText('{"x-project-token":"body-secret"}', ['x-project-token']).includes('body-secret'), false)
 })
@@ -272,6 +278,46 @@ test('public request params and history variables mask values but keep templates
   assert.equal(JSON.stringify(publicHistory).includes('SUPERSECRET'), false)
   assert.equal(JSON.stringify(publicHistory).includes('history-param-secret'), false)
   assert.equal(JSON.stringify(publicHistory).includes('redirect-secret'), false)
+})
+
+test('custom sensitive headers mask assertions in every public projection', () => {
+  const base = store.loadStore({ reload: true })
+  const project = base.projects[0]
+  const scoped = {
+    ...base,
+    projects: base.projects.map((item) => (item.id === project.id
+      ? { ...item, settings: { ...item.settings, sensitiveHeaders: ['x-project-token'] } }
+      : item)),
+  }
+  const assertion = { type: 'header', op: 'eq', header: 'X-Project-Token', expected: 'expected-secret' }
+  const request = { id: 'r_scoped', projectId: project.id, url: 'https://example.com/x', headers: [], assertions: [assertion] }
+  const caseItem = { id: 'case_scoped', projectId: project.id, assertions: [assertion] }
+  const suite = { id: 'suite_scoped', projectId: project.id, steps: [{ id: 'step_a', assertions: [assertion] }] }
+  const flow = { id: 'flow_scoped', projectId: project.id, steps: [{ id: 'step_a', assertions: [assertion] }] }
+
+  assert.equal(store.publicRequest(request, scoped).assertions[0].expected, '***')
+  assert.equal(store.publicCase(caseItem, scoped).assertions[0].expected, '***')
+  assert.equal(store.publicSuite(suite, scoped).steps[0].assertions[0].expected, '***')
+  assert.equal(store.publicFlow(flow, scoped).steps[0].assertions[0].expected, '***')
+  const run = store.publicRun({
+    projectId: project.id,
+    steps: [{ request: { url: 'https://example.com/x', headers: [], assertions: [assertion] }, response: null, assertions: [assertion] }],
+  }, scoped)
+  assert.equal(run.steps[0].request.assertions[0].expected, '***')
+  assert.equal(run.steps[0].assertions[0].expected, '***')
+
+  const state = store.publicStore({
+    ...scoped,
+    requests: [...scoped.requests, request],
+    cases: [...(scoped.cases || []), caseItem],
+    suites: [...(scoped.suites || []), suite],
+    flows: [...(scoped.flows || []), flow],
+  })
+  assert.equal(state.requests.find((item) => item.id === 'r_scoped').assertions[0].expected, '***')
+  assert.equal(state.cases.find((item) => item.id === 'case_scoped').assertions[0].expected, '***')
+  assert.equal(state.suites.find((item) => item.id === 'suite_scoped').steps[0].assertions[0].expected, '***')
+  assert.equal(state.flows.find((item) => item.id === 'flow_scoped').steps[0].assertions[0].expected, '***')
+  assert.equal(JSON.stringify(state).includes('expected-secret'), false)
 })
 
 test('masked params round-trip through updates and unresolved masks are rejected', async () => {
@@ -369,6 +415,43 @@ test('URL templates survive a request update and unresolved masks are rejected',
   await assert.rejects(
     () => service.updateRequest(created.request.id, { url: 'https://example.com/login?token=***' }),
     (error) => error.code === 'masked_url_unresolved',
+  )
+})
+
+test('masked assertions restore the stored value and reject unrelated masks', async () => {
+  const project = store.loadStore({ reload: true }).projects[0]
+  const created = await service.createRequest({
+    projectRef: project.id,
+    input: {
+      name: '断言回写',
+      url: 'https://example.com/assert',
+      assertions: [
+        { type: 'header', op: 'eq', header: 'Authorization', expected: 'Bearer raw-token' },
+        { type: 'status', op: 'eq', expected: '200' },
+      ],
+    },
+  })
+  assert.equal(created.request.assertions[0].expected, '***')
+  assert.equal(created.request.assertions[1].expected, '200')
+  const updated = await service.updateRequest(created.request.id, {
+    baseRev: created.request.rev,
+    assertions: created.request.assertions,
+  })
+  assert.equal(updated.request.assertions[0].expected, '***')
+  const raw = store.loadStore({ reload: true }).requests.find((item) => item.id === created.request.id)
+  assert.equal(raw.assertions[0].expected, 'Bearer raw-token')
+  await assert.rejects(
+    () => service.updateRequest(created.request.id, {
+      baseRev: updated.request.rev,
+      assertions: [{ type: 'header', op: 'eq', header: 'X-Api-Key', expected: '***' }],
+    }),
+    (error) => {
+      assert.equal(error.code, 'masked_value_unresolved')
+      assert.equal(error.status, 409)
+      assert.equal(error.details.field, 'assertions')
+      assert.equal(error.details.index, 0)
+      return true
+    },
   )
 })
 

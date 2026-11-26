@@ -496,9 +496,31 @@ function sanitizeTemplate(request, usedSecrets, extraSensitive = []) {
   return { template, masked }
 }
 
+function encodedSecretVariants(usedSecrets) {
+  const out = []
+  for (const secret of Array.isArray(usedSecrets) ? usedSecrets : []) {
+    const value = str(secret, '')
+    if (value.length < 4) continue
+    const candidates = [
+      encodeURIComponent(value),
+      new URLSearchParams([['v', value]]).toString().slice(2),
+    ]
+    for (const candidate of candidates) {
+      if (candidate === '' || candidate === value || out.includes(candidate)) continue
+      out.push(candidate)
+    }
+  }
+  return out
+}
+
 function maskBodyPreview(buffer, usedSecrets) {
   if (buffer === null || buffer === undefined) return ''
-  return truncateText(maskSecretsInText(buffer.toString('utf8'), usedSecrets), 2000).text
+  const secrets = Array.isArray(usedSecrets) ? usedSecrets : []
+  // URL-encoded forms serialize the resolved value before it reaches the wire:
+  // a secret containing /, +, = or & appears as %2F, %2B, %3D or %26. Mask the
+  // exact value and its encoding variants so dry-run/success/failure previews
+  // never carry the original credential.
+  return truncateText(maskSecretsInText(buffer.toString('utf8'), [...secrets, ...encodedSecretVariants(secrets)]), 2000).text
 }
 
 function buildResultError(code, message, extra = {}) {

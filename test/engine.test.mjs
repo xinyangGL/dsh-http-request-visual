@@ -431,6 +431,7 @@ test('results carry an environment trace without secret values', async () => {
     variables: [
       { key: 'host', value: '127.0.0.1', secret: false, enabled: true },
       { key: 'token', value: 's3cret', secret: true, enabled: true },
+      { key: 'formSecret', value: 'abc+def/ghi=&jkl', secret: true, enabled: true },
     ],
   }]
   const result = await send({
@@ -477,6 +478,23 @@ test('results carry an environment trace without secret values', async () => {
   assert.equal(dry.dryRun, true)
   assert.equal(dry.request.bodyPreview.includes('s3cret'), false)
   assert.match(dry.request.bodyPreview, /\*\*\*/)
+
+  // URLSearchParams percent-encodes reserved characters, so a secret containing
+  // +/=&# would otherwise survive the raw-value mask. Every body preview path
+  // must mask both spellings.
+  const formBody = { type: 'urlencoded', urlencoded: [{ key: 'password', value: '{{formSecret}}' }, { key: 'ok', value: '1' }] }
+  for (const entry of [
+    { url: base + '/echo', options: {} },
+    { url: base + '/error', options: {} },
+    { url: base + '/echo', options: { dryRun: true } },
+  ]) {
+    const preview = await send({ method: 'POST', url: entry.url, body: formBody }, { store: traced, environmentId: 'e_trace', ...entry.options })
+    const text = preview.request.bodyPreview
+    assert.equal(text.includes('abc+def'), false)
+    assert.equal(text.includes('abc%2Bdef'), false)
+    assert.equal(text.includes('%2Fghi'), false)
+    assert.match(text, /\*\*\*/)
+  }
 })
 
 test('failed calls expose status, message and a body preview', async () => {

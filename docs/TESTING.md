@@ -3,7 +3,7 @@
 ## 运行
 
 ```bash
-npm test          # node --test，12 个文件 150 个用例（`node --test` 自动发现时还会把 test/smoke.mjs 算作 1 个，共 151）
+npm test          # node --test，12 个文件 153 个用例（`node --test` 自动发现时还会把 test/smoke.mjs 算作 1 个，共 154）
 npm run smoke     # 用 fake ctx 验证插件契约（8 工具 + 1 条 prefix 路由）
 npm run build     # esbuild 打包 src/client/index.jsx -> client.js
 ```
@@ -54,6 +54,8 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 0.14.7 新增覆盖：`send` 带其他项目 `requestId` 返回 404 `request_project_mismatch`，`dryRun` 与 `requestId` 缺项目返回 400 `project_required`；成功/失败/未跟随重定向/`dryRun` 的最终 URL、`failure.url`、`Location` 与重定向 `from`/`to` 打码；历史 params/variables 与 `response.redirects` 同步投影；请求/用例/套件 `rev` 跨 reload 持久化，`deleteCase` 禁用步骤并 bump 套件 `rev`，陈旧 `baseRev` 返回 409；掩码参数无法还原返回 409 `masked_value_unresolved`；`http_visual_test` 同时给 case+suite 返回 400 `invalid_arguments`，资产从全量 store 查找。0.14.7 E2E 证据：`docs/e2e/0.14.7.json` 钉住 bundle/host revision、17 项发送/导出/报告/版本检查与 CLI 字节一致性。
 
 0.14.8 新增覆盖：`send` 的 `dryRun`、成功与网络失败三条请求体预览都把本次解析的 secret 变量替换为 `***`；幂等复用失败时 `failure.url` 打码、返回的 request 走历史投影；历史落盘顶层 URL 使用已脱敏的 `historyRequest.url`；`publicRequest`/`publicRun`/`publicCase`/`publicSuite` 与流程步骤的断言 expected/actual 按项目敏感名打码；`accessToken`/`clientSecret`/`session_token`/`X-Amz-Signature`/`X-Amz-Credential` 按后缀判定为敏感 query；`bot123456:{{token}}` 保留占位符；`http_visual_assets` 的 request 保存/更新接受对象形式 headers/params/variables 并实际落库。0.14.8 E2E 证据：`docs/e2e/0.14.8.json` 钉住 bundle/host revision、39 项发送/导出/报告/CLI 检查。
+
+0.14.9 新增覆盖：`send` 结果、失败断言、`details.failedAssertions` 与 `error.details.failedAssertions` 的 expected/actual 打码，`historyRequest` 不进入返回值；urlencoded 预览覆盖 `+`/`/`/`=` 的原始与百分号编码形式；`/state`、case/suite 列表、flow list/run/save 与幂等复用都带项目敏感头；`pageToken`/`syncToken` 等分页游标保持可读；掩码断言回写按索引还原，无法匹配返回 409 `masked_value_unresolved`。0.14.9 E2E 证据：`docs/e2e/0.14.9.json` 钉住 67 项发送/投影/状态/导出/CLI 检查。
 
 ## 约定
 
@@ -177,3 +179,6 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 109. 0.14.7 版本与掩码：请求/用例/套件 `rev` reload 后保持，删用例 bump 套件 rev 并禁用步骤，陈旧 `baseRev` 与陈旧套件版本均返回 409；参数掩码无法还原返回 409 `masked_value_unresolved`；`http_visual_test` 同时给 case+suite 返回 400；`docs/e2e/0.14.7.json` 可解析且截图/哈希与当前构建一致。
 110. 0.14.8 请求体预览：发送 body 含 `{{secret}}`（secret 变量）的请求，成功、断言失败与 `dryRun` 三种结果的 `request.bodyPreview` 都不含解析值且出现 `***`；网络失败同样。
 111. 0.14.8 投影与输入：幂等复用命中时 `failure.url` 打码且不返回 raw history；`/workspace/export` 与 `/evidence/report` 不含 `accessToken`/`clientSecret`/`X-Amz-Signature` 原值，`bot123456:{{token}}` 保留；`assets` 保存 request 时 headers/params/variables 用对象传入仍能读回；`docs/e2e/0.14.8.json` 可解析且截图/哈希与当前构建一致。
+
+112. 0.14.9 失败断言与编码预览：保存带 `Authorization` 断言的请求并发送，失败结果中 `failure.assertionFailures`、`details.failedAssertions`、`error.details.failedAssertions` 的 expected/actual 均为 `***`，摘要与 JSON 不含原值，也不含 `historyRequest`；urlencoded 预览的 secret 含 `+`/`/`/`=` 时，原文与 `%2B`/`%2F`/`%3D` 形式都不出现。
+113. 0.14.9 分页与掩码回写：`pageToken`/`nextPageToken`/`continuationToken`/`syncToken` 在 URL、历史、`/state` 与导出中原样保留；case/suite/flow 的敏感断言公开为 `***`，PATCH 回写后 raw store 恢复原值；无法匹配的 `***` 返回 409 `masked_value_unresolved`；`docs/e2e/0.14.9.json` 可解析且截图/哈希与当前构建一致。

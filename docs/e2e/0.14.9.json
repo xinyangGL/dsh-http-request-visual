@@ -1,0 +1,365 @@
+{
+  "version": "0.14.9",
+  "generatedAt": "2026-11-26T21:01:00.000Z",
+  "bundle": {
+    "path": "client.js",
+    "bytes": 269859,
+    "sha256": "82cf8da1333b9053741f91c458c41b3620a285a994541e7c8bd2a9ea90f18c01"
+  },
+  "tests": {
+    "files": 12,
+    "cases": 153,
+    "passed": 153,
+    "failed": 0,
+    "durationMs": 6960.4337,
+    "autoDiscoveryCases": 154,
+    "command": "node --test test/*.test.mjs"
+  },
+  "smoke": {
+    "tools": 8,
+    "routes": 1,
+    "command": "node test/smoke.mjs"
+  },
+  "host": {
+    "version": "0.14.9",
+    "baseUrl": "http://127.0.0.1:60992",
+    "profile": "http-visual-e2e",
+    "revision": 550,
+    "storeBytes": 624385,
+    "projects": 11,
+    "history": 87,
+    "finalRevision": 574
+  },
+  "demo": {
+    "projectId": "p_2c56ba6b9ff0f41e",
+    "environmentId": null,
+    "targetBaseUrl": "http://127.0.0.1:28312"
+  },
+  "evidence": {
+    "savedRequestId": "r_b955c16836a84184",
+    "savedHistoryId": "h_dab65d85cec0b195",
+    "inlineHistoryId": "h_b3efb3115db22b5d",
+    "failHistoryId": "h_9c767440c3d8997a",
+    "encodedHistoryId": "h_217df611a02f0a23",
+    "traceRequestId": "r_1666d66d5c44e0a7",
+    "traceHistoryId": "h_326abf01b7a3c29b",
+    "pageRequestId": "r_80ace7a9edf92ae3",
+    "caseId": "c_ff9eb7dca0446e5a",
+    "suiteId": "su_663d5a798f7ff6ca",
+    "flowId": "f_604e07b3c80c8abf",
+    "stateRevision": 569,
+    "sessionId": "session-e2e-0149",
+    "workspaceFormatVersion": 2,
+    "workspaceDigest": "07faa3d551e27a29b0c2b09a691db53020411087b4e16bb9aa694e229de42871",
+    "workspaceBytes": 10048,
+    "workspaceRequests": 7,
+    "reportMarkdownBytes": 1877,
+    "reportHtmlBytes": 3425
+  },
+  "screenshots": [
+    {
+      "path": "docs/marketplace-live-0140.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 101810,
+      "sha256": "eb903c6d48b2d6ad98dcff9a6b23b8236d8b7017ac6014fdd4b04a1830ff4702",
+      "note": "0.14.0 panel reused; 0.14.1-0.14.9 changes are backend scope and redaction, visual unchanged"
+    },
+    {
+      "path": "docs/marketplace-live-0130-active.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 25914,
+      "sha256": "216271558674a7d67f85a2c663a54a700df039c3e76f5cab2b090db85e34c9fd",
+      "note": "live run panel reused"
+    }
+  ],
+  "checkCount": 67,
+  "checksPassed": 67,
+  "checks": [
+    {
+      "id": "targetReady",
+      "pass": true
+    },
+    {
+      "id": "hostToken",
+      "pass": true
+    },
+    {
+      "id": "hostReady",
+      "pass": true
+    },
+    {
+      "id": "healthVersion",
+      "pass": true
+    },
+    {
+      "id": "projectCreated",
+      "pass": true
+    },
+    {
+      "id": "projectSettings",
+      "pass": true
+    },
+    {
+      "id": "savedRequestCreated",
+      "pass": true
+    },
+    {
+      "id": "savedRequestAssertionMasked",
+      "pass": true
+    },
+    {
+      "id": "savedRequestUrlMasked",
+      "pass": true
+    },
+    {
+      "id": "savedRequestHeaderMasked",
+      "pass": true
+    },
+    {
+      "id": "savedPreviewMasked",
+      "pass": true
+    },
+    {
+      "id": "savedSendUrlMasked",
+      "pass": true
+    },
+    {
+      "id": "sendHistoryTemplateDropped",
+      "pass": true
+    },
+    {
+      "id": "sendAssertionMasked",
+      "pass": true
+    },
+    {
+      "id": "sendResultNoExpectedSecret",
+      "pass": true
+    },
+    {
+      "id": "encodedFormPreviewMasked",
+      "pass": true
+    },
+    {
+      "id": "traceRequestCreated",
+      "pass": true
+    },
+    {
+      "id": "traceSendAssertionMasked",
+      "pass": true
+    },
+    {
+      "id": "traceSendNoSecret",
+      "pass": true
+    },
+    {
+      "id": "paginationTokenPreserved",
+      "pass": true
+    },
+    {
+      "id": "paginationTokenSent",
+      "pass": true
+    },
+    {
+      "id": "caseAssertionMasked",
+      "pass": true
+    },
+    {
+      "id": "caseMaskedRoundTripPublic",
+      "pass": true
+    },
+    {
+      "id": "suiteAssertionMasked",
+      "pass": true
+    },
+    {
+      "id": "suiteMaskedRoundTripPublic",
+      "pass": true
+    },
+    {
+      "id": "flowAssertionMasked",
+      "pass": true
+    },
+    {
+      "id": "flowRunAssertionMasked",
+      "pass": true
+    },
+    {
+      "id": "flowRunNoSecret",
+      "pass": true
+    },
+    {
+      "id": "flowMaskedRoundTripPublic",
+      "pass": true
+    },
+    {
+      "id": "stateCaseAssertionMasked",
+      "pass": true
+    },
+    {
+      "id": "stateSuiteAssertionMasked",
+      "pass": true
+    },
+    {
+      "id": "stateFlowAssertionMasked",
+      "pass": true
+    },
+    {
+      "id": "statePaginationPreserved",
+      "pass": true
+    },
+    {
+      "id": "stateNoTraceSecret",
+      "pass": true
+    },
+    {
+      "id": "inlinePreviewMasked",
+      "pass": true
+    },
+    {
+      "id": "dryRunPreviewMasked",
+      "pass": true
+    },
+    {
+      "id": "failFinalUrlMasked",
+      "pass": true
+    },
+    {
+      "id": "idempotentFailureUrlMasked",
+      "pass": true
+    },
+    {
+      "id": "stateRequestAssertionMasked",
+      "pass": true
+    },
+    {
+      "id": "stateRequestQueryMasked",
+      "pass": true
+    },
+    {
+      "id": "stateHistoryAssertionMasked",
+      "pass": true
+    },
+    {
+      "id": "stateHistoryHeaderMasked",
+      "pass": true
+    },
+    {
+      "id": "stateFailureHistoryRedacted",
+      "pass": true
+    },
+    {
+      "id": "botTemplatePreserved",
+      "pass": true
+    },
+    {
+      "id": "normalPathCreated0",
+      "pass": true
+    },
+    {
+      "id": "normalPathCreated1",
+      "pass": true
+    },
+    {
+      "id": "normalPathCreated2",
+      "pass": true
+    },
+    {
+      "id": "rawHistoryUrlMasked",
+      "pass": true
+    },
+    {
+      "id": "rawHistoryRequestUrlMasked",
+      "pass": true
+    },
+    {
+      "id": "rawHistoryHeaderMasked",
+      "pass": true
+    },
+    {
+      "id": "rawHistoryResolvedSecretCleared",
+      "pass": true
+    },
+    {
+      "id": "rawFailureHistoryUrlMasked",
+      "pass": true
+    },
+    {
+      "id": "rawCaseAssertionRestored",
+      "pass": true
+    },
+    {
+      "id": "rawSuiteAssertionRestored",
+      "pass": true
+    },
+    {
+      "id": "rawFlowAssertionRestored",
+      "pass": true
+    },
+    {
+      "id": "rawPaginationPreserved",
+      "pass": true
+    },
+    {
+      "id": "exportShape",
+      "pass": true
+    },
+    {
+      "id": "exportSecretsAbsent",
+      "pass": true
+    },
+    {
+      "id": "exportAssertionMasked",
+      "pass": true
+    },
+    {
+      "id": "exportTemplateAndPaths",
+      "pass": true
+    },
+    {
+      "id": "exportBotTemplatePreserved",
+      "pass": true
+    },
+    {
+      "id": "exportAssetAssertionMasked",
+      "pass": true
+    },
+    {
+      "id": "exportFlowNoSecret",
+      "pass": true
+    },
+    {
+      "id": "reportRedacted",
+      "pass": true
+    },
+    {
+      "id": "reportHtml",
+      "pass": true
+    },
+    {
+      "id": "cliParity",
+      "pass": true
+    },
+    {
+      "id": "cliHelp",
+      "pass": true
+    }
+  ],
+  "unitChecks": [
+    "send results and asset projections mask assertion expected/actual under project sensitive headers",
+    "assertion failures under result.error.details and raw historyRequest are projected or dropped",
+    "urlencoded body preview masks secrets encoded by encodeURIComponent and URLSearchParams",
+    "publicStore and flow list/run/save pass project context so custom sensitive headers apply",
+    "pageToken/nextPageToken/continuationToken/syncToken stay readable unless listed explicitly",
+    "masked assertions restore stored values on request/case/suite update and reject unrelated masks",
+    "flow run output and run details mask project-sensitive step assertions",
+    "asset masked round-trip keeps raw assertion values in the store"
+  ],
+  "reproduction": [
+    "npm test",
+    "node build.mjs",
+    "node test/smoke.mjs",
+    "node bin/export-workspace.mjs --project p_2c56ba6b9ff0f41e --out -"
+  ]
+}

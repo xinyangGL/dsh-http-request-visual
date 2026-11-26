@@ -1,5 +1,13 @@
 # 路线图
 
+## 0.14.9（已发布）
+
+- [x] `send` 与资产/运行/流程投影的断言 expected/actual 按项目敏感名打码，`failedAssertions` 与 `historyRequest` 不再泄漏
+- [x] urlencoded 预览覆盖原始值及 `encodeURIComponent`/`URLSearchParams` 编码变体
+- [x] `/state`、case/suite 列表与 flow list/run/save 统一带项目敏感头上下文
+- [x] 分页游标名（`pageToken`/`nextPageToken`/`continuationToken`/`syncToken`）不误判为秘密
+- [x] 掩码断言回写精确还原，无法匹配返回 409 `masked_value_unresolved`；153 测试与 `docs/e2e/0.14.9.json`
+
 ## 0.14.8（已发布）
 
 - [x] 三条请求体预览路径（`dryRun`/成功/网络失败）按解析出的 secret 变量打码

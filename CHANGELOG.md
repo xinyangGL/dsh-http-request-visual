@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.14.9 - 2026-11-26
+
+- `http_visual_send` 的 `result.assertions`、`failure.assertionFailures`、`details.failedAssertions` 与 `error.details.failedAssertions` 统一按项目敏感名打码 expected/actual；内部 `historyRequest` 不再进入工具返回或客户端结果。
+- urlencoded 请求体预览同时替换原始值、`encodeURIComponent` 与 `URLSearchParams` 编码变体；secret 含 `+`、`/`、`=`、`&` 时不会以百分号编码漏出。
+- `publicStore`、`listCases`/`listSuites`、flow list/run/save 与幂等复用投影统一带项目上下文，`/state`、`formatTestRun`/`formatFlowRun` 的断言值不再遗漏；自定义 `sensitiveHeaders` 覆盖所有公开投影。
+- `pageToken`/`nextPageToken`/`continuationToken`/`syncToken` 视为分页游标而非秘密；显式 `sensitiveHeaders` 仍优先。普通游标在 URL、历史、导出与状态中保持可读。
+- 掩码断言 expected/actual 回写时按索引与断言来源精确还原原始值；无法匹配的敏感 `***` 返回 409 `masked_value_unresolved`（`details.field=assertions`），不再把占位符写回 store。
+- 回归与证据：153 个测试（自动发现 154）、真实 E2E 67 项；bundle 269859 bytes / sha256 `82cf8da1333b9053741f91c458c41b3620a285a994541e7c8bd2a9ea90f18c01`。
+
 ## 0.14.8 - 2026-11-26
 
 - 请求体预览统一走 `maskBodyPreview`：`dryRun`、成功响应与网络失败三处的 `request.bodyPreview` 都会把本次解析出的 secret 变量替换为 `***`，不再只截断原文。

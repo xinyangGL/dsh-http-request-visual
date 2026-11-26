@@ -617,7 +617,7 @@ function publicAssertion(assertion, extraSensitive) {
   return out
 }
 
-function publicAssertions(value, extraSensitive) {
+export function publicAssertions(value, extraSensitive) {
   if (Array.isArray(value)) return value.map((item) => publicAssertion(item, extraSensitive))
   if (!isObject(value)) return value
   const out = { ...value }
@@ -625,6 +625,56 @@ function publicAssertions(value, extraSensitive) {
     out.results = value.results.map((item) => publicAssertion(item, extraSensitive))
   }
   return out
+}
+
+// Assertion failures produced by the engine carry only index/type/op/expected/
+// actual, so the path or header that makes them sensitive lives on the request
+// assertion with the same index. Correlate before masking, otherwise a failure
+// would leak the expected value even though its definition was masked.
+export function publicAssertionFailures(value, contexts = [], extraSensitive = []) {
+  if (!Array.isArray(value)) return value
+  const sources = (Array.isArray(contexts) ? contexts : []).filter((item) => isObject(item))
+  return value.map((item) => {
+    if (!isObject(item)) return item
+    const source = sources.find((candidate) => Number.isInteger(item.index) && candidate.index === item.index)
+    if (source !== undefined && assertionSensitive(source, extraSensitive)) {
+      return {
+        ...item,
+        expected: item.expected === undefined ? item.expected : '***',
+        actual: item.actual === undefined ? item.actual : '***',
+      }
+    }
+    return publicAssertion(item, extraSensitive)
+  })
+}
+
+// The panel and the agent read a request/case/suite/flow with expected values
+// already masked. When that projection is written back unchanged, restore the
+// stored value only when the assertion still targets the same path/header/type;
+// a genuinely different assertion must not inherit the old secret.
+export function restoreMaskedAssertions(incoming, existing, extraSensitive = []) {
+  if (!Array.isArray(incoming)) return incoming
+  const pool = Array.isArray(existing) ? existing : []
+  return incoming.map((raw) => {
+    if (!isObject(raw)) return raw
+    const previous = pool.find((candidate) => isObject(candidate)
+      && str(candidate.type, '') === str(raw.type, '')
+      && str(candidate.path, '') === str(raw.path, '')
+      && String(candidate.header || '').toLowerCase() === String(raw.header || '').toLowerCase())
+    if (previous === undefined) return raw
+    const out = { ...raw }
+    for (const field of ['expected', 'actual']) {
+      if (out[field] === '***' && previous[field] !== undefined) out[field] = previous[field]
+    }
+    return out
+  })
+}
+
+export function findMaskedAssertion(assertions, extraSensitive = []) {
+  if (!Array.isArray(assertions)) return -1
+  return assertions.findIndex((item) => isObject(item)
+    && assertionSensitive(item, extraSensitive)
+    && (item.expected === '***' || item.actual === '***'))
 }
 
 function publicHistoryError(error, extraSensitive, ...contexts) {
@@ -877,9 +927,9 @@ export function publicStore(store) {
     requests: store.requests.map((request) => publicRequest(request, store)),
     environments: store.environments.map(publicEnvironment),
     history: store.history.map((entry) => publicHistory(entry, store)),
-    flows: (store.flows || []).map(publicFlow),
-    cases: (store.cases || []).map(publicCase),
-    suites: (store.suites || []).map(publicSuite),
+    flows: (store.flows || []).map((flow) => publicFlow(flow, store)),
+    cases: (store.cases || []).map((item) => publicCase(item, store)),
+    suites: (store.suites || []).map((item) => publicSuite(item, store)),
     flowRuns: (store.flowRuns || []).map(publicRunSummary),
     settings: {
       historyLimit: store.settings.historyLimit,

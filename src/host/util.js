@@ -200,6 +200,16 @@ const SENSITIVE_NAME_SUFFIXES = [
   'credential',
 ]
 
+// Pagination tokens are identifiers, not credentials. Without this exception a
+// generic "...Token" suffix would mask pageToken/nextPageToken and make a
+// saved page cursor unreplayable.
+const PAGINATION_NAME_SUFFIXES = [
+  'pagetoken',
+  'pagingtoken',
+  'continuationtoken',
+  'synctoken',
+]
+
 export function isSensitiveName(name, extra = []) {
   const lower = String(name || '').trim().toLowerCase()
   if (lower === '') return false
@@ -209,6 +219,7 @@ export function isSensitiveName(name, extra = []) {
   // session_token, X-Amz-Signature, X-Amz-Credential). Match a sensitive
   // suffix on the compacted name instead of enumerating every spelling.
   const compact = lower.replace(/[^a-z0-9]/g, '')
+  if (PAGINATION_NAME_SUFFIXES.some((suffix) => compact === suffix || compact.endsWith(suffix))) return false
   return SENSITIVE_NAME_SUFFIXES.some((suffix) => compact.length > suffix.length && compact.endsWith(suffix))
 }
 
