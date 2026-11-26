@@ -628,7 +628,7 @@ test('history reads evidence without sending or writing', async () => {
   assert.equal(entry.entry.response.status, 200)
   assert.match(entry.entry.response.bodySha256, /^[0-9a-f]{64}$/)
   assert.ok(entry.entry.response.bodyBytes > 0)
-  assert.match(entry.entry.requestFingerprint, /^[0-9a-f]{64}$/)
+  assert.match(entry.entry.requestFingerprint, /^v2:[0-9a-f]{64}$/)
   assert.equal(targetHits, hitsAfterSend)
   const fields = await history.execute({ project: workspace, action: 'get', id: sent.historyId, fields: ['id', 'status'] }, exec)
   assert.deepEqual(Object.keys(fields.entry).sort(), ['id', 'status'])
@@ -778,5 +778,48 @@ test('assets manages requests, cases and suites end to end', async () => {
   assert.equal(deletedSuite.ok, true)
   const deletedRequest = await assets.execute({ project: workspace, kind: 'request', action: 'delete', id: requestId, confirm: true }, exec)
   assert.equal(deletedRequest.ok, true)
+})
+
+test('agent tools replay evidence, guard scope and hand off deprecated actions', async () => {
+  const send = tools.get('http_visual_send')
+  const assets = tools.get('http_visual_assets')
+  const history = tools.get('http_visual_history')
+
+  const first = await send.execute({ project: workspace, url: targetBase + '/json?replay=1', select: 'summary', next: false }, exec)
+  assert.equal(first.ok, true)
+  const replay = await send.execute({ project: workspace, historyId: first.historyId, select: 'summary', maxBodyChars: 5 }, exec)
+  assert.equal(replay.ok, true, JSON.stringify(replay))
+  assert.equal(replay.replay.from, 'snapshot')
+  assert.equal(replay.result.response.status, 200)
+  assert.equal(replay.result.response.bodyOmitted, true)
+  assert.notEqual(replay.historyId, first.historyId)
+
+  const missing = await send.execute({
+    project: workspace,
+    url: targetBase + '/json?fields=1',
+    fields: ['historyId', 'result.response.nope'],
+  }, exec)
+  assert.equal(missing.ok, true)
+  assert.deepEqual(missing.fieldsMissing, ['result.response.nope'])
+
+  const fromHistory = await assets.execute({
+    project: workspace,
+    kind: 'request',
+    action: 'save',
+    historyId: first.historyId,
+    name: 'Evidence asset',
+  }, exec)
+  assert.equal(fromHistory.ok, true)
+  assert.equal(fromHistory.historyId, first.historyId)
+  assert.ok(String(fromHistory.request.id).startsWith('r_'))
+
+  const deprecated = await tools.get('http_visual_test').execute({ project: workspace, action: 'replay', historyId: first.historyId }, exec)
+  assert.equal(deprecated.ok, true)
+  assert.match(deprecated.deprecated, /弃用/)
+  assert.match(deprecated.deprecated, /http_visual_send historyId/)
+
+  const bare = await history.execute({ action: 'list' }, exec)
+  assert.equal(bare.ok, false)
+  assert.equal(bare.code, 'project_required')
 })
 

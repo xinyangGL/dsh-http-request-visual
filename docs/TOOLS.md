@@ -2,18 +2,20 @@
 
 八个工具都在插件 `apply()` 时注册；每个工具声明 `parameters`（JSON Schema）与 `output.schema`，`render` 返回一段文本摘要供模型直接阅读。
 
-agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_test`（run）时，宿主还会发布只含元数据的 live 事件；0.12.2 起历史还会记录本次使用的环境、非密变量与脱敏标记，复跑按这份 provenance 还原；DSH 客户端据此自动展开原生右侧栏的「实时接口」页签，默认按当前会话过滤，也可在面板切到全部会话。flow 的 `run.start`/`run.step`/`run.end` 与单请求事件走同一条 feed。事件不保存正文、请求头或密钥，URL 在进入 feed 前脱敏；这是展示层，不改变工具返回或运行引擎。0.9.0 起面板还显示实时通道状态与「当前」调用耗时；清空后可在 8 秒内撤销，宿主通过 `POST /live/undo` 恢复内存事件。0.10.0 起单请求的 start/end 事件与工具返回都带 `callId`，end 在历史写入成功后发布并带 `historyId` 与 `persisted:true`；写入失败发 `persisted:false` 与 `history_write_failed`。流程的 `run.end` 同样带 `persisted`。0.11.0 起面板可在「历史」页签按 `callId`/`requestId`/会话回查已落库调用，打开详情抽屉或导出证据 JSON（`GET /evidence`）；这只是同一批事件的展示与导出，不新增 agent 工具，也不改变工具返回。0.12.0 起历史搜索改由服务端执行（`GET /history?q=`，覆盖 URL、名称、方法、状态与证据 id），详情抽屉可直接「复跑这条请求」（`POST /history/:id/replay`：优先复用已保存请求，请求缺失时用历史里的脱敏快照），复跑结果写入新的历史条目。0.12.4 起历史快照在写入时即打码字面 Authorization/query/auth 并保留 `{{var}}`；无请求模板的历史复跑/保存返回 409 `replay_snapshot_unavailable` / `promote_snapshot_unavailable`，不再假装能复现。0.13.0 起新增只读的 `http_visual_history` 与资产工具 `http_visual_assets`；`http_visual_send` 增加 `select`/`fields`/`maxBodyChars`/`dryRun`/`idempotencyKey`/`next`；`http_visual_test` 收缩为 `run`/`list`/`report`，旧 action 作为 deprecated 别名保留。
+agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_test`（run）时，宿主还会发布只含元数据的 live 事件；0.12.2 起历史还会记录本次使用的环境、非密变量与脱敏标记，复跑按这份 provenance 还原；0.14.0 起复跑可用 `http_visual_send historyId` 并沿用同一输出预算；DSH 客户端据此自动展开原生右侧栏的「实时接口」页签，默认按当前会话过滤，也可在面板切到全部会话。flow 的 `run.start`/`run.step`/`run.end` 与单请求事件走同一条 feed。事件不保存正文、请求头或密钥，URL 在进入 feed 前脱敏；这是展示层，不改变工具返回或运行引擎。0.9.0 起面板还显示实时通道状态与「当前」调用耗时；清空后可在 8 秒内撤销，宿主通过 `POST /live/undo` 恢复内存事件。0.10.0 起单请求的 start/end 事件与工具返回都带 `callId`，end 在历史写入成功后发布并带 `historyId` 与 `persisted:true`；写入失败发 `persisted:false` 与 `history_write_failed`。流程的 `run.end` 同样带 `persisted`。0.11.0 起面板可在「历史」页签按 `callId`/`requestId`/会话回查已落库调用，打开详情抽屉或导出证据 JSON（`GET /evidence`）；这只是同一批事件的展示与导出，不新增 agent 工具，也不改变工具返回。0.12.0 起历史搜索改由服务端执行（`GET /history?q=`，覆盖 URL、名称、方法、状态与证据 id），详情抽屉可直接「复跑这条请求」（`POST /history/:id/replay`：优先复用已保存请求，请求缺失时用历史里的脱敏快照），复跑结果写入新的历史条目。0.12.4 起历史快照在写入时即打码字面 Authorization/query/auth 并保留 `{{var}}`；无请求模板的历史复跑/保存返回 409 `replay_snapshot_unavailable` / `promote_snapshot_unavailable`，不再假装能复现。0.13.0 起新增只读的 `http_visual_history` 与资产工具 `http_visual_assets`；`http_visual_send` 增加 `select`/`fields`/`maxBodyChars`/`dryRun`/`idempotencyKey`/`next`；`http_visual_test` 收缩为 `run`/`list`/`report`，旧 action 作为 deprecated 别名保留。
 
 ## http_visual_send
 
 发送一个请求，自动落历史。二选一：
 
 - `requestId`：发送已保存请求（可同时给字段覆盖，未给的字段沿用原请求）；
-- 内联 `method` + `url`：不保存也能发。
+- 内联 `method` + `url`：不保存也能发；
+- `historyId`：复跑一条历史证据，沿用其请求模板、环境与变量，并同样受 `select`/`maxBodyChars`/`fields` 约束。
 
 | 参数 | 类型 | 说明 |
 | --- | --- | --- |
 | requestId | string | 已保存请求 id |
+| historyId | string | 复跑历史证据（`h_...`）；与 `requestId`、`dryRun` 互斥 |
 | project / cwd | string | 内联请求的归属项目；缺省按会话工作区解析 |
 | method | string | GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS |
 | url | string | 可含 `{{var}}` |
@@ -35,6 +37,7 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 | dryRun | boolean | 只解析请求与校验策略、不发送、不写历史；返回 `request` 与 `response:null` |
 | idempotencyKey | string | 同一键复用首次历史证据而不重复发送；同键不同请求返回 409 `idempotency_conflict` |
 | next | boolean | 默认 true，返回读取/提升下一步；false 时不返回 |
+| confirm | boolean | `historyId` 复跑时，若原环境已变更且用过 secret，需显式 true 才按当前环境继续 |
 
 返回：
 
@@ -54,6 +57,8 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
   "savedRequest": null,
   "dryRun": false,
   "idempotent": false,
+  "fieldsMissing": [],
+  "replay": null,
   "failure": null,
   "next": { "historyId": "h_...", "read": "http_visual_history action=get", "promote": "http_visual_assets kind=request action=promote" },
   "warnings": [],
@@ -69,7 +74,7 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 }
 ```
 
-0.9.0 起不再同时返回顶层 `request`/`response`，请求与响应只在 `result` 内出现一次。文本正文最多 20000 字符，二进制 base64 最多 2000 字符，被截断时带 `bodyClipped: true`；`summary` 里的正文另有 2000 字符上限，超出时提示「摘要已截断，完整正文见 result.response」。`assertions[].path` 支持 `$.a.b[0]`、`$["key"]`、`*` 通配与递归 `..`，最多 1000 个匹配、深度 32；正则断言限制 pattern 512 字符、输入 20000 字符。`timeoutMs` 最小 1000、最大 120000。`send` 不跨调用保存 Cookie；需要登录态串联时用流程。`body` 接受普通对象（按 JSON 序列化）与 `{type:"json",raw:"…"}` wrapper；wrapper 判定为「`type` 是字符串且同时带 `raw`/`form`/`urlencoded`/`formdata`/`binaryBase64`/`body` 任一自有字段」，`{type:"json"}` 这类只有 type 的对象仍按普通 JSON body。`{type:"urlencoded",form:{a:1}}` 与 `{type:"formdata",form:[…]}` 分别按表单编码发送；`bodyType:"urlencoded"` 配合原始字符串 `a=1&b=2` 也会解析成表单行，而不是发送空 body；`bodyType:"formdata"` 的原始字符串无法可靠拆成 multipart 字段，会返回 400 `invalid_arguments`，请改用 `form` 数组/对象。`binaryBase64` 必须是合法 base64，否则 400 `invalid_arguments`。未知 `type` 的普通对象（如 `{type:"message",body:"hi"}`）按 JSON 发送，不再误判为 wrapper；只有未知 type 同时带 `raw`/`form`/`binaryBase64` 等 wrapper 字段时才返回 400。`bodyType` 只接受 `json|text|xml|urlencoded|formdata|binary|none`，未知值返回 400 `invalid_arguments`。失败时 `summary` 先给「失败: [code] message」，再给 HTTP 状态与最多 2000 字符的响应正文预览；成功时不再重复响应头与正文。返回顶层 `failure` 为 `{ code, message, status, statusText, url, bodyPreview, bodyBase64, assertionFailures }`，成功为 null。`callId` 在历史、live 与工具返回三处一致；`historyId` 只在历史写入成功后出现。0.13.0 起 `select`/`fields`/`maxBodyChars` 控制返回体积：`summary` 不返回正文与请求头，`headers` 不返回正文，`fields` 在最终返回值上投影且强制保留 `ok` 与 `summary`。`dryRun` 返回 `dryRun:true`、`response:null`、`historyId:null`，不发送也不写历史；`idempotencyKey` 命中时返回 `idempotent:true` 与首次的 `historyId`，不再次发送，同键换了请求则 409 `idempotency_conflict`。返回顶层还有 `httpOk`（仅 2xx/3xx）、`expectedHttpFailure` 与 `details`；缺变量时 `details.missing` 列出变量名。
+0.9.0 起不再同时返回顶层 `request`/`response`，请求与响应只在 `result` 内出现一次。文本正文最多 20000 字符，二进制 base64 最多 2000 字符，被截断时带 `bodyClipped: true`；`summary` 里的正文另有 2000 字符上限，超出时提示「摘要已截断，完整正文见 result.response」。`assertions[].path` 支持 `$.a.b[0]`、`$["key"]`、`*` 通配与递归 `..`，最多 1000 个匹配、深度 32；正则断言限制 pattern 512 字符、输入 20000 字符。`timeoutMs` 最小 1000、最大 120000。`send` 不跨调用保存 Cookie；需要登录态串联时用流程。`body` 接受普通对象（按 JSON 序列化）与 `{type:"json",raw:"…"}` wrapper；wrapper 判定为「`type` 是字符串且同时带 `raw`/`form`/`urlencoded`/`formdata`/`binaryBase64`/`body` 任一自有字段」，`{type:"json"}` 这类只有 type 的对象仍按普通 JSON body。`{type:"urlencoded",form:{a:1}}` 与 `{type:"formdata",form:[…]}` 分别按表单编码发送；`bodyType:"urlencoded"` 配合原始字符串 `a=1&b=2` 也会解析成表单行，而不是发送空 body；`bodyType:"formdata"` 的原始字符串无法可靠拆成 multipart 字段，会返回 400 `invalid_arguments`，请改用 `form` 数组/对象。`binaryBase64` 必须是合法 base64，否则 400 `invalid_arguments`。未知 `type` 的普通对象（如 `{type:"message",body:"hi"}`）按 JSON 发送，不再误判为 wrapper；只有未知 type 同时带 `raw`/`form`/`binaryBase64` 等 wrapper 字段时才返回 400。`bodyType` 只接受 `json|text|xml|urlencoded|formdata|binary|none`，未知值返回 400 `invalid_arguments`。失败时 `summary` 先给「失败: [code] message」，再给 HTTP 状态与最多 2000 字符的响应正文预览；成功时不再重复响应头与正文。返回顶层 `failure` 为 `{ code, message, status, statusText, url, bodyPreview, bodyBase64, assertionFailures }`，成功为 null。`callId` 在历史、live 与工具返回三处一致；`historyId` 只在历史写入成功后出现。0.13.0 起 `select`/`fields`/`maxBodyChars` 控制返回体积：`summary` 不返回正文与请求头，`headers` 不返回正文，`fields` 在最终返回值上投影且强制保留 `ok` 与 `summary`。`historyId` 复跑与普通发送共用同一套投影与截断：`replay` 给出源证据、是否用快照、环境是否变更；`fields` 里不存在的点路径会列进 `fieldsMissing`，不再静默丢弃。`dryRun` 返回 `dryRun:true`、`response:null`、`historyId:null`，不发送也不写历史；`idempotencyKey` 命中时返回 `idempotent:true` 与首次的 `historyId`，不再次发送，同键换了请求则 409 `idempotency_conflict`。返回顶层还有 `httpOk`（仅 2xx/3xx）、`expectedHttpFailure` 与 `details`；缺变量时 `details.missing` 列出变量名。
 
 结果分两层：`httpOk` 只表示 HTTP 状态是 2xx/3xx；`verdict` 是测试结论。2xx/3xx 有断言时看断言：全部通过即 `verdict=passed`，任一条失败即 `failed` / `code=assertion_failed`。非 2xx/3xx 必须同时满足「全部断言通过」且「至少一条通过的状态断言（`type=status`）」才是 `verdict=passed`、`ok=true`、`expectedHttpFailure=true`、`code=null`；如果只有 body/header/json 断言通过，结果仍是 `failed` / `code=http_error`，并提示缺少通过的状态断言。没有断言时，2xx/3xx 为 `passed`，4xx/5xx 为 `failed` / `code=http_error`。若请求已到达服务器，`response` 仍会返回。通用断言 `op` 接受 `eq|neq|contains|not_contains|matches|not_matches|gt|gte|lt|lte|exists|type|length|in`；`status` 只接受 `eq|neq|in`，`time` 只接受 `neq|gt|gte|lt|lte`（0.12.2 起不再接受 `eq`；旧库里的 `time eq` 读取时归一为 `lte`）。`send`/`save`/`flow` 保存时传未知组合返回 400 `invalid_arguments` 并列出可用值；运行引擎对历史遗留的未知 `op` 会记为失败并给出「不支持的断言操作符」，不会静默按 `eq` 处理。
 
@@ -178,13 +183,13 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 | q | string | 按 id、callId、requestId、名称、URL、方法、状态或判定过滤 |
 | source / verdict | string | 按来源（`panel`、`agent`、`flow`）或判定（`passed`、`failed`）过滤 |
 | status | integer | 按 HTTP 状态过滤 |
-| before / offset / limit | string/number | 分页：`createdAt` 早于 `before`，跳过 `offset`，默认 20 条、上限 100 |
+| before / beforeId / offset / limit | string/number | 分页：`createdAt` 早于 `before`（同毫秒用 `beforeId` 稳定续页），跳过 `offset`，默认 20 条、上限 100 |
 | maxBodyChars | integer | `get` 时请求/响应正文上限，默认 20000 |
 | fields | array | `get` 时只返回指定顶层字段，最多 50 个 |
 
 返回 `entry`（get）或 `entries` + `total` + `next`（list/session），`next` 给出下一页 `before` 与 `offset`。`get` 的条目含请求模板、响应样本（`status`、`headers`、`bodyText`/`bodyBase64`、`contentType`、`size`、`ms`、`bodySha256`、`bodyBytes`、`bodyTruncated`）、断言、`environment`、`variables`、`secretKeys`、`masked`、`tool`、`runId`、`parentHistoryId`、`requestFingerprint` 与 `timings`；正文超过 `maxBodyChars` 时截断并标记 `truncated`。`list`/`session` 只返回元数据，不含正文。
 
-错误：缺 id 返回 400 `history_id_required`；不存在返回 404 `history_not_found`；项目无法解析时按当前工作区匹配，不自动创建项目。
+错误：缺 id 返回 400 `history_id_required`；不存在返回 404 `history_not_found`；未传 `project` 且当前工作区无法解析时返回 400 `project_required`，工作区没有登记项目时返回 404 `project_not_found`（不会静默跨项目；查看全部请显式 `project=all`）。
 
 ## http_visual_assets
 
@@ -195,7 +200,7 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 | kind | string | `request`（默认）、`case`、`suite` |
 | action | string | `list`（默认）、`get`、`save`、`update`、`delete`、`promote` |
 | id | string | 资产 id（`r_`/`c_`/`s_...`）；get/update/delete 需要 |
-| historyId | string | `action=promote` 的历史 id |
+| historyId | string | `action=promote` 的历史 id；`kind=request action=save` 也可用它直接从证据创建请求 |
 | name | string | promote 时新请求名；save/update 也可覆盖 name |
 | project | string | 项目 id、名称或工作区路径；省略时按会话工作区解析 |
 | q / limit | string/number | list 过滤与条数，默认 50、上限 200 |
@@ -208,11 +213,11 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 
 ## http_visual_test
 
-运行或查看用例/套件测试。0.13.0 起只负责 `run`/`list`/`report`；历史读取改用 `http_visual_history`，历史复跑/提升与用例/套件增删改改用 `http_visual_assets`。旧 action 仍作为 deprecated 别名可用，但新代码不应依赖。默认 `verbosity=summary`，只返回计数和首个失败步骤，不携带完整响应体。
+运行或查看用例/套件测试。0.14.0 起参数只暴露 `run`/`list`/`report`；历史读取改用 `http_visual_history`，历史复跑用 `http_visual_send historyId`，用例/套件增删改与提升改用 `http_visual_assets`。旧 action 仍可调用以兼容旧脚本（返回 `deprecated`，`replay` 结果受 summary/2000 字预算），0.15.0 移除。默认 `verbosity=summary`，只返回计数和首个失败步骤，不携带完整响应体。
 
 | 参数 | 类型 | 说明 |
 | --- | --- | --- |
-| action | string | `run`（默认）\| `list` \| `report`；`replay`/`promote`/`history`/`cases`/`suites`/`save_*`/`update_*`/`delete_*` 为 deprecated 别名，分别改用 `http_visual_history` 与 `http_visual_assets` |
+| action | string | `run`（默认）\| `list` \| `report` |
 | project | string | 项目 id、名称或工作区路径 |
 | suite / case | string | id、key 或名称；`action=run` 二选一 |
 | select | string | 套件步骤选择：`all`（默认）\| `failed` \| `tag` \| `case` |
@@ -222,11 +227,7 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 | verbosity | string | `summary`（默认）\| `failures` \| `full`；full 的响应体每步最多 512B |
 | runId | string | `action=report` 的运行 id |
 | limit | number | `action=list` 条数，默认 10 |
-| historyId | string | `action=replay` / `promote` 的历史 id |
-| id / caseId | string | `update_*` / `delete_*` 的资产 id（用例或套件；`caseId` 是 `id` 的别名） |
-| name | string | `promote` 保存的请求名 |
-| input | object | `save_case`/`update_case`/`save_suite`/`update_suite` 的资产内容；用例必须含 `requestId` |
-| confirm | boolean | `delete_case`/`delete_suite` 必须显式 true；`replay` 在环境变更且用过 secret 时可用 true 继续 |
+
 | q | string | `history`/`cases`/`suites` 的关键词过滤 |
 
 返回（run）：
@@ -245,14 +246,10 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 ```
 
 - `action=report` 返回 JSON 报告 schemaVersion 1，含运行、项目、步骤（带 `rowId` / `rowName`）、断言、提取与变量，以及 `baseline` / `comparison` / `flake` 对比信息。
-- `action=replay` 调 `POST /history/:id/replay` 的同一实现，按历史 provenance 复跑并返回新 `callId`/`historyId` 与 `replay`；环境变更且用过 secret 时默认 409，传 `confirm:true` 可按当前值继续；没有请求模板的历史返回 409 `replay_snapshot_unavailable`。
-- `action=promote` 把历史转成已保存请求，并把该历史链到新请求（返回 `request` 与 `historyId`）；如果原始模板仍含打码值，返回 409 `promote_masked_snapshot` 并列出 `secretKeys`，避免保存一个会复跑 `***` 的请求；历史完全没有请求模板时返回 409 `promote_snapshot_unavailable`。
-- deprecated 的 `action=history`/`cases`/`suites` 与 `replay`/`promote`/`save_*`/`update_*`/`delete_*` 仍转发到旧实现；0.13.0 起请分别用 `http_visual_history` 与 `http_visual_assets`。
-- `save_case` 必须带一个真实 `requestId`，否则 400 `request_id_required`；`save_suite` 的步骤可引用 `caseId` 或 `requestId`。
-- `delete_case`/`delete_suite` 必须显式 `confirm:true`；删用例会从引用它的套件步骤中移除该用例，并在 `affectedSuites` 中列出受影响的套件；没有 `requestId` 的步骤会被禁用（避免套件运行时以空请求失败），仍有请求的步骤保持启用但失去用例断言，`affectedSuites[].steps` 会标明 `disabled`/`keptRequest`。
-- 目标不存在：404 `case_not_found` / `suite_not_found`，消息会提示先用 `action=save_case` / `save_suite` 创建，或用 `http_visual_flow` 运行流程；未给目标：400 `target_required`。
+- 旧 action（`replay`/`promote`/`history`/`cases`/`suites`/`save_*`/`update_*`/`delete_*`）仍可调用以兼容旧脚本，返回 `deprecated` 提示；`replay` 走 `POST /history/:id/replay` 的同一实现，但只按 summary/2000 字预算返回。新代码请用 `http_visual_send historyId`、`http_visual_history` 与 `http_visual_assets`（0.15.0 移除旧 action）。
+- 目标不存在：404 `case_not_found` / `suite_not_found`，消息会提示改用 `http_visual_assets kind=case action=save` 创建；未给目标：400 `target_required`。
 - `select=case` 缺 `caseId` 返回 400 `case_id_required`；`select=tag` 缺 `tag` 返回 400 `tag_required`。`select=failed` 在套件从未运行过时返回 400 `no_failed_history`，上次运行没有失败步骤时返回 400 `no_failed_steps`。
-- `save_case` 的 `requestId` 必须属于当前项目，跨项目返回 400 `request_project_mismatch`。
+- 用例与套件引用：`http_visual_assets` 保存的 suite 步骤必须恰好引用 `requestId` 或 `caseId` 之一，否则 400 `step_target_required` / `step_target_conflict`；删除仍被用例、套件或流程引用（含套件间接引用）的请求返回 409 `request_in_use`。
 
 ## CLI：dsh-http-visual-run-suite
 
@@ -268,6 +265,17 @@ dsh-http-visual-run-suite --suite su_... --select failed --verbose
 - `--select all|failed|tag|case`，`--tag` 配 tag，`--case` 配 case id/key/name。
 - `--format json|junit|html`（默认 json）；`--out` 写文件，否则 stdout。`html` 是内联 CSS、无脚本/外链的单文件报告，含摘要、基线/对比、flake、逐步结果、失败断言与错误；JSON 供脚本，JUnit 供 CI，HTML 供归档。
 - 退出码：0 通过，1 失败/取消/中断，2 用法或运行错误。
+
+## CLI：dsh-http-visual-export-workspace
+
+导出确定性、git 友好的工作区快照（secret 不落包）：
+
+```bash
+dsh-http-visual-export-workspace --project demo --out workspace.json
+dsh-http-visual-export-workspace --out - --verbose   # 项目内只有一个项目时可省略 --project
+```
+
+按 id 排序、丢弃时间戳与运行状态、敏感头/query/auth 打码（保留 `{{var}}`）、secret 变量值置空，并附带 sha256 `digest`；同一 store 重复导出字节一致。`--help` 列出参数，错误以 JSON 输出并退出 2。
 
 ## 示例
 

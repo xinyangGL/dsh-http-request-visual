@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.14.0 - 2026-11-26
+
+- Evidence reports: `GET /evidence/report` renders the current project or
+  session as Markdown or a self-contained HTML report, including failed
+  assertions, response previews, run baselines/comparisons and reproduction
+  commands. It is read-only and never writes history.
+- Workspace export: `GET /workspace/export` and the new
+  `dsh-http-visual-export-workspace` CLI produce a deterministic, git-friendly
+  JSON pack (sorted ids, no timestamps or run status, secrets blanked,
+  sensitive values masked, `{{var}}` preserved) with a SHA-256 digest.
+- Agent replay: `http_visual_send` accepts `historyId` to replay recorded
+  evidence through the same output budget; missing `fields` paths are
+  reported in `fieldsMissing`. `http_visual_assets kind=request action=save
+  historyId=...` promotes evidence directly.
+- Trust fixes: project `settings` are PATCHable and actually drive body
+  capture and sensitive-header masking; idempotency fingerprints include the
+  environment and call overrides and are serialized per key; suite steps must
+  target exactly one request or case; deleting a referenced request returns
+  409 `request_in_use`; masked templates cannot be saved as requests;
+  `updateCase` enforces project ownership; history no longer silently spans
+  projects and its cursor survives same-millisecond rows.
+- `http_visual_test` exposes only `run/list/report`; legacy actions still
+  execute but return a `deprecated` pointer and are removed in 0.15.0.
+- 136 tests (137 when `node --test` also picks up `test/smoke.mjs`),
+  0.14.0 docs and release package.
+
 ## 0.13.0 - 2026-11-26
 
 - Evidence read path: new read-only `http_visual_history` with `get`,

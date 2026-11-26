@@ -553,6 +553,15 @@ export function requestStats(store, requestId) {
   }
 }
 
+export function sensitiveHeadersFor(store, projectId) {
+  if (!store || !Array.isArray(store.projects) || typeof projectId !== 'string') return []
+  const project = store.projects.find((item) => item.id === projectId)
+  const list = project && project.settings && Array.isArray(project.settings.sensitiveHeaders)
+    ? project.settings.sensitiveHeaders
+    : []
+  return list
+}
+
 export function publicRequest(request, store = null) {
   if (!isObject(request)) return request
   const auth = isObject(request.auth) ? { ...request.auth } : request.auth
@@ -566,18 +575,20 @@ export function publicRequest(request, store = null) {
         ? { ...variable, value: '', masked: true }
         : { ...variable }))
     : []
-  const publicValue = { ...request, url: redactUrl(request.url), auth, variables, headers: redactHeaders(request.headers) }
+  const extraSensitive = store === null ? [] : sensitiveHeadersFor(store, request.projectId)
+  const publicValue = { ...request, url: redactUrl(request.url), auth, variables, headers: redactHeaders(request.headers, extraSensitive) }
   if (store !== null) publicValue.stats = requestStats(store, request.id)
   return publicValue
 }
 
-export function publicHistory(entry) {
+export function publicHistory(entry, store = null) {
   if (!isObject(entry)) return entry
+  const extraSensitive = store === null ? [] : sensitiveHeadersFor(store, entry.projectId)
   const request = isObject(entry.request)
     ? {
         ...entry.request,
         url: redactUrl(entry.request.url),
-        headers: redactHeaders(entry.request.headers),
+        headers: redactHeaders(entry.request.headers, extraSensitive),
         auth: isObject(entry.request.auth)
           ? {
               ...entry.request.auth,
@@ -591,7 +602,7 @@ export function publicHistory(entry) {
   const response = isObject(entry.response)
     ? {
         ...entry.response,
-        headers: redactHeaders(entry.response.headers),
+        headers: redactHeaders(entry.response.headers, extraSensitive),
       }
     : entry.response
   // environment/variables/secretKeys/masked are provenance, not secrets: the
@@ -766,7 +777,7 @@ export function publicStore(store) {
   }
 }
 
-function normalizeProjectSettings(input) {
+export function normalizeProjectSettings(input) {
   const settings = isObject(input) ? input : {}
   const capture = Number(settings.captureBodyBytes)
   const retention = isObject(settings.retention) ? settings.retention : {}

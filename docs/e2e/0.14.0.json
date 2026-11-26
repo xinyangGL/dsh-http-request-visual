@@ -1,0 +1,146 @@
+{
+  "version": "0.14.0",
+  "date": "2026-11-26",
+  "host": {
+    "version": "0.14.0",
+    "baseUrl": "http://127.0.0.1:60990",
+    "profile": "http-visual-e2e",
+    "dataDir": "C:/Users/吴礼凯/.dsh/profiles/http-visual-e2e/http-visual-data",
+    "revision": 263,
+    "clientBuilt": true
+  },
+  "bundle": {
+    "bytes": 268789,
+    "sha256": "c20ae2dda8a0db947643b80ce19abc2b429c5d788bdffd5201293ae6ae18a224"
+  },
+  "tests": {
+    "command": "npm test",
+    "files": 12,
+    "total": 136,
+    "passed": 136,
+    "failed": 0,
+    "durationMs": 4101.6853,
+    "autoDiscovery": {
+      "total": 137,
+      "note": "node --test also counts test/smoke.mjs"
+    }
+  },
+  "smoke": {
+    "tools": 8,
+    "webRoutes": 1
+  },
+  "demo": {
+    "projectId": "p_208a48a51dd31e45",
+    "projectName": "marketplace-0130",
+    "environmentId": "e_dfd45f4d66294ae2",
+    "environmentName": "演示环境 0.13.0",
+    "targetBase": "http://127.0.0.1:28301",
+    "targetScript": "C:/workspace/.tmp-target-0140.mjs"
+  },
+  "evidence": {
+    "historyIds": [
+      "h_1ee91fc7669e8a45",
+      "h_49ecf8bff2fd9b82",
+      "h_9b0f06627bce173f"
+    ],
+    "workspaceDigest": "98041210ed4024d95f9a76f05d2ca540b7bceb17806875395b982ae63979e93b",
+    "workspaceBytes": 6862,
+    "workspaceSha256": "9a4aa884d29d77c4762396769717ec55a250842a443d08c83d0f783e4426c6b0"
+  },
+  "screenshots": [
+    {
+      "path": "docs/marketplace-live-0140.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 101810,
+      "sha256": "eb903c6d48b2d6ad98dcff9a6b23b8236d8b7017ac6014fdd4b04a1830ff4702",
+      "shows": "0.14 evidence history: all sessions, X-Trace/Authorization masked, 4096-byte body sample, redaction footer"
+    }
+  ],
+  "checks": [
+    {
+      "name": "project settings",
+      "request": "PATCH /projects/:id",
+      "expect": "captureBodyBytes 6144, sensitiveHeaders x-trace, retention maxHistory 120",
+      "status": "passed"
+    },
+    {
+      "name": "write-time masking",
+      "request": "POST /send with X-Trace and Authorization literals",
+      "expect": "history request headers and query token are ***; masked=true",
+      "status": "passed"
+    },
+    {
+      "name": "session report markdown",
+      "request": "GET /evidence/report?format=md",
+      "expect": "text/markdown attachment; report heading; no secret literals",
+      "status": "passed"
+    },
+    {
+      "name": "session report html",
+      "request": "GET /evidence/report?format=html",
+      "expect": "self-contained HTML attachment",
+      "status": "passed"
+    },
+    {
+      "name": "workspace export determinism",
+      "request": "GET /workspace/export twice",
+      "expect": "byte-identical payload; id-sorted; no secrets; digest sha256",
+      "status": "passed"
+    },
+    {
+      "name": "workspace export CLI parity",
+      "request": "node bin/export-workspace.mjs",
+      "expect": "bytes equal HTTP export; --help exit 0",
+      "status": "passed"
+    },
+    {
+      "name": "request_in_use guard",
+      "request": "DELETE /requests/:id used by a flow",
+      "expect": "409 with details.flows",
+      "status": "passed"
+    },
+    {
+      "name": "suite step target validation",
+      "request": "POST /suites with missing target",
+      "expect": "400 step_target_required with stepId/name",
+      "status": "passed"
+    },
+    {
+      "name": "send historyId replay",
+      "request": "http_visual_send historyId + select summary",
+      "expect": "replay snapshot, output budget, fields projection",
+      "status": "passed"
+    },
+    {
+      "name": "fields missing",
+      "request": "http_visual_send fields nope.path",
+      "expect": "fieldsMissing lists the path",
+      "status": "passed"
+    },
+    {
+      "name": "assets save from history",
+      "request": "http_visual_assets kind=request action=save historyId",
+      "expect": "promotes to saved request",
+      "status": "passed"
+    },
+    {
+      "name": "test replay deprecated",
+      "request": "http_visual_test action=replay",
+      "expect": "deprecated hint and summary-only result",
+      "status": "passed"
+    },
+    {
+      "name": "history scope guard",
+      "request": "http_visual_history list without project",
+      "expect": "project_required instead of all projects",
+      "status": "passed"
+    }
+  ],
+  "reproduction": [
+    "npm test",
+    "node build.mjs",
+    "node test/smoke.mjs",
+    "node bin/export-workspace.mjs --project p_208a48a51dd31e45 --out workspace.json"
+  ]
+}

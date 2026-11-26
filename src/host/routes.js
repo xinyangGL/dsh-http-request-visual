@@ -39,10 +39,13 @@ import {
   updateCase,
   updateCollection,
   updateEnvironment,
+  updateProjectSettings,
   updateRequest,
   updateSuite,
 } from './service.js'
 import { parseCurl, toCurl } from './curl.js'
+import { buildSessionReport, collectEvidence, sessionReportHtml, sessionReportMarkdown } from './session-report.js'
+import { buildWorkspaceExport, serializeWorkspaceExport } from './workspace-export.js'
 import { findProject } from './projects.js'
 import {
   cancelRun,
@@ -82,6 +85,22 @@ function writeJson(res, status, payload, extraHeaders = {}) {
     ...extraHeaders,
   })
   res.end(body)
+}
+
+function writeText(res, status, body, contentType, extraHeaders = {}) {
+  res.writeHead(status, {
+    'content-type': contentType,
+    'content-length': Buffer.byteLength(body),
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+    ...extraHeaders,
+  })
+  res.end(body)
+}
+
+function safeFileName(value, fallback) {
+  const text = String(value || '').replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '')
+  return text === '' ? fallback : text.slice(0, 80)
 }
 
 function methodNotAllowed(res, allow) {
@@ -411,7 +430,16 @@ export function createHandler(options = {}) {
         const id = decodeId(match[1])
         if (method === 'PATCH') {
           const body = await readJson(req)
-          const updated = await renameProject(id, body.name)
+          let updated = body.name === undefined || body.name === null ? null : await renameProject(id, body.name)
+          if (body.settings !== undefined || body.captureBodyBytes !== undefined || body.sensitiveHeaders !== undefined || body.retention !== undefined) {
+            const settings = await updateProjectSettings(id, body.settings && typeof body.settings === 'object' ? body.settings : {
+              captureBodyBytes: body.captureBodyBytes,
+              sensitiveHeaders: body.sensitiveHeaders,
+              retention: body.retention,
+            })
+            updated = { project: settings.project, revision: settings.revision }
+          }
+          if (updated === null) updated = await updateProjectSettings(id, {})
           writeJson(res, 200, { ok: true, ...updated })
           return
         }
@@ -601,6 +629,8 @@ export function createHandler(options = {}) {
           source: 'panel',
           sessionId: body.sessionId || '',
           save: body.save,
+          dryRun: body.dryRun === true,
+          idempotencyKey: body.idempotencyKey,
         })
         writeJson(res, 200, {
           ok: out.result.ok,
@@ -610,6 +640,9 @@ export function createHandler(options = {}) {
           project: out.project,
           revision: out.revision,
           savedRequest: out.savedRequest,
+          dryRun: out.dryRun === true,
+          idempotent: out.idempotent === true,
+          reused: out.result && out.result.reused === true,
         })
         return
       }
@@ -637,7 +670,7 @@ export function createHandler(options = {}) {
           .slice()
           .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
           .slice(0, limit)
-          .map(publicHistory)
+          .map((entry) => publicHistory(entry, store))
         writeJson(res, 200, { ok: true, revision: store.revision, total, hasMore: total > limit, history: list })
         return
       }
@@ -655,7 +688,7 @@ export function createHandler(options = {}) {
           .slice()
           .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
           .slice(0, limit)
-          .map(publicHistory)
+          .map((entry) => publicHistory(entry, store))
         const runs = (Array.isArray(store.flowRuns) ? store.flowRuns : [])
           .filter((run) => projectId === '' || run.projectId === projectId)
           .filter((run) => sessionId === '' || run.sessionId === sessionId)
@@ -673,6 +706,39 @@ export function createHandler(options = {}) {
           counts: { history: history.length, runs: runs.length },
           history,
           runs,
+        })
+        return
+      }
+
+      if (suffix === '/evidence/report' && method === 'GET') {
+        const store = loadStore()
+        const ref = query.get('projectId') || query.get('project') || ''
+        const resolved = ref === '' ? null : findProject(store, ref)
+        const projectId = resolved === null ? ref : resolved.id
+        const sessionId = query.get('sessionId') || ''
+        const limit = Math.min(Math.max(Number(query.get('limit')) || 200, 1), 500)
+        const format = query.get('format') === 'html' ? 'html' : 'md'
+        const report = buildSessionReport(store, { projectId, sessionId, limit })
+        const name = 'api-console-evidence-' + safeFileName(projectId || 'all', 'all') + '-' + safeFileName(sessionId || 'all', 'all') + '.' + format
+        const body = format === 'html' ? sessionReportHtml(report) : sessionReportMarkdown(report)
+        writeText(res, 200, body, format === 'html' ? 'text/html; charset=utf-8' : 'text/markdown; charset=utf-8', {
+          'content-disposition': 'attachment; filename="' + name + '"',
+        })
+        return
+      }
+
+      if (suffix === '/workspace/export' && method === 'GET') {
+        const store = loadStore()
+        const ref = query.get('projectId') || query.get('project') || ''
+        const resolved = ref === '' ? null : findProject(store, ref)
+        if (resolved === null) {
+          throw new StoreError('project_required', 'export 需要 projectId 或 project', 400)
+        }
+        const payload = buildWorkspaceExport(store, { projectId: resolved.id })
+        const body = serializeWorkspaceExport(payload)
+        const name = 'workspace-' + safeFileName(resolved.name || resolved.id, 'project') + '.json'
+        writeText(res, 200, body, 'application/json; charset=utf-8', {
+          'content-disposition': 'attachment; filename="' + name + '"',
         })
         return
       }

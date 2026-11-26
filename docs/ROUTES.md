@@ -22,7 +22,7 @@
 | GET/DELETE | /live?projectId=&sessionId= | 右侧栏实时活动快照（最近 80 条，总量上限 120，可按项目/会话过滤；含 agent 直连请求与流程运行）；DELETE 清空匹配事件并返回剩余数，可在下一次清空前撤销；只含展示元数据，URL 已脱敏，重启也会清空 |
 | POST | /live/undo?projectId=&sessionId= | 恢复最近一次 `DELETE /live` 移除的内存事件（不重复回放），返回 `{ restored, remaining }`；范围与上次清空不一致返回 `scopeMismatch:true` 且不恢复 |
 | GET/POST | /projects | 列表 / 创建（`cwd`、`name`；同路径幂等）；其他方法返回 405，`Allow: GET, POST` |
-| PATCH/DELETE | /projects/:id | 改名 / 删除（DELETE 需 `?confirm=1`） |
+| PATCH/DELETE | /projects/:id | 改名 / 更新 `settings`（`captureBodyBytes`、`sensitiveHeaders`、`retention`；也可顶层传这三个字段）/ 删除（DELETE 需 `?confirm=1`）。`settings.sensitiveHeaders` 会真正用于请求/响应头与历史打码 |
 | GET/POST | /collections | 集合列表 / 创建 |
 | PATCH/DELETE | /collections/:id | 更新 / 删除 |
 | GET/POST | /requests?projectId= | 列表 / 创建 |
@@ -51,9 +51,11 @@
 | GET | /runs/:id | 单次运行：先返回活动快照，否则返回持久化记录（`live` 标记） |
 | GET | /runs?projectId=&flowId=&suiteId=&targetKind=&status=&limit= | 运行摘要列表（默认 20）；可用 `flowId` 拉取当前流程最近 20 次运行，在运行面板的历史中载入快照 |
 | GET | /runs/:id/report?format=json | JSON 报告（schemaVersion 1）：运行、项目、步骤（含 `rowId`/`rowName`）、断言、提取、变量，以及 `baseline` / `comparison` / `flake` |
-| POST | /send | 发送；body 同 `http_visual_send`，响应含 `callId`、`historyId`、`verdict`、`httpOk`、`expectedHttpFailure`、`details`、`failure`（失败时的 code/message/status/bodyPreview/assertionFailures） |
+| POST | /send | 发送；body 同 `http_visual_send`（支持 `dryRun`、`idempotencyKey`），响应含 `dryRun`、`idempotent`、`reused` 与 `callId`、`historyId`、`verdict`、`httpOk`、`expectedHttpFailure`、`details`、`failure`（失败时的 code/message/status/bodyPreview/assertionFailures） |
 | GET/DELETE | /history?projectId= 或 project= | 历史列表 / 清空；`project` 接受工作区路径，服务端解析为项目。GET 支持 `limit`（1–1000）、`sessionId`、`callId`、`requestId`、`source`、`ok`（true/false）、`since`（ISO）与 `q`（≤200 字符，匹配 URL、名称、方法、状态、证据 id、来源、会话）；返回 `{ total, hasMore, history }` |
 | GET | /evidence?projectId=&sessionId=&limit= | 证据包：`{ version, exportedAt, project, sessionId, counts, history, runs }`，`limit` 1–500，`cache-control: no-store`；URL/头/认证打码 |
+| GET | /evidence/report?projectId=&sessionId=&limit=&format=md\|html | 会话级证据报告（Markdown 默认，或自包含 HTML），含失败详情、断言、运行结果与基线对比；`Content-Disposition: attachment`，文件名 `api-console-evidence-<project>-<session>.<md\|html>` |
+| GET | /workspace/export?projectId= 或 project= | 确定性工作区 JSON：`{ format, formatVersion, schemaVersion, project, collections, environments, requests, flows, cases, suites, counts, digest }`；按 id 排序、去时间戳、敏感值打码并保留 `{{var}}`、secret 变量值为空；重复导出字节一致，下载为 `workspace-<name>.json` |
 | POST | /history/:id/promote | 历史转请求，可传 `name`；创建后把该历史的 `requestId` 指向新请求并返回 `{ request, historyId }`，之后复跑走已保存请求；原始模板仍含 `***` 时返回 409 `promote_masked_snapshot`（details 含 `secretKeys`），没有请求模板时返回 409 `promote_snapshot_unavailable`，均不创建请求 |
 | POST | /history/:id/replay | 复跑一条历史；按 `requestId` 复用已保存请求，请求已删除时用历史里的模板快照。默认沿用历史记录的环境与变量，body 可覆盖 `variables`、`environment`、`timeoutMs`、`followRedirects`、`verifyTls`、`sessionId`，环境变更且用过 secret 时可用 `confirm: true` 继续；响应含新 `callId`/`historyId` 与 `replay: { from: "request"\|"snapshot", sourceHistoryId, snapshot, environmentChanged, overridden }`；快照含 `***` 返回 409 `replay_needs_saved_request`，完全没有请求模板返回 409 `replay_snapshot_unavailable`，记录环境不存在返回 409 `replay_environment_missing`，环境已变更且用过 secret 返回 409 `replay_environment_changed`，均不发送/不写历史；未知历史 404 `history_not_found` |
 | POST | /curl | 解析 cURL 为请求模板 |
@@ -67,11 +69,11 @@
 | 200 | 成功 |
 | 202 | 运行已接受（启动或取消） |
 | 304 | `/state` 的 revision 未变 |
-| 400 | 参数非法（invalid_request / invalid_url / invalid_curl）；跨项目 requestId（request_project_mismatch）；`select=failed` 无运行记录（no_failed_history）或上次无失败（no_failed_steps） |
+| 400 | 参数非法（invalid_request / invalid_url / invalid_curl）；跨项目 requestId（request_project_mismatch）；`select=failed` 无运行记录（no_failed_history）或上次无失败（no_failed_steps）；套件步骤未指向唯一目标（step_target_required / step_target_conflict）；导出缺项目（project_required） |
 | 403 | 跨源（cross_origin）、Host 不在白名单（host_not_allowed）、写请求缺插件头（write_header_required） |
 | 404 | 未知路由或实体不存在（含 `flow_not_found`、`case_not_found`、`suite_not_found`、`run_not_found`、`history_not_found`） |
 | 405 | 方法不允许 |
-| 409 | 重名（duplicate_name）、重复 key（duplicate_key）、版本冲突（revision_conflict）、流程版本冲突（flow_rev_conflict）、流程已在运行（run_in_progress）、运行未在跑（run_not_running）、store 锁等待超时或被其他进程接管（store_busy，details 含 `retryAfterMs`）、快照含打码值无法忠实复跑（replay_needs_saved_request）、记录环境已被删除（replay_environment_missing）、环境已变更且历史用过 secret（replay_environment_changed）、模板含打码值无法保存为请求（promote_masked_snapshot）、历史没有请求模板（replay_snapshot_unavailable / promote_snapshot_unavailable） |
+| 409 | 删除仍被引用的请求（request_in_use，details 含 cases/suites/flows）；重名（duplicate_name）、重复 key（duplicate_key）、版本冲突（revision_conflict）、流程版本冲突（flow_rev_conflict）、流程已在运行（run_in_progress）、运行未在跑（run_not_running）、store 锁等待超时或被其他进程接管（store_busy，details 含 `retryAfterMs`）、快照含打码值无法忠实复跑（replay_needs_saved_request）、记录环境已被删除（replay_environment_missing）、环境已变更且历史用过 secret（replay_environment_changed）、模板含打码值无法保存为请求（promote_masked_snapshot）、历史没有请求模板（replay_snapshot_unavailable / promote_snapshot_unavailable） |
 | 413 | 请求体过大；store 超过 16MB 硬上限且下探证据地板后仍超限（store_too_large，details 含 `bytes`/`limit`/已删条数） |
 | 503 | store 读取/解析失败（store_unreadable）或 schemaVersion 高于当前支持（store_schema_unsupported）；原文件保留，修复后可继续 |
 | 500 | 未预期错误（internal） |

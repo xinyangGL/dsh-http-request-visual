@@ -1,5 +1,14 @@
 # 路线图
 
+## 0.14.0（已发布）
+
+- [x] 会话证据报告：`GET /evidence/report` 输出 Markdown / 自包含 HTML，含失败断言、响应预览、运行基线与对比、复现命令；只读，不写历史
+- [x] 工作区导出：`GET /workspace/export` 与 `dsh-http-visual-export-workspace` 生成确定性、git 友好的 JSON（按 id 排序、去时间戳/运行状态、secret 置空、敏感值打码、保留 `{{var}}`、带 sha256 digest）
+- [x] agent 复跑：`http_visual_send historyId` 走同一输出预算，缺失字段进 `fieldsMissing`；`http_visual_assets kind=request action=save historyId` 直接从证据建请求
+- [x] 信任收口：项目 `settings` 可 PATCH 且真正影响正文捕获与敏感头打码；幂等指纹含环境与调用覆盖并按 key 串行；套件步骤唯一目标；删除被引用请求 409 `request_in_use`；含 `***` 的模板不能存为请求；`updateCase` 校验项目归属；history 不再静默跨项目且支持同毫秒续页
+- [x] `http_visual_test` 只暴露 run/list/report；旧 action 返回 `deprecated`，0.15.0 移除
+- [x] 136 用例（自动发现含 smoke 为 137）、0.14.0 文档与发布包
+
 ## 0.13.0（已发布）
 
 - [x] 只读证据工具 `http_visual_history`：get/list/session，不发送网络、不写 store、不发 live；get 带响应指纹、字节数、截断、工具与父证据

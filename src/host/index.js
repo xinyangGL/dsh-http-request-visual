@@ -331,18 +331,20 @@ function formatSend(value) {
   return lines.join('\n')
 }
 
-function pickFields(value, fields) {
+function pickFields(value, fields, options = {}) {
   if (!Array.isArray(fields) || fields.length === 0) return value
   const out = {}
+  const missing = Array.isArray(options.missing) ? options.missing : null
   for (const field of fields.slice(0, 50)) {
     const path = String(field || '').split('.').filter((part) => part !== '')
     if (path.length === 0) continue
     let source = value
     let target = out
+    let found = true
     for (let index = 0; index < path.length; index += 1) {
-      if (source === null || typeof source !== 'object') break
+      if (source === null || typeof source !== 'object') { found = false; break }
       const key = path[index]
-      if (!(key in source)) break
+      if (!(key in source)) { found = false; break }
       if (index === path.length - 1) {
         target[key] = source[key]
       } else {
@@ -351,6 +353,7 @@ function pickFields(value, fields) {
         source = source[key]
       }
     }
+    if (!found && missing !== null) missing.push(String(field))
   }
   return out
 }
@@ -467,12 +470,13 @@ function makeSendTool(ctx) {
   return {
     name: 'http_visual_send',
     description:
-      '通过「接口台」发送一次 HTTP 请求，并把结果写入项目历史（与 GUI 面板共用同一条发送链路）。支持 requestId 复用已保存请求，或用 method/url/headers/body 内联请求；支持 {{变量}}、环境、Bearer/Basic/API Key、重定向与超时控制，可附带断言。默认不保存请求，save=true 时同时存为可复用接口。正文超过 20000 字符会截断，二进制响应以 base64 返回。',
+      '通过「接口台」发送一次 HTTP 请求，并把结果写入项目历史（与 GUI 面板共用同一条发送链路）。支持 requestId 复用已保存请求，或用 method/url/headers/body 内联请求；传 historyId 可复跑一条历史证据并沿用相同输出预算。支持 {{变量}}、环境、Bearer/Basic/API Key、重定向与超时控制，可附带断言。默认不保存请求，save=true 时同时存为可复用接口。正文超过 20000 字符会截断，二进制响应以 base64 返回。',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
         requestId: { type: 'string', description: '已保存请求的 id（r_...）；给出后只需覆盖想改的字段' },
+        historyId: { type: 'string', description: '复跑一条历史证据（h_...）；沿用该记录的请求模板、环境与变量，并同样受 select/maxBodyChars/fields 预算控制。不能与 requestId 或 dryRun 同时使用' },
         project: { type: 'string', description: '项目 id、项目名或工作区路径；省略时使用当前 DSH 会话工作区' },
         environment: { type: 'string', description: '环境 id 或名称；省略时使用该项目当前激活环境' },
         method: { type: 'string', description: 'HTTP 方法，默认 GET（有正文时 POST）' },
@@ -496,6 +500,7 @@ function makeSendTool(ctx) {
         maxBodyChars: { type: 'integer', description: '响应正文最多保留多少字符，默认 20000，上限 100000；0 表示不返回正文' },
         dryRun: { type: 'boolean', description: '只解析变量并展示将要发送的 method/URL/headers/body，不发网络、不写历史' },
         idempotencyKey: { type: 'string', description: '同一项目内复用同一个键：相同请求直接返回原证据，不重复发送；不同请求返回 409 idempotency_conflict' },
+        confirm: { type: 'boolean', description: 'historyId 复跑时，若原环境已变更且用过密钥，需显式 true 才按当前环境继续' },
         next: { type: 'boolean', description: '是否在结果里附上下一步建议，默认 true' },
       },
       required: [],
@@ -513,6 +518,8 @@ function makeSendTool(ctx) {
         failure: {},
         dryRun: { type: 'boolean' },
         idempotent: { type: 'boolean' },
+        replay: {},
+        fieldsMissing: { type: 'array', items: { type: 'string' } },
         next: {},
         project: { type: 'object' },
         revision: { type: 'integer' },
@@ -542,16 +549,41 @@ function makeSendTool(ctx) {
           idempotencyKey: typeof args.idempotencyKey === 'string' ? args.idempotencyKey : '',
           tool: 'http_visual_send',
         }
-        if (options.requestId !== undefined) {
-          const patch = buildPatch(args)
-          if (Object.keys(patch).length > 0) options.request = patch
-        } else {
-          if (typeof args.url !== 'string' || args.url === '') {
-            return failure(new StoreError('url_required', '未给出 requestId 时必须提供 url', 400))
-          }
-          options.request = buildRequest(args, args.saveName)
+        const historyId = typeof args.historyId === 'string' ? args.historyId.trim() : ''
+        if (historyId !== '' && options.requestId !== undefined) {
+          return failure(new StoreError('invalid_arguments', 'historyId 与 requestId 不能同时使用；复跑用 historyId，新请求用 requestId', 400))
         }
-        const out = await performSend(options)
+        if (historyId !== '' && options.dryRun === true) {
+          return failure(new StoreError('invalid_arguments', 'historyId 与 dryRun 不能同时使用；需要预演请给 requestId 或内联请求', 400))
+        }
+        if (historyId === '') {
+          if (options.requestId !== undefined) {
+            const patch = buildPatch(args)
+            if (Object.keys(patch).length > 0) options.request = patch
+          } else {
+            if (typeof args.url !== 'string' || args.url === '') {
+              return failure(new StoreError('url_required', '未给出 requestId 时必须提供 url', 400))
+            }
+            options.request = buildRequest(args, args.saveName)
+          }
+        }
+        let out
+        if (historyId !== '') {
+          out = await replayHistory(historyId, {
+            source: 'agent',
+            sessionId: sessionIdOf(exec),
+            environment: options.environment,
+            variables: args.variables,
+            confirm: args.confirm === true,
+            timeoutMs: args.timeoutMs,
+            followRedirects: args.followRedirects,
+            verifyTls: args.verifyTls,
+            allowPrivateNetwork: args.allowPrivateNetwork,
+            tool: 'http_visual_send',
+          })
+        } else {
+          out = await performSend(options)
+        }
         const result = compactSendResult(out.result, {
           select: args.select,
           maxBodyChars: args.maxBodyChars,
@@ -569,6 +601,7 @@ function makeSendTool(ctx) {
           failure: result.failure || null,
           dryRun: out.dryRun === true,
           idempotent: out.idempotent === true,
+          replay: out.replay || null,
           next: out.historyId && args.next !== false
             ? { historyId: out.historyId, read: 'http_visual_history action=get', promote: 'http_visual_assets kind=request action=promote' }
             : null,
@@ -580,9 +613,11 @@ function makeSendTool(ctx) {
         }
         value.summary = formatSend(value)
         if (Array.isArray(args.fields) && args.fields.length > 0) {
-          const picked = pickFields(value, args.fields)
+          const missing = []
+          const picked = pickFields(value, args.fields, { missing })
           picked.ok = value.ok
           picked.summary = value.summary
+          if (missing.length > 0) picked.fieldsMissing = missing
           value = picked
         }
         return value
@@ -1250,6 +1285,7 @@ function makeHistoryTool(ctx) {
         verdict: { type: 'string', description: '按判定过滤，例如 passed、failed' },
         status: { type: 'integer', description: '按 HTTP 状态码过滤' },
         before: { type: 'string', description: '分页游标：只返回 createdAt 早于该时间的证据' },
+        beforeId: { type: 'string', description: '分页游标：与 before 同一时间戳时继续按 id 翻页' },
         offset: { type: 'integer', description: '跳过多少条，默认 0' },
         limit: { type: 'integer', description: '最多返回条数，默认 20，上限 100' },
         maxBodyChars: { type: 'integer', description: 'get 时请求/响应正文最多返回多少字符，默认 20000' },
@@ -1275,7 +1311,7 @@ function makeHistoryTool(ctx) {
           if (typeof args.id !== 'string' || args.id === '') return failure(new StoreError('history_id_required', 'action=get 需要 id（historyId）', 400))
           const item = store.history.find((entry) => entry.id === args.id)
           if (item === undefined) return failure(new StoreError('history_not_found', '历史记录不存在: ' + args.id, 404))
-          const entry = clipHistoryEntry(publicHistory(item), args.maxBodyChars)
+          const entry = clipHistoryEntry(publicHistory(item, store), args.maxBodyChars)
           const view = Array.isArray(args.fields) && args.fields.length > 0 ? pickFields(entry, args.fields) : entry
           return { ok: true, entry: view, summary: '证据 ' + entry.id + '\n' + historySummary(entry) }
         }
@@ -1285,17 +1321,26 @@ function makeHistoryTool(ctx) {
           const project = findProject(store, args.project)
           if (project === null) return failure(new StoreError('project_not_found', '项目不存在: ' + args.project, 404))
           projectId = project.id
-        } else if (args.project !== 'all' && cwd !== '') {
+        } else if (args.project !== 'all') {
+          if (cwd === '') return failure(new StoreError('project_required', '无法定位当前会话的工作区；请传 project，或传 project=all 查看全部项目', 400))
           const project = findProject(store, cwd)
-          if (project !== null) projectId = project.id
+          if (project === null) return failure(new StoreError('project_not_found', '当前工作区还没有登记项目（history 不会静默跨项目）：' + cwd + '；请先用 http_visual_context 登记，或传 project=all 查看全部', 404))
+          projectId = project.id
         }
         const sessionId = action === 'session'
           ? (typeof args.sessionId === 'string' && args.sessionId !== '' ? args.sessionId : sessionIdOf(exec))
           : (typeof args.sessionId === 'string' ? args.sessionId : '')
         const needle = String(args.q || '').trim().toLowerCase()
         const before = typeof args.before === 'string' && args.before !== '' ? args.before : ''
-        const offset = Math.max(0, Math.trunc(Number(args.offset) || 0))
+        const beforeId = typeof args.beforeId === 'string' && args.beforeId !== '' ? args.beforeId : ''
+        const offset = before !== '' ? 0 : Math.max(0, Math.trunc(Number(args.offset) || 0))
         const limit = Math.max(1, Math.min(Math.trunc(Number(args.limit) || 20), 100))
+        const cursorBefore = (entry) => {
+          if (before === '') return true
+          const stamp = String(entry.createdAt || '')
+          if (stamp < before) return true
+          return stamp === before && beforeId !== '' && String(entry.id) < beforeId
+        }
         const filtered = store.history
           .filter((entry) => projectId === '' || entry.projectId === projectId)
           .filter((entry) => sessionId === '' || entry.sessionId === sessionId)
@@ -1303,12 +1348,12 @@ function makeHistoryTool(ctx) {
           .filter((entry) => typeof args.verdict !== 'string' || args.verdict === '' || entry.verdict === args.verdict)
           .filter((entry) => !Number.isInteger(args.status) || entry.status === args.status)
           .filter((entry) => needle === '' || [entry.id, entry.callId, entry.requestId, entry.url, entry.method, entry.request && entry.request.name, entry.status, entry.verdict].join(' ').toLowerCase().includes(needle))
-          .filter((entry) => before === '' || String(entry.createdAt || '') < before)
+          .filter(cursorBefore)
           .slice()
-          .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+          .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || String(b.id).localeCompare(String(a.id)))
         const page = filtered.slice(offset, offset + limit)
         const entries = page.map((entry) => {
-          const view = publicHistory(entry)
+          const view = publicHistory(entry, store)
           return {
             id: view.id,
             projectId: view.projectId,
@@ -1341,7 +1386,7 @@ function makeHistoryTool(ctx) {
         if (entries.length === 0) lines.push('（暂无匹配证据）')
         const last = page.length > 0 ? page[page.length - 1] : null
         const next = page.length === limit && filtered.length > offset + limit && last !== null
-          ? { before: String(last.createdAt || ''), offset }
+          ? { before: String(last.createdAt || ''), beforeId: String(last.id || ''), offset: 0 }
           : null
         return { ok: true, projectId: projectId || null, total: filtered.length, entries, next, summary: lines.join('\n') }
       } catch (error) {
@@ -1371,7 +1416,7 @@ function makeAssetsTool(ctx) {
         kind: { type: 'string', enum: ['request', 'case', 'suite'], description: '资产类型，默认 request' },
         action: { type: 'string', enum: ['list', 'get', 'save', 'update', 'delete', 'promote'], description: '默认 list' },
         id: { type: 'string', description: '资产 id（r_/c_/s_...）；get/update/delete 需要' },
-        historyId: { type: 'string', description: 'action=promote 时的 historyId（h_...）' },
+        historyId: { type: 'string', description: 'action=promote 时的 historyId（h_...）；kind=request action=save 也可用它直接从证据创建请求' },
         name: { type: 'string', description: 'promote 时新请求的名称；save/update 也可用它覆盖 name' },
         project: { type: 'string', description: '项目 id、项目名或工作区路径；省略时使用当前会话工作区' },
         q: { type: 'string', description: 'list 时按名称、key、URL 或 tag 过滤' },
@@ -1414,6 +1459,10 @@ function makeAssetsTool(ctx) {
         const input = args.input !== null && typeof args.input === 'object' && !Array.isArray(args.input) ? args.input : null
         if (action === 'promote') {
           if (typeof args.historyId !== 'string' || args.historyId === '') return failure(new StoreError('history_id_required', 'action=promote 需要 historyId', 400))
+          const out = await promoteHistory(args.historyId, { name: args.name })
+          return { ok: true, request: out.request, historyId: out.historyId, summary: '已把证据 ' + args.historyId + ' 保存为请求 ' + out.request.id + ' 「' + out.request.name + '」' }
+        }
+        if (kind === 'request' && action === 'save' && typeof args.historyId === 'string' && args.historyId !== '') {
           const out = await promoteHistory(args.historyId, { name: args.name })
           return { ok: true, request: out.request, historyId: out.historyId, summary: '已把证据 ' + args.historyId + ' 保存为请求 ' + out.request.id + ' 「' + out.request.name + '」' }
         }
@@ -1500,29 +1549,23 @@ function makeTestTool(ctx) {
   return {
     name: 'http_visual_test',
     description:
-      '运行和查看「接口台」的用例/套件测试。action=run 运行套件（select=all|failed|tag|case）或用例；list 列出最近运行；report 取 JSON 报告。默认 verbosity=summary 只返回计数与首个失败步骤，避免把完整响应体塞进上下文。历史证据改用 http_visual_history；请求/用例/套件的增删改与 promote 改用 http_visual_assets；本工具的 history/cases/suites/replay/promote/save_*/update_*/delete_* 是兼容旧调用的 deprecated 别名。',
+      '运行和查看「接口台」的用例/套件测试。action=run 运行套件（select=all|failed|tag|case）或用例；list 列出最近运行；report 取 JSON 报告。默认 verbosity=summary 只返回计数与首个失败步骤，避免把完整响应体塞进上下文。历史证据改用 http_visual_history；请求/用例/套件的增删改、复跑与 promote 改用 http_visual_assets 与 http_visual_send（historyId）。旧 action（history/cases/suites/replay/promote/save_*/update_*/delete_*）从 0.14.0 起不再暴露，仍可调用以兼容旧脚本，0.15.0 移除。',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
-        action: { type: 'string', enum: ['run', 'list', 'report', 'replay', 'promote', 'history', 'cases', 'suites', 'save_case', 'update_case', 'delete_case', 'save_suite', 'update_suite', 'delete_suite'], description: '默认 run' },
+        action: { type: 'string', enum: ['run', 'list', 'report'], description: '默认 run；旧 action 已不再暴露，请用 http_visual_history / http_visual_assets / http_visual_send' },
         project: { type: 'string', description: '项目 id、项目名或工作区路径；省略时使用当前会话工作区' },
         suite: { type: 'string', description: '套件 id、key 或名称（action=run）' },
         case: { type: 'string', description: '用例 id、key 或名称（action=run；与 suite 二选一）' },
         select: { type: 'string', enum: ['all', 'failed', 'tag', 'case'], description: '套件步骤选择，默认 all；case 只运行 caseId 指定的套件步骤' },
         tag: { type: 'string', description: 'select=tag 时按用例 tag 过滤' },
         caseId: { type: 'string', description: 'select=case 时套件内要运行的用例 id' },
-        id: { type: 'string', description: 'update/delete 时的用例或套件 id' },
-        historyId: { type: 'string', description: 'action=replay/promote 时的历史 id（h_...）' },
-        name: { type: 'string', description: 'action=promote 时保存的请求名称' },
-        input: { type: 'object', additionalProperties: true, description: 'save_case/update_case/save_suite/update_suite 的字段对象' },
-        confirm: { type: 'boolean', description: 'delete_case/delete_suite 必须显式 true；replay 在环境变更且用过密钥时可显式 true 继续' },
-        q: { type: 'string', description: 'action=history/cases/suites 的关键词过滤' },
         environment: { type: 'string', description: '环境 id 或名称；省略时用项目当前激活环境' },
         stopOnFailure: { type: 'boolean', description: '覆盖套件的失败停止设置' },
         verbosity: { type: 'string', enum: ['summary', 'failures', 'full'], description: '默认 summary；failures 只带失败步骤；full 带全部步骤（响应体最多 512B）' },
         runId: { type: 'string', description: 'action=report 时的运行 id' },
-        limit: { type: 'integer', description: 'action=list/history/cases/suites 的条数' },
+        limit: { type: 'integer', description: 'action=list 的条数' },
       },
       required: [],
     },
@@ -1541,6 +1584,7 @@ function makeTestTool(ctx) {
         request: { type: 'object' },
         historyId: { type: 'string' },
         replay: { type: 'object' },
+        deprecated: { type: 'string' },
         result: { type: 'object' },
         history: { type: 'array', items: { type: 'object' } },
         cases: { type: 'array', items: { type: 'object' } },
@@ -1565,13 +1609,21 @@ function makeTestTool(ctx) {
           : (typeof args.caseId === 'string' && args.caseId !== '' ? args.caseId : '')
         if (action === 'replay') {
           if (typeof args.historyId !== 'string' || args.historyId === '') return failure(new StoreError('history_id_required', 'action=replay 需要 historyId', 400))
-          const out = await replayHistory(args.historyId, { source: 'agent', sessionId: sessionIdOf(exec), confirm: args.confirm === true })
+          const out = await replayHistory(args.historyId, {
+            source: 'agent',
+            sessionId: sessionIdOf(exec),
+            environment: typeof args.environment === 'string' ? args.environment : undefined,
+            confirm: args.confirm === true,
+            tool: 'http_visual_test',
+          })
           const status = out.result && out.result.response ? out.result.response.status : null
+          const result = compactSendResult(out.result, { select: 'summary', maxBodyChars: 2000 })
           return {
             ok: out.result.ok === true,
             historyId: out.historyId,
             replay: out.replay,
-            result: out.result,
+            result,
+            deprecated: 'http_visual_test action=replay 已弃用；请改用 http_visual_send historyId=' + args.historyId + '（支持 select/maxBodyChars/fields 预算）',
             summary: '复跑 ' + args.historyId + ' · ' + (status === null ? '无响应' : 'HTTP ' + status) + ' · ' + (out.result.ok ? '通过' : '失败') + (out.replay.snapshot ? ' · 快照' : ' · 已保存请求'),
           }
         }
@@ -1639,7 +1691,7 @@ function makeTestTool(ctx) {
             .reverse()
             .slice(0, limit)
             .map((item) => {
-              const entry = publicHistory(item)
+              const entry = publicHistory(item, store)
               // Discovery must stay cheap: the request/response bodies can be
               // megabytes, and callers only need the ids to replay or promote.
               return {
@@ -1688,7 +1740,7 @@ function makeTestTool(ctx) {
         if (typeof args.case === 'string' && args.case.trim() !== '') {
           const needle = args.case.trim().toLowerCase()
           const found = listCases(projectId, '', 200).find((item) => item.id === args.case || (item.key || '').toLowerCase() === needle || item.name.toLowerCase() === needle)
-          if (found === undefined) return failure(new StoreError('case_not_found', '用例不存在: ' + args.case + '；可先用 action=save_case 创建，或用 http_visual_flow 运行流程', 404))
+          if (found === undefined) return failure(new StoreError('case_not_found', '用例不存在: ' + args.case + '；可先用 http_visual_assets kind=case action=save 创建，或用 http_visual_flow 运行流程', 404))
           out = await runCase({ caseId: found.id, environment: args.environment, source: 'agent', sessionId: sessionIdOf(exec) })
         } else if (typeof args.suite === 'string' && args.suite.trim() !== '') {
           if (args.select === 'case' && (typeof args.caseId !== 'string' || args.caseId.trim() === '')) {

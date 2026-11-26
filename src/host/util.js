@@ -112,8 +112,10 @@ export const SENSITIVE_HEADERS = new Set([
   'x-token',
 ])
 
-export function isSensitiveHeader(name) {
-  return SENSITIVE_HEADERS.has(String(name || '').trim().toLowerCase())
+export function isSensitiveHeader(name, extra = []) {
+  const lower = String(name || '').trim().toLowerCase()
+  if (SENSITIVE_HEADERS.has(lower)) return true
+  return Array.isArray(extra) && extra.some((item) => String(item || '').trim().toLowerCase() === lower)
 }
 
 const VARIABLE_PLACEHOLDER = /\{\{[^{}]+\}\}/g
@@ -132,11 +134,11 @@ export function redactHeaderValue(value) {
   return out
 }
 
-export function redactHeaders(rows) {
+export function redactHeaders(rows, extra = []) {
   if (!Array.isArray(rows)) return []
   return rows.map((row) => {
     if (!isObject(row)) return row
-    if (isSensitiveHeader(row.key) && str(row.value) !== '') {
+    if (isSensitiveHeader(row.key, extra) && str(row.value) !== '') {
       return { ...row, value: redactHeaderValue(row.value) }
     }
     return { ...row }

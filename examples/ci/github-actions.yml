@@ -1,0 +1,57 @@
+name: api-bench
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  api-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # 安装插件包。也可以在仓库内用 npm ci 后直接调用 bin/*.mjs。
+      - name: Install API Bench
+        run: npm install --no-save ./dsh-http-request-visual-0.14.0.tgz
+
+      # 专用 CI store：只放测试账号与测试目标，绝不提交到仓库。
+      - name: Prepare store
+        env:
+          STORE_B64: ${{ secrets.DSH_HTTP_VISUAL_STORE_B64 }}
+        run: |
+          mkdir -p .ci/http-visual
+          printf '%s' "$STORE_B64" | base64 -d > .ci/http-visual/store.json
+
+      - name: Export workspace snapshot
+        env:
+          DSH_HTTP_VISUAL_DIR: ${{ github.workspace }}/.ci/http-visual
+        run: |
+          mkdir -p evidence
+          npx dsh-http-visual-export-workspace --project api-bench --out evidence/workspace.json --verbose
+
+      - name: Run suite (JUnit)
+        env:
+          DSH_HTTP_VISUAL_DIR: ${{ github.workspace }}/.ci/http-visual
+        run: |
+          npx dsh-http-visual-run-suite --project api-bench --suite smoke --format junit --out evidence/junit.xml
+
+      - name: Run suite (HTML, optional)
+        if: always()
+        env:
+          DSH_HTTP_VISUAL_DIR: ${{ github.workspace }}/.ci/http-visual
+        run: |
+          npx dsh-http-visual-run-suite --project api-bench --suite smoke --format html --out evidence/report.html || true
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-evidence
+          path: evidence/
+          if-no-files-found: warn

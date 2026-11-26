@@ -1,5 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { renderHtmlReport } from '../src/host/report-html.js'
 
 function fixture() {
@@ -146,4 +149,16 @@ test('HTML report survives an empty report', () => {
   assert.match(html, /未命名运行/)
   assert.match(html, /没有步骤/)
   assert.doesNotMatch(html, /<script/i)
+})
+
+test('shipped E2E manifests are valid JSON with pinned provenance', () => {
+  const dir = fileURLToPath(new URL('../docs/e2e/', import.meta.url))
+  const files = readdirSync(dir).filter((file) => file.endsWith('.json'))
+  assert.ok(files.length > 0, 'docs/e2e has at least one manifest')
+  for (const file of files) {
+    const manifest = JSON.parse(readFileSync(join(dir, file), 'utf8'))
+    assert.match(manifest.version, /^\d+\.\d+\.\d+$/, file + ' version')
+    assert.match(manifest.bundle.sha256, /^[0-9a-f]{64}$/, file + ' bundle sha256')
+    assert.ok(Array.isArray(manifest.reproduction) && manifest.reproduction.length > 0, file + ' reproduction')
+  }
 })

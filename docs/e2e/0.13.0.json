@@ -102,5 +102,4 @@
     "node test/smoke.mjs"
   ],
   "toolChainScript": "run against a disposable store and target; checks dryRun, idempotencyKey reuse/conflict, history get hashes, assets promote and test run"
-  ]
 }

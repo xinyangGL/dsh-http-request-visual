@@ -17,6 +17,7 @@ import {
   mutate,
   newRequest,
   normalizeCase,
+  normalizeProjectSettings,
   normalizeRequest,
   normalizeSuite,
   publicCase,
@@ -37,7 +38,7 @@ import {
   resolveSessionCwd,
 } from './projects.js'
 import { randomUUID } from 'node:crypto'
-import { clone, isObject, isSensitiveHeader, nextOrder, normalizeRows, normalizeVariableRows, nowIso, redactHeaderValue, redactUrl, str, uniqueName } from './util.js'
+import { clone, isObject, isSensitiveHeader, isSensitiveName, nextOrder, normalizeRows, normalizeVariableRows, nowIso, redactHeaderValue, redactUrl, str, uniqueName } from './util.js'
 import { executeRequest, historyResponseSample } from './engine.js'
 import { importPostman } from './postman.js'
 import { publishLive } from './live.js'
@@ -125,7 +126,26 @@ export function listRequests(projectId, query = '', limit = 100) {
   return list.slice(0, limit).map((request) => publicRequest(request, store))
 }
 
-function fingerprintRequest(request) {
+function fingerprintRequest(request, context = {}) {
+  const relevant = {
+    method: String(request.method || ''),
+    url: String(request.url || ''),
+    params: request.params || [],
+    headers: request.headers || [],
+    body: request.body || {},
+    auth: request.auth || {},
+    assertions: request.assertions || [],
+    variables: request.variables || [],
+    environment: String(context.environmentId || ''),
+    overrides: context.variables && typeof context.variables === 'object' ? context.variables : {},
+  }
+  return 'v2:' + createHash('sha256').update(JSON.stringify(relevant)).digest('hex')
+}
+
+// Fingerprints written before 0.13.1 did not include the resolved environment or
+// call-level overrides. Keep accepting them for the same request so an upgrade
+// does not turn a legitimate reuse into an idempotency_conflict.
+function legacyFingerprint(request) {
   const relevant = {
     method: String(request.method || ''),
     url: String(request.url || ''),
@@ -137,6 +157,34 @@ function fingerprintRequest(request) {
     variables: request.variables || [],
   }
   return createHash('sha256').update(JSON.stringify(relevant)).digest('hex')
+}
+
+const idempotencyInFlight = new Map()
+
+function mutateIdempotencyGate() {
+  let release = () => {}
+  const promise = new Promise((resolve) => { release = resolve })
+  promise.catch(() => {})
+  promise.release = release
+  return promise
+}
+
+function sensitiveTemplateHasMaskedValue(request) {
+  if (!isObject(request)) return ''
+  const masked = (value) => typeof value === 'string' && value.includes('***')
+  if (masked(request.url)) return 'url'
+  for (const row of Array.isArray(request.headers) ? request.headers : []) {
+    if (isObject(row) && isSensitiveHeader(row.key) && masked(row.value)) return 'header:' + row.key
+  }
+  for (const row of Array.isArray(request.params) ? request.params : []) {
+    if (isObject(row) && isSensitiveName(row.key) && masked(row.value)) return 'param:' + row.key
+  }
+  if (isObject(request.auth)) {
+    if (masked(request.auth.token)) return 'auth.token'
+    if (masked(request.auth.password)) return 'auth.password'
+    if (masked(request.auth.value)) return 'auth.value'
+  }
+  return ''
 }
 
 function buildHistory(projectId, request, requestId, result, source, sessionId, callId, meta = {}) {
@@ -162,7 +210,7 @@ function buildHistory(projectId, request, requestId, result, source, sessionId, 
     expectedHttpFailure: result.expectedHttpFailure === true,
     error: result.error || null,
     request: result.historyRequest || request,
-    response: historyResponseSample(result, meta.captureBodyBytes ?? RESPONSE_SAMPLE_BYTES),
+    response: historyResponseSample(result, meta.captureBodyBytes ?? RESPONSE_SAMPLE_BYTES, meta.sensitiveHeaders || []),
     timings: result.timing ? { ...result.timing } : null,
     captureBytes: meta.captureBodyBytes ?? RESPONSE_SAMPLE_BYTES,
     assertions: result.assertions,
@@ -211,6 +259,23 @@ async function performDryRun(options) {
 }
 
 export async function performSend(options) {
+  const idemKey = typeof options.idempotencyKey === 'string' ? options.idempotencyKey.trim() : ''
+  if (idemKey !== '' && options.idemLockHeld !== true) {
+    const lockKey = 'idem:' + idemKey.slice(0, 128)
+    const previous = idempotencyInFlight.get(lockKey)
+    if (previous !== undefined) {
+      await previous.catch(() => {})
+      return performSend({ ...options, idemLockHeld: true })
+    }
+    const gate = mutateIdempotencyGate()
+    idempotencyInFlight.set(lockKey, gate)
+    try {
+      return await performSend({ ...options, idemLockHeld: true })
+    } finally {
+      idempotencyInFlight.delete(lockKey)
+      gate.release()
+    }
+  }
   const {
     requestId,
     request: requestInput,
@@ -260,7 +325,9 @@ export async function performSend(options) {
   const captureBodyBytes = project.settings && Number.isFinite(Number(project.settings.captureBodyBytes))
     ? Number(project.settings.captureBodyBytes)
     : RESPONSE_SAMPLE_BYTES
-  const requestFingerprint = fingerprintRequest(request)
+  const resolvedEnvironment = environment || activeEnvironmentId(store, project.id) || ''
+  const requestFingerprint = fingerprintRequest(request, { environmentId: resolvedEnvironment, variables })
+  const previousFingerprint = legacyFingerprint(request)
   if (typeof idempotencyKey === 'string' && idempotencyKey !== '') {
     const key = idempotencyKey.slice(0, 128)
     const existing = store.history
@@ -269,7 +336,7 @@ export async function performSend(options) {
       .reverse()
       .find(() => true)
     if (existing !== undefined) {
-      if (existing.requestFingerprint !== '' && existing.requestFingerprint !== requestFingerprint) {
+      if (existing.requestFingerprint !== '' && existing.requestFingerprint !== requestFingerprint && existing.requestFingerprint !== previousFingerprint) {
         throw new StoreError('idempotency_conflict', '同一个幂等键已用于另一个请求；请换一个 idempotencyKey', 409, {
           idempotencyKey: key,
           historyId: existing.id,
@@ -390,6 +457,7 @@ export async function performSend(options) {
         idempotencyKey: idempotencyKey || '',
         requestFingerprint,
         captureBodyBytes,
+        sensitiveHeaders: project.settings && Array.isArray(project.settings.sensitiveHeaders) ? project.settings.sensitiveHeaders : [],
       }))
       return { historyId: entry.id, revision: draft.revision }
     }, { domains: ['history'], projectId: project.id })
@@ -546,6 +614,18 @@ export async function deleteRequest(id) {
   return mutate((draft) => {
     const index = draft.requests.findIndex((item) => item.id === id)
     if (index === -1) throw new StoreError('request_not_found', '请求不存在: ' + id, 404)
+    const cases = (draft.cases || []).filter((item) => item.requestId === id)
+    const caseIds = new Set(cases.map((item) => item.id))
+    const suites = (draft.suites || []).filter((suite) => (suite.steps || []).some((step) => step.requestId === id || (step.caseId !== null && caseIds.has(step.caseId))))
+    const flows = (draft.flows || []).filter((flow) => (flow.steps || []).some((step) => step.requestId === id))
+    if (cases.length > 0 || suites.length > 0 || flows.length > 0) {
+      throw new StoreError('request_in_use', '请求仍被用例、套件或流程引用，删除后会破坏运行；请先删除或改用其他请求', 409, {
+        requestId: id,
+        cases: cases.map((item) => ({ id: item.id, name: item.name })),
+        suites: suites.map((item) => ({ id: item.id, name: item.name })),
+        flows: flows.map((item) => ({ id: item.id, name: item.name })),
+      })
+    }
     draft.requests.splice(index, 1)
     return { deleted: id, revision: draft.revision }
   }, { domains: ['requests'], projectId: null })
@@ -606,6 +686,17 @@ export async function renameProject(id, name) {
     if (project === undefined) throw new StoreError('project_not_found', '项目不存在: ' + id, 404)
     project.name = str(name, project.name).trim() || project.name
     project.rev += 1
+    return { project: clone(project), revision: draft.revision }
+  }, { domains: ['projects'] })
+}
+
+export async function updateProjectSettings(id, input) {
+  return mutate((draft) => {
+    const project = draft.projects.find((item) => item.id === id)
+    if (project === undefined) throw new StoreError('project_not_found', '项目不存在: ' + id, 404)
+    project.settings = normalizeProjectSettings({ ...(project.settings || {}), ...(isObject(input) ? input : {}) })
+    project.rev += 1
+    project.updatedAt = nowIso()
     return { project: clone(project), revision: draft.revision }
   }, { domains: ['projects'] })
 }
@@ -763,7 +854,7 @@ export async function replayHistory(id, input = {}) {
     allowPrivateNetwork: input.allowPrivateNetwork,
     source: input.source || 'panel',
     sessionId: input.sessionId || entry.sessionId || '',
-    tool: 'http_visual_test',
+    tool: input.tool || 'http_visual_test',
     parentHistoryId: entry.id,
   })
   return {
@@ -919,11 +1010,18 @@ function assertSuiteKey(draft, projectId, key, exceptId) {
 
 function validateSuiteSteps(draft, steps) {
   for (const step of steps) {
+    const label = (step.name || step.id || '未命名步骤')
+    if (step.enabled !== false && step.caseId === null && step.requestId === null) {
+      throw new StoreError('step_target_required', '套件步骤必须引用一个请求或用例: ' + label, 400, { stepId: step.id, name: step.name })
+    }
+    if (step.enabled !== false && step.caseId !== null && step.requestId !== null) {
+      throw new StoreError('step_target_conflict', '套件步骤同时引用了请求和用例，请只保留一个: ' + label, 400, { stepId: step.id, name: step.name })
+    }
     if (step.caseId !== null && findCase(draft, step.caseId) === null) {
-      throw new StoreError('case_not_found', '用例不存在: ' + step.caseId, 404)
+      throw new StoreError('case_not_found', '用例不存在: ' + step.caseId + '（步骤: ' + label + '）', 404, { stepId: step.id })
     }
     if (step.requestId !== null && findRequest(draft, step.requestId) === null) {
-      throw new StoreError('request_not_found', '请求不存在: ' + step.requestId, 404)
+      throw new StoreError('request_not_found', '请求不存在: ' + step.requestId + '（步骤: ' + label + '）', 404, { stepId: step.id })
     }
   }
 }
@@ -1023,8 +1121,12 @@ export async function updateCase(id, patch) {
     if (normalized.requestId === null || normalized.requestId === '') {
       throw new StoreError('request_id_required', '用例必须引用一个已保存请求（requestId）', 400)
     }
-    if (normalized.requestId !== null && findRequest(draft, normalized.requestId) === null) {
+    const referenced = normalized.requestId !== null ? findRequest(draft, normalized.requestId) : null
+    if (normalized.requestId !== null && referenced === null) {
       throw new StoreError('request_not_found', '请求不存在: ' + normalized.requestId, 404)
+    }
+    if (referenced !== null && referenced.projectId !== existing.projectId) {
+      throw new StoreError('request_project_mismatch', '请求不属于当前项目: ' + normalized.requestId, 400, { requestId: normalized.requestId, projectId: existing.projectId })
     }
     const index = draft.cases.findIndex((item) => item.id === id)
     draft.cases[index] = normalized
@@ -1176,6 +1278,10 @@ export async function saveRequest(options) {
         created: false,
         revision: draft.revision,
       }
+    }
+    const masked = sensitiveTemplateHasMaskedValue(raw)
+    if (masked !== '') {
+      throw new StoreError('save_masked_snapshot', '请求模板中的 ' + masked + ' 已脱敏，不能保存为可发送请求；请改用 assets action=promote 并传 historyId，或补充真实变量后重新发送', 409, { field: masked })
     }
     const normalized = normalizeRequest({ ...raw, projectId: project.id, ownerSessionId: sessionId || '' })
     if (byName !== null && normalized.key !== '') {

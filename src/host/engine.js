@@ -451,7 +451,7 @@ function describeNetworkError(error, url) {
   return String(error?.message || error)
 }
 
-function sanitizeTemplate(request, usedSecrets) {
+function sanitizeTemplate(request, usedSecrets, extraSensitive = []) {
   const template = JSON.parse(JSON.stringify(request))
   let masked = usedSecrets.length > 0
   const mask = (value) => maskSecretsInText(String(value || ''), usedSecrets)
@@ -467,7 +467,7 @@ function sanitizeTemplate(request, usedSecrets) {
   template.url = redactUrlTemplate(mask(template.url))
   template.headers = (template.headers || []).map((row) => ({
     ...row,
-    value: isSensitiveHeader(row.key) ? maskSensitive(row.value) : mask(row.value),
+    value: isSensitiveHeader(row.key, extraSensitive) ? maskSensitive(row.value) : mask(row.value),
   }))
   template.params = (template.params || []).map((row) => ({
     ...row,
@@ -531,6 +531,10 @@ export async function executeRequest(options) {
     dryRun = false,
   } = options
   const warnings = []
+  const project = Array.isArray(store.projects) ? store.projects.find((item) => item.id === projectId) : undefined
+  const extraSensitive = project && project.settings && Array.isArray(project.settings.sensitiveHeaders)
+    ? project.settings.sensitiveHeaders
+    : []
   const collected = collectVariables(store, projectId, environmentId)
   const layers = [collected.values]
   layers.push(requestVariableLayer(request))
@@ -538,7 +542,7 @@ export async function executeRequest(options) {
   const values = mergeLayers(layers)
   const resolvedInfo = resolveRequest(request, values)
   const missing = resolvedInfo.missing
-  const sanitized = sanitizeTemplate(request, resolvedInfo.usedSecrets)
+  const sanitized = sanitizeTemplate(request, resolvedInfo.usedSecrets, extraSensitive)
   const historyTemplate = sanitized.template
   const trace = {
     environmentId: collected.selectedId || '',
@@ -617,7 +621,7 @@ export async function executeRequest(options) {
       request: {
         method: normalizeMethod(resolvedInfo.request.method),
         url: finalUrl.toString(),
-        headers: redactHeaders(Object.entries(headers).map(([key, value]) => ({ key, value, enabled: true }))),
+        headers: redactHeaders(Object.entries(headers).map(([key, value]) => ({ key, value, enabled: true })), extraSensitive),
         bodyPreview: prepared.buffer === null ? '' : truncateText(prepared.buffer.toString('utf8'), 2000).text,
         bodyBytes: prepared.buffer === null ? 0 : prepared.buffer.length,
         bodyType: resolvedInfo.request.body.type,
@@ -718,7 +722,7 @@ export async function executeRequest(options) {
     result.request = {
       method,
       url: finalUrl.toString(),
-      headers: redactHeaders(Object.entries(headers).map(([key, value]) => ({ key, value, enabled: true }))),
+      headers: redactHeaders(Object.entries(headers).map(([key, value]) => ({ key, value, enabled: true })), extraSensitive),
       bodyPreview: body === null ? '' : truncateText(body.toString('utf8'), 2000).text,
       bodyBytes: body === null ? 0 : body.length,
     }
@@ -801,7 +805,7 @@ export async function executeRequest(options) {
     request: {
       method,
       url: finalUrl.toString(),
-      headers: redactHeaders(Object.entries(headers).map(([key, value]) => ({ key, value, enabled: true }))),
+      headers: redactHeaders(Object.entries(headers).map(([key, value]) => ({ key, value, enabled: true })), extraSensitive),
       bodyPreview: body === null ? '' : truncateText(body.toString('utf8'), 2000).text,
       bodyBytes: body === null ? 0 : body.length,
       bodyType: resolvedInfo.request.body.type,
@@ -809,7 +813,7 @@ export async function executeRequest(options) {
     response: {
       status: response.status,
       statusText: response.statusText,
-      headers: redactHeaders(rawResponseHeaders),
+      headers: redactHeaders(rawResponseHeaders, extraSensitive),
       bodyText: responseBodyText.text,
       bodyBase64: responseBodyBase64,
       binary: decoded.binary,
@@ -832,7 +836,7 @@ export async function executeRequest(options) {
   return result
 }
 
-export function historyResponseSample(result, captureBytes = 4096) {
+export function historyResponseSample(result, captureBytes = 4096, extraSensitive = []) {
   if (!result.response) return null
   const limit = Number.isFinite(Number(captureBytes)) ? Math.max(0, Math.min(Math.trunc(Number(captureBytes)), 65536)) : 4096
   const bodyText = String(result.response.bodyText || '')
@@ -843,7 +847,7 @@ export function historyResponseSample(result, captureBytes = 4096) {
   return {
     status: result.response.status,
     statusText: result.response.statusText,
-    headers: redactHeaders(result.response.headers),
+    headers: redactHeaders(result.response.headers, extraSensitive),
     bodyText: truncateText(bodyText, limit).text,
     bodyBase64: truncateText(bodyBase64, limit).text,
     binary: result.response.binary,

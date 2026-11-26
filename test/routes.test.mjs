@@ -146,7 +146,7 @@ test('bootstrap proposes a project for an unknown workspace', async () => {
   const res = await call('/bootstrap?cwd=' + encodeURIComponent(workspace))
   assert.equal(res.status, 200)
   assert.equal(res.json.ok, true)
-  assert.equal(res.json.state.schemaVersion, 5)
+  assert.equal(res.json.state.schemaVersion, 6)
   assert.equal(res.json.resolved.project, null)
   assert.equal(res.json.resolved.proposed.willCreate, true)
 })
@@ -522,6 +522,30 @@ test('deleting a space cascades flows, runs and history', async () => {
   assert.equal(after.json.state.history.some((item) => item.projectId === cascadeId), false)
 })
 
+test('deleting a request used by a flow is rejected', async () => {
+  const inUseWorkspace = path.join(root, 'in-use-workspace')
+  fs.mkdirSync(inUseWorkspace, { recursive: true })
+  const created = await call('/projects', { method: 'POST', body: { cwd: inUseWorkspace } })
+  const project = created.json.project.id
+  const request = await call('/requests', {
+    method: 'POST',
+    body: { projectId: project, name: 'Flow-only request', method: 'GET', url: targetBase + '/json' },
+  })
+  const requestId = request.json.request.id
+  const flow = await call('/flows', {
+    method: 'POST',
+    body: { projectId: project, name: 'Flow guard', steps: [{ requestId }] },
+  })
+  const blocked = await call('/requests/' + requestId, { method: 'DELETE' })
+  assert.equal(blocked.status, 409)
+  assert.equal(blocked.json.code, 'request_in_use')
+  assert.equal(blocked.json.details.flows[0].id, flow.json.flow.id)
+  const removed = await call('/flows/' + flow.json.flow.id, { method: 'DELETE' })
+  assert.equal(removed.status, 200)
+  const free = await call('/requests/' + requestId, { method: 'DELETE' })
+  assert.equal(free.status, 200)
+})
+
 test('history filters by session, call id and outcome', async () => {
   const passed = await performSend({
     projectRef: projectId,
@@ -794,6 +818,87 @@ test('evidence export scopes calls and masks secrets', async () => {
   assert.equal(auth.value, '***')
   assert.equal(entry.request.headers.some((header) => String(header.value).includes('private-token')), false)
   assert.equal(Array.isArray(res.json.runs), true)
+})
+
+test('session report renders evidence and workspace export is deterministic', async () => {
+  const md = await call('/evidence/report?projectId=' + projectId + '&format=md')
+  assert.equal(md.status, 200)
+  assert.match(md.headers.get('content-type'), /text\/markdown/)
+  assert.match(md.headers.get('content-disposition'), /attachment; filename="api-console-evidence-/)
+  assert.match(md.text, /# 接口证据报告/)
+  assert.match(md.text, /## 最近请求证据/)
+  const html = await call('/evidence/report?projectId=' + projectId + '&format=html')
+  assert.match(html.headers.get('content-type'), /text\/html/)
+  assert.match(html.text, /^<!doctype html>/)
+  assert.match(html.text, /接口证据报告/)
+
+  const env = await call('/environments', {
+    method: 'POST',
+    body: { projectId, name: 'Export env', variables: [{ key: 'exportToken', value: 'super-secret-value', secret: true }] },
+  })
+  assert.equal(env.status, 200)
+
+  const first = await call('/workspace/export?projectId=' + projectId)
+  assert.equal(first.status, 200)
+  assert.match(first.headers.get('content-disposition'), /attachment; filename="workspace-/)
+  const second = await call('/workspace/export?projectId=' + projectId)
+  assert.equal(second.text, first.text)
+  const pack = JSON.parse(first.text)
+  assert.equal(pack.format, 'dsh-http-visual-workspace')
+  assert.equal(pack.project.id, projectId)
+  assert.match(pack.digest, /^[0-9a-f]{64}$/)
+  assert.equal(pack.digest, JSON.parse(second.text).digest)
+  assert.ok(pack.requests.length >= 1)
+  assert.equal(pack.requests.some((item) => item.createdAt !== undefined), false)
+  assert.equal(pack.environments.some((item) => item.createdAt !== undefined), false)
+  assert.equal(first.text.includes('super-secret-value'), false)
+  const exported = pack.requests.find((item) => item.id === requestId)
+  assert.ok(exported)
+  const auth = exported.headers.find((header) => header.key === 'Authorization')
+  assert.equal(auth.value, '***')
+  assert.equal(pack.environments.some((item) => item.variables.some((row) => row.secret === true && row.value === '')), true)
+  const ids = pack.requests.map((item) => item.id)
+  assert.deepEqual(ids, ids.slice().sort())
+
+  const missingProject = await call('/workspace/export')
+  assert.equal(missingProject.status, 400)
+  assert.equal(missingProject.json.code, 'project_required')
+})
+
+test('send route forwards dryRun and idempotency keys', async () => {
+  const before = await call('/history?projectId=' + projectId + '&limit=1')
+  const dry = await call('/send', {
+    method: 'POST',
+    body: { projectId, dryRun: true, request: { method: 'GET', url: targetBase + '/json?dry=1' } },
+  })
+  assert.equal(dry.status, 200)
+  assert.equal(dry.json.dryRun, true)
+  assert.equal(dry.json.historyId, null)
+  assert.equal(dry.json.result.response, null)
+  const afterDry = await call('/history?projectId=' + projectId + '&limit=1')
+  assert.equal(afterDry.json.total, before.json.total)
+
+  const first = await call('/send', {
+    method: 'POST',
+    body: { projectId, idempotencyKey: 'route-idem-1', request: { method: 'GET', url: targetBase + '/json?idem=route' } },
+  })
+  const second = await call('/send', {
+    method: 'POST',
+    body: { projectId, idempotencyKey: 'route-idem-1', request: { method: 'GET', url: targetBase + '/json?idem=route' } },
+  })
+  assert.equal(first.status, 200)
+  assert.equal(second.status, 200)
+  assert.equal(second.json.idempotent, true)
+  assert.equal(second.json.historyId, first.json.historyId)
+
+  const patched = await call('/projects/' + projectId, {
+    method: 'PATCH',
+    body: { settings: { captureBodyBytes: 8192, sensitiveHeaders: ['X-Trace'], retention: { historyDays: 7, maxHistory: 100 } } },
+  })
+  assert.equal(patched.status, 200)
+  assert.equal(patched.json.project.settings.captureBodyBytes, 8192)
+  assert.deepEqual(patched.json.project.settings.sensitiveHeaders, ['x-trace'])
+  assert.equal(patched.json.project.settings.retention.maxHistory, 100)
 })
 
 test('clear history and unknown routes', async () => {

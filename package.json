@@ -1,7 +1,7 @@
 {
   "name": "dsh-http-request-visual",
-  "version": "0.13.0",
-  "description": "Visual HTTP API testing workbench for DeepSeek Harness: spaces, environments, named requests, assertions, replayable flows, case data rows, memory suggestions, a headless suite runner with JSON/JUnit/HTML reports, a native right-sidebar live activity panel for agent calls, and eight agent-callable tools including read-only evidence lookup and asset management.",
+  "version": "0.14.0",
+  "description": "Visual HTTP API testing workbench for DeepSeek Harness: spaces, environments, named requests, assertions, replayable flows, case data rows, memory suggestions, a headless suite runner with JSON/JUnit/HTML reports, a native right-sidebar live activity panel for agent calls, and eight agent-callable tools including read-only evidence lookup, asset management, session evidence reports and a deterministic workspace export for CI.",
   "type": "module",
   "license": "MIT",
   "main": "src/host/index.js",
@@ -13,7 +13,8 @@
     "./package.json": "./package.json"
   },
   "bin": {
-    "dsh-http-visual-run-suite": "bin/run-suite.mjs"
+    "dsh-http-visual-run-suite": "bin/run-suite.mjs",
+    "dsh-http-visual-export-workspace": "bin/export-workspace.mjs"
   },
   "files": [
     "src/",
@@ -28,7 +29,8 @@
     "README.md",
     "README.en.md",
     "CHANGELOG.md",
-    "docs/"
+    "docs/",
+    "examples/"
   ],
   "engines": {
     "dsh": ">=0.2.2-rc.5"
