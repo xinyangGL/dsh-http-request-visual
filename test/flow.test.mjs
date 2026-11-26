@@ -20,6 +20,11 @@ const target = http.createServer((req, res) => {
     res.end(JSON.stringify({ token: 'abc123', nested: { id: 'u9' }, count: 2 }))
     return
   }
+  if (req.url.startsWith('/trace')) {
+    res.writeHead(200, { 'content-type': 'application/json', 'x-trace': 'trace-secret-42' })
+    res.end(JSON.stringify({ ok: true }))
+    return
+  }
   if (req.url.startsWith('/secret-header')) {
     res.writeHead(200, { 'content-type': 'application/json', 'x-auth': 'abc123' })
     res.end(JSON.stringify({ ok: true }))
@@ -379,6 +384,23 @@ test('flow extracts sensitive response headers from the raw response', async () 
   assert.equal(out.run.steps[0].extract.token.masked, true)
   assert.equal(out.run.steps[1].status, 200)
   assert.equal(seen.secure.at(-1), 'abc123')
+})
+
+test('flow runs mask project custom sensitive response headers', async () => {
+  await service.updateProjectSettings(project.id, { sensitiveHeaders: ['x-trace'], captureBodyBytes: 64 })
+  const traceRequest = await makeRequest('trace', targetBase + '/trace')
+  const created = await flows.createFlow({
+    projectRef: project.id,
+    input: { name: '自定义敏感头', steps: [{ requestId: traceRequest.id }] },
+  })
+  const out = await flows.runFlow({ flowId: created.flow.id, source: 'agent', sessionId: 's-trace' })
+  assert.equal(out.run.status, 'passed')
+  const header = out.run.steps[0].response.headers.find((row) => String(row.key).toLowerCase() === 'x-trace')
+  assert.equal(header.value, '***')
+  const detail = flows.getFlowRun(out.run.id)
+  assert.equal(detail.steps[0].response.headers.find((row) => String(row.key).toLowerCase() === 'x-trace').value, '***')
+  assert.equal(JSON.stringify(detail.steps[0].response.headers).includes('trace-secret-42'), false)
+  await service.updateProjectSettings(project.id, { sensitiveHeaders: [] })
 })
 
 test('a flow run carries cookies from one step to the next', async () => {

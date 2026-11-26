@@ -1,5 +1,14 @@
 # 路线图
 
+## 0.14.1（已发布）
+
+- [x] 复审隐私修复：工作区导出对正文 JSON 敏感键、urlencoded/formdata 打码，binary 正文省略；会话报告对响应正文与断言 actual/expected 打码；HTML 用 `<table>`/`<pre>` 渲染
+- [x] 项目 retention 真正生效：`historyDays`/`maxHistory` 在写入与 PATCH 后立即裁剪；`captureBodyBytes: 0` 保持 0；工作区导出不再含本机 `project.path`
+- [x] 流程/套件运行按项目 `sensitiveHeaders` 与 `captureBodyBytes` 落库；`publicRun` 对旧运行也应用项目敏感头
+- [x] 套件步骤在保存与运行时校验请求/用例的项目归属；删除项目级联清理用例与套件
+- [x] 幂等指纹升级到 v3，包含环境 rev 与变量哈希；环境 secret 轮换后同 key 返回 409
+- [x] `--out -` 写 stdout、未知项目报告 404、`http_visual_flow` 文档指向 `http_visual_assets`；139 用例（自动发现 140）
+
 ## 0.14.0（已发布）
 
 - [x] 会话证据报告：`GET /evidence/report` 输出 Markdown / 自包含 HTML，含失败断言、响应预览、运行基线与对比、复现命令；只读，不写历史

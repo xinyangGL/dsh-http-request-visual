@@ -714,6 +714,9 @@ export function createHandler(options = {}) {
         const store = loadStore()
         const ref = query.get('projectId') || query.get('project') || ''
         const resolved = ref === '' ? null : findProject(store, ref)
+        if (ref !== '' && resolved === null) {
+          throw new StoreError('project_not_found', '项目不存在: ' + ref, 404)
+        }
         const projectId = resolved === null ? ref : resolved.id
         const sessionId = query.get('sessionId') || ''
         const limit = Math.min(Math.max(Number(query.get('limit')) || 200, 1), 500)

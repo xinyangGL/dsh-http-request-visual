@@ -1,0 +1,80 @@
+{
+  "version": "0.14.1",
+  "generatedAt": "2026-11-26T07:35:00.000Z",
+  "bundle": {
+    "path": "client.js",
+    "bytes": 268789,
+    "sha256": "598f8ff93f33941ca602e73fb0d5b9a1d92252d49d942e26198cd28b1dcebb7e"
+  },
+  "tests": {
+    "files": 12,
+    "cases": 139,
+    "passed": 139,
+    "failed": 0,
+    "durationMs": 5391.0546,
+    "autoDiscoveryCases": 140,
+    "command": "npm test"
+  },
+  "smoke": {
+    "tools": 8,
+    "routes": 1,
+    "command": "node test/smoke.mjs"
+  },
+  "host": {
+    "version": "0.14.1",
+    "baseUrl": "http://127.0.0.1:60990",
+    "profile": "http-visual-e2e",
+    "revision": 378,
+    "storeBytes": 398804,
+    "projects": 8,
+    "history": 50
+  },
+  "demo": {
+    "projectId": "p_208a48a51dd31e45",
+    "environmentId": "e_dfd45f4d66294ae2",
+    "targetBaseUrl": "http://127.0.0.1:28301"
+  },
+  "evidence": {
+    "leakRequestBodyId": "r_8be7629de32707f9",
+    "historyId": "h_9bdad4d106113f67",
+    "workspaceDigest": "2d1ed23aca5994bc1560dc774ece3754d6927e9418d6c76dadffd5ded121b4ff",
+    "workspaceBytes": 8331,
+    "workspaceRequests": 6
+  },
+  "screenshots": [
+    {
+      "path": "docs/marketplace-live-0140.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 101810,
+      "sha256": "eb903c6d48b2d6ad98dcff9a6b23b8236d8b7017ac6014fdd4b04a1830ff4702",
+      "note": "0.14.0 panel reused; 0.14.1 changes are export/report/run hardening, visual unchanged"
+    },
+    {
+      "path": "docs/marketplace-live-0130-active.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 25914,
+      "sha256": "216271558674a7d67f85a2c663a54a700df039c3e76f5cab2b090db85e34c9fd",
+      "note": "live run panel reused"
+    }
+  ],
+  "checks": [
+    "workspace export redacts JSON body secrets and sets bodyRedacted",
+    "workspace export omits binaryBase64 and project.path",
+    "workspace export from HTTP and CLI --out - are byte-identical",
+    "session report Markdown excludes response token abc123",
+    "session report HTML contains table and pre/code blocks",
+    "unknown report project returns 404 project_not_found",
+    "cross-project suite request returns 400 request_project_mismatch",
+    "idempotency key returns 409 after environment secret rotation",
+    "project retention maxHistory=50 prunes 52 sends to 50 entries",
+    "project settings PATCH applies captureBodyBytes/sensitiveHeaders/retention"
+  ],
+  "reproduction": [
+    "npm test",
+    "node build.mjs",
+    "node test/smoke.mjs",
+    "node bin/export-workspace.mjs --project p_208a48a51dd31e45 --out -"
+  ]
+}

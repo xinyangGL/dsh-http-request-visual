@@ -688,8 +688,9 @@ function redactExtract(extract) {
   return out
 }
 
-export function publicRun(run) {
+export function publicRun(run, store = null) {
   if (!isObject(run)) return run
+  const extraSensitive = store !== null && run.projectId ? sensitiveHeadersFor(store, run.projectId) : []
   return {
     ...run,
     variables: redactVariables(run.variables),
@@ -701,11 +702,11 @@ export function publicRun(run) {
         ? {
             ...step.request,
             url: redactUrl(step.request.url),
-            headers: redactHeaders(step.request.headers),
+            headers: redactHeaders(step.request.headers, extraSensitive),
           }
         : step.request,
       response: isObject(step.response)
-        ? { ...step.response, headers: redactHeaders(step.response.headers) }
+        ? { ...step.response, headers: redactHeaders(step.response.headers, extraSensitive) }
         : step.response,
     })),
   }
@@ -1127,7 +1128,8 @@ function pruneRuns(store) {
 }
 
 function pruneHistory(store) {
-  const limit = store.settings.historyLimit || HISTORY_LIMIT
+  const globalLimit = store.settings.historyLimit || HISTORY_LIMIT
+  const now = Date.now()
   const byProject = new Map()
   for (const entry of store.history) {
     const list = byProject.get(entry.projectId) || []
@@ -1135,9 +1137,23 @@ function pruneHistory(store) {
     byProject.set(entry.projectId, list)
   }
   const keep = []
-  for (const list of byProject.values()) {
-    list.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
-    keep.push(...list.slice(0, limit))
+  for (const [projectId, list] of byProject.entries()) {
+    const project = store.projects.find((item) => item.id === projectId)
+    const retention = project && project.settings && project.settings.retention
+      ? project.settings.retention
+      : { historyDays: 0, maxHistory: HISTORY_LIMIT }
+    const maxHistory = Number.isFinite(Number(retention.maxHistory))
+      ? Math.max(1, Math.trunc(Number(retention.maxHistory)))
+      : HISTORY_LIMIT
+    const limit = Math.min(globalLimit, maxHistory)
+    const days = Number.isFinite(Number(retention.historyDays)) ? Math.max(0, Number(retention.historyDays)) : 0
+    const cutoff = days > 0 ? now - days * 24 * 60 * 60 * 1000 : 0
+    const fresh = cutoff === 0 ? list : list.filter((entry) => {
+      const at = Date.parse(String(entry.createdAt || ''))
+      return !Number.isFinite(at) || at >= cutoff
+    })
+    fresh.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+    keep.push(...fresh.slice(0, limit))
   }
   keep.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))
   store.history = keep

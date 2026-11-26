@@ -136,10 +136,24 @@ function fingerprintRequest(request, context = {}) {
     auth: request.auth || {},
     assertions: request.assertions || [],
     variables: request.variables || [],
-    environment: String(context.environmentId || ''),
+    environment: context.environment && typeof context.environment === 'object'
+      ? context.environment
+      : { id: String(context.environmentId || ''), rev: 0, variablesSha256: '' },
     overrides: context.variables && typeof context.variables === 'object' ? context.variables : {},
   }
-  return 'v2:' + createHash('sha256').update(JSON.stringify(relevant)).digest('hex')
+  return 'v3:' + createHash('sha256').update(JSON.stringify(relevant)).digest('hex')
+}
+
+function environmentFingerprint(store, environmentId) {
+  const id = str(environmentId, '')
+  if (id === '') return { id: '', rev: 0, variablesSha256: '' }
+  const environment = findEnvironment(store, id)
+  if (environment === null) return { id, rev: 0, variablesSha256: 'missing' }
+  return {
+    id: environment.id,
+    rev: Number(environment.rev) || 0,
+    variablesSha256: createHash('sha256').update(JSON.stringify(environment.variables || [])).digest('hex'),
+  }
 }
 
 // Fingerprints written before 0.13.1 did not include the resolved environment or
@@ -326,7 +340,11 @@ export async function performSend(options) {
     ? Number(project.settings.captureBodyBytes)
     : RESPONSE_SAMPLE_BYTES
   const resolvedEnvironment = environment || activeEnvironmentId(store, project.id) || ''
-  const requestFingerprint = fingerprintRequest(request, { environmentId: resolvedEnvironment, variables })
+  const requestFingerprint = fingerprintRequest(request, {
+    environmentId: resolvedEnvironment,
+    environment: environmentFingerprint(store, resolvedEnvironment),
+    variables,
+  })
   const previousFingerprint = legacyFingerprint(request)
   if (typeof idempotencyKey === 'string' && idempotencyKey !== '') {
     const key = idempotencyKey.slice(0, 128)
@@ -710,11 +728,13 @@ export async function deleteProject(id) {
     draft.requests = draft.requests.filter((item) => item.projectId !== id)
     draft.environments = draft.environments.filter((item) => item.projectId !== id)
     draft.flows = draft.flows.filter((item) => item.projectId !== id)
+    draft.cases = draft.cases.filter((item) => item.projectId !== id)
+    draft.suites = draft.suites.filter((item) => item.projectId !== id)
     draft.flowRuns = draft.flowRuns.filter((item) => item.projectId !== id)
     draft.history = draft.history.filter((item) => item.projectId !== id)
     delete draft.settings.activeEnvironmentByProject[id]
     return { deleted: id, revision: draft.revision }
-  }, { domains: ['projects', 'projects-deleted'] })
+  }, { domains: ['projects', 'projects-deleted', 'cases', 'suites'] })
 }
 
 export async function createEnvironment(projectRef, input, cwd) {
@@ -1008,7 +1028,7 @@ function assertSuiteKey(draft, projectId, key, exceptId) {
   }
 }
 
-function validateSuiteSteps(draft, steps) {
+function validateSuiteSteps(draft, steps, projectId) {
   for (const step of steps) {
     const label = (step.name || step.id || '未命名步骤')
     if (step.enabled !== false && step.caseId === null && step.requestId === null) {
@@ -1017,11 +1037,19 @@ function validateSuiteSteps(draft, steps) {
     if (step.enabled !== false && step.caseId !== null && step.requestId !== null) {
       throw new StoreError('step_target_conflict', '套件步骤同时引用了请求和用例，请只保留一个: ' + label, 400, { stepId: step.id, name: step.name })
     }
-    if (step.caseId !== null && findCase(draft, step.caseId) === null) {
+    const testCase = step.caseId !== null ? findCase(draft, step.caseId) : null
+    if (step.caseId !== null && testCase === null) {
       throw new StoreError('case_not_found', '用例不存在: ' + step.caseId + '（步骤: ' + label + '）', 404, { stepId: step.id })
     }
-    if (step.requestId !== null && findRequest(draft, step.requestId) === null) {
+    if (testCase !== null && testCase.projectId !== projectId) {
+      throw new StoreError('case_project_mismatch', '用例不属于当前项目: ' + testCase.id + '（步骤: ' + label + '）', 400, { stepId: step.id, name: step.name })
+    }
+    const request = step.requestId !== null ? findRequest(draft, step.requestId) : null
+    if (step.requestId !== null && request === null) {
       throw new StoreError('request_not_found', '请求不存在: ' + step.requestId + '（步骤: ' + label + '）', 404, { stepId: step.id })
+    }
+    if (request !== null && request.projectId !== projectId) {
+      throw new StoreError('request_project_mismatch', '请求不属于当前项目: ' + request.id + '（步骤: ' + label + '）', 400, { stepId: step.id, name: step.name })
     }
   }
 }
@@ -1187,7 +1215,7 @@ export async function createSuite(options) {
     const project = resolveProjectForWrite(draft, projectRef, cwd)
     const item = normalizeSuite({ ...input, projectId: project.id })
     assertSuiteKey(draft, project.id, item.key, null)
-    validateSuiteSteps(draft, item.steps)
+    validateSuiteSteps(draft, item.steps, project.id)
     draft.suites.push(item)
     return { suite: publicSuite(clone(item)), project: clone(project), revision: draft.revision }
   }, { domains: ['suites'], projectId: null })
@@ -1220,7 +1248,7 @@ export async function updateSuite(id, patch) {
     const normalized = normalizeSuite({ ...merged, id: existing.id, projectId: existing.projectId, createdAt: existing.createdAt })
     normalized.rev = existing.rev + 1
     assertSuiteKey(draft, existing.projectId, normalized.key, existing.id)
-    validateSuiteSteps(draft, normalized.steps)
+    validateSuiteSteps(draft, normalized.steps, existing.projectId)
     const index = draft.suites.findIndex((item) => item.id === id)
     draft.suites[index] = normalized
     return { suite: publicSuite(clone(normalized)), revision: draft.revision }

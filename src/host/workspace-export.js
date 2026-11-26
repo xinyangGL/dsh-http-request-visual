@@ -4,6 +4,7 @@
 
 import { createHash } from 'node:crypto'
 import { isSensitiveHeader, isSensitiveName, redactHeaderValue, redactUrlTemplate } from './util.js'
+import { redactBodyText } from './redaction.js'
 
 export const WORKSPACE_EXPORT_VERSION = 1
 
@@ -18,7 +19,8 @@ function sortById(items) {
 function rowsForExport(rows, options = {}) {
   const list = Array.isArray(rows) ? rows : []
   return list.map((row) => {
-    const sensitive = options.sensitive === true && (isSensitiveHeader(row.key) || isSensitiveName(row.key))
+    const extra = Array.isArray(options.extra) ? options.extra : []
+    const sensitive = options.sensitive === true && (isSensitiveHeader(row.key, extra) || isSensitiveName(row.key))
     return {
       key: String(row.key || ''),
       value: sensitive ? redactHeaderValue(row.value) : String(row.value === undefined || row.value === null ? '' : row.value),
@@ -73,15 +75,20 @@ function assertionsForExport(assertions) {
   }))
 }
 
-function bodyForExport(body) {
+function bodyForExport(body, extraSensitive = []) {
   const source = body && typeof body === 'object' ? body : {}
+  const raw = String(source.raw || '')
+  const masked = redactBodyText(raw)
+  const binary = String(source.binaryBase64 || '')
   return {
     type: String(source.type || 'none'),
-    raw: String(source.raw || ''),
+    raw: masked,
     rawLanguage: String(source.rawLanguage || 'json'),
-    urlencoded: rowsForExport(source.urlencoded, { descriptions: false }),
-    formdata: rowsForExport(source.formdata, { descriptions: false }),
-    binaryBase64: String(source.binaryBase64 || ''),
+    bodyRedacted: masked !== raw,
+    urlencoded: rowsForExport(source.urlencoded, { descriptions: false, sensitive: true, extra: extraSensitive }),
+    formdata: rowsForExport(source.formdata, { descriptions: false, sensitive: true, extra: extraSensitive }),
+    binaryBase64: '',
+    binaryOmitted: binary !== '',
   }
 }
 
@@ -108,7 +115,7 @@ function requestForExport(request, store) {
       enabled: row.enabled !== false,
       description: String(row.description || ''),
     })),
-    body: bodyForExport(request.body),
+    body: bodyForExport(request.body, extra),
     auth: authForExport(request.auth),
     variables: variablesForExport(request.variables),
     assertions: assertionsForExport(request.assertions),
@@ -129,7 +136,7 @@ function stepForExport(step) {
     name: String(source.name || ''),
     requestId: source.requestId === null || source.requestId === undefined ? null : String(source.requestId),
     caseId: source.caseId === null || source.caseId === undefined ? null : String(source.caseId),
-    disabled: source.disabled === true,
+    enabled: source.enabled !== false,
     variables: variablesForExport(source.variables),
     assertions: assertionsForExport(source.assertions),
     extract: (Array.isArray(source.extract) ? source.extract : []).map((item) => ({
@@ -221,19 +228,25 @@ function suiteForExport(item) {
   }
 }
 
+function boundedNumber(value, fallback, min, max) {
+  const number = Number(value)
+  if (!Number.isFinite(number)) return fallback
+  return Math.min(max, Math.max(min, Math.trunc(number)))
+}
+
 function projectForExport(project) {
   const settings = project.settings || {}
+  const retention = settings.retention || {}
   return {
     id: project.id,
     name: project.name,
-    path: String(project.path || ''),
     description: String(project.description || ''),
     settings: {
-      captureBodyBytes: Number(settings.captureBodyBytes) || 4096,
+      captureBodyBytes: boundedNumber(settings.captureBodyBytes, 4096, 0, 65536),
       sensitiveHeaders: Array.isArray(settings.sensitiveHeaders) ? settings.sensitiveHeaders.map(String) : [],
       retention: {
-        historyDays: Number(settings.retention && settings.retention.historyDays) || 0,
-        maxHistory: Number(settings.retention && settings.retention.maxHistory) || 200,
+        historyDays: boundedNumber(retention.historyDays, 0, 0, 3650),
+        maxHistory: boundedNumber(retention.maxHistory, 200, 50, 1000),
       },
     },
   }

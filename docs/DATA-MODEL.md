@@ -63,7 +63,7 @@
 | kind | `workspace`（工作区自动派生）/ `imported`（旧数据导入）/ `manual`（手工创建） |
 | status | `active` / `unbound`（导入但未绑定路径）/ `missing`（路径不存在）/ `conflict`（同 key 多份） |
 | order/createdAt/updatedAt | 排序与时间 |
-| settings | 0.13.0 起可配 `captureBodyBytes`（历史响应样本上限，默认 4096，0–65536）、`sensitiveHeaders`（额外敏感头，小写、最多 32 个）与 `retention`（`historyDays` 0–3650 默认 0 表示不按天淘汰，`maxHistory` 50–1000 默认 200）。0.14.0 起可通过 `PATCH /projects/:id` 修改，且 `sensitiveHeaders` 与 `captureBodyBytes` 会真正参与脱敏和历史采样 |
+| settings | 0.13.0 起可配 `captureBodyBytes`（历史响应样本上限，默认 4096，0–65536）、`sensitiveHeaders`（额外敏感头，小写、最多 32 个）与 `retention`（`historyDays` 0–3650 默认 0 表示不按天淘汰，`maxHistory` 50–1000 默认 200；0.14.1 起写入与 PATCH 后都会立即按项目设置裁剪））。0.14.0 起可通过 `PATCH /projects/:id` 修改，且 `sensitiveHeaders` 与 `captureBodyBytes` 会真正参与脱敏和历史采样 |
 
 项目在界面上称为「空间」：工作区空间按 DSH 工作区 1:1 派生（agent 工具用 `workingDirectory.ensure()` 解析会话目录，面板用 bootstrap 的 cwd）。0.12.0 起面板打开时先向 DSH 当前会话取 cwd，再请求 `GET /bootstrap?cwd=&ensure=1`：工作区项目不存在就自动创建，已存在则只返回（不重复写 store），前端直接选中它，首次使用无需手填路径。导入空间保留原资产但默认 `unbound`，不自动绑定到任意目录。删除空间会级联删除其集合、请求、环境、流程、运行记录与历史，不留孤儿。0.7.0 起移除业务图，`graphs` 字段不再读写；旧 store 中的该字段原样保留、无需迁移。0.13.0 起项目 `settings.captureBodyBytes` 决定历史响应正文的保存上限（CLI 与宿主共用）；`settings.retention` 目前是显式配置项，按天淘汰在 0.15.0 的保留策略里执行。
 
@@ -140,7 +140,7 @@
 
 ### 会话证据报告
 
-`GET /evidence/report?projectId=&sessionId=&limit=&format=md|html` 在同一份证据上生成会话级报告：Markdown 或自包含 HTML，含项目/会话/生成时间、证据计数、最近请求表格、失败详情（状态、判定、耗时、错误、失败断言与 2000 字响应预览）、运行与基线表、`comparison`（新增失败/已修复/仍失败/新增步骤/移除步骤/耗时变化）以及复现命令。报告只读，不发送网络，也不写 store。
+`GET /evidence/report?projectId=&sessionId=&limit=&format=md|html` 在同一份证据上生成会话级报告：Markdown 或自包含 HTML，含项目/会话/生成时间、证据计数、最近请求表格、失败详情（状态、判定、耗时、错误、失败断言与 2000 字响应预览）、运行与基线表、`comparison`（新增失败/已修复/仍失败/新增步骤/移除步骤/耗时变化）以及复现命令。报告只读，不发送网络，也不写 store；0.14.1 起响应正文与断言 actual/expected 会先脱敏，未知 `projectId` 返回 404 `project_not_found`。
 
 ### 工作区导出
 
@@ -151,7 +151,7 @@
   "format": "dsh-http-visual-workspace",
   "formatVersion": 1,
   "schemaVersion": 6,
-  "project": { "id": "p_...", "name": "...", "path": "...", "description": "", "settings": { "captureBodyBytes": 4096, "sensitiveHeaders": [], "retention": { "historyDays": 0, "maxHistory": 200 } } },
+  "project": { "id": "p_...", "name": "...", "description": "", "settings": { "captureBodyBytes": 4096, "sensitiveHeaders": [], "retention": { "historyDays": 0, "maxHistory": 200 } } },
   "collections": [], "environments": [], "requests": [], "flows": [], "cases": [], "suites": [],
   "counts": { "collections": 0, "environments": 0, "requests": 0, "flows": 0, "cases": 0, "suites": 0 },
   "digest": "sha256…"
@@ -159,7 +159,8 @@
 ```
 
 - 资产按 id 排序，丢弃 `createdAt`/`updatedAt`/`rev`/`lastRun`/`stats`/`lastVerifiedAt`/`ownerSessionId` 等易变字段；用例的 `sourceHistoryId` 与套件的 `baselineRunId` 也不导出（历史与运行不在包内）。
-- URL 的敏感 query、敏感头、param 与 `auth.token/password/value` 在写入时打码并保留 `{{var}}`；环境与请求变量中的 `secret` 值置空、保留 `secret: true`；正文不改写。
+- URL 的敏感 query、敏感头、param 与 `auth.token/password/value` 在导出时打码并保留 `{{var}}`；环境与请求变量中的 `secret` 值置空、保留 `secret: true`。
+- 正文 JSON 中的敏感键（`password`/`token`/`secret`/`*_key` 等）打码并标记 `bodyRedacted`，urlencoded/formdata 敏感行打码，binary 正文置空并标记 `binaryOmitted`；`project.path` 不导出，流程/套件步骤统一输出 `enabled`。
 - `digest` 是去掉 `digest` 后 canonical JSON 的 sha256；同一 store 重复导出字节一致，可用于 diff 与回归比对。
 
 ## Flow

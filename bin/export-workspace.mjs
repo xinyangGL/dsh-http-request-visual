@@ -64,7 +64,7 @@ try {
 }
 const body = serializeWorkspaceExport(payload)
 const out = option('out')
-if (out !== '') {
+if (out !== '' && out !== '-') {
   try {
     writeFileSync(out, body)
   } catch (error) {

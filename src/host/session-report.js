@@ -4,6 +4,7 @@
 
 import { publicHistory, publicRunSummary } from './store.js'
 import { getRunReport } from './flows.js'
+import { redactBodyText, redactText } from './redaction.js'
 
 const MAX_REPORT_HISTORY = 500
 const MAX_REPORT_RUNS = 50
@@ -138,18 +139,20 @@ export function sessionReportMarkdown(report) {
       lines.push('- 请求: ' + entry.method + ' ' + entry.url)
       lines.push('- 状态: ' + statusText(entry.status) + ' · 判定: ' + verdictText(entry.verdict) + ' · 耗时: ' + (entry.ms === null ? '—' : entry.ms + ' ms'))
       lines.push('- 证据: ' + entry.id + ' · callId: ' + entry.callId)
-      const message = errorText(entry.error)
+      const message = redactText(errorText(entry.error))
       if (message !== '') lines.push('- 错误: ' + message)
       const failedAssertions = assertionFailures(entry)
       for (const assertion of failedAssertions) {
-        lines.push('- 断言失败: ' + String(assertion.type || '') + ' ' + String(assertion.op || '') + ' 期望 ' + String(assertion.expected === undefined ? '' : assertion.expected) + ' 实际 ' + String(assertion.actual === undefined ? '' : assertion.actual))
+        lines.push('- 断言失败: ' + redactText(String(assertion.type || '') + ' ' + String(assertion.op || '') + ' 期望 ' + String(assertion.expected === undefined ? '' : assertion.expected) + ' 实际 ' + String(assertion.actual === undefined ? '' : assertion.actual)))
       }
-      const body = entry.response && typeof entry.response.bodyText === 'string' ? entry.response.bodyText : ''
+      const originalBody = entry.response && typeof entry.response.bodyText === 'string' ? entry.response.bodyText : ''
+      const body = redactBodyText(originalBody)
       if (body !== '') {
+        const fence = body.includes('\u0060\u0060\u0060') ? '\u0060\u0060\u0060\u0060' : '\u0060\u0060\u0060'
         lines.push('')
-        lines.push('\u0060\u0060\u0060')
+        lines.push(fence)
         lines.push(body.slice(0, 2000))
-        lines.push('\u0060\u0060\u0060')
+        lines.push(fence)
       }
       lines.push('')
     }
@@ -189,21 +192,64 @@ export function sessionReportMarkdown(report) {
   return lines.join('\n')
 }
 
+function markdownBody(markdown) {
+  const lines = markdown.split('\n')
+  const out = []
+  let index = 0
+  while (index < lines.length) {
+    const line = lines[index]
+    if (/^\u0060\u0060\u0060/.test(line)) {
+      const fence = line.match(/^(`+)/)[1]
+      const code = []
+      index += 1
+      while (index < lines.length && !lines[index].startsWith(fence)) {
+        code.push(lines[index])
+        index += 1
+      }
+      index += 1
+      out.push('<pre><code>' + escapeHtml(code.join('\n')) + '</code></pre>')
+      continue
+    }
+    if (line.startsWith('|')) {
+      const rows = []
+      while (index < lines.length && lines[index].startsWith('|')) {
+        const raw = lines[index].trim().replace(/^\||\|$/g, '')
+        const isDivider = /^[\s|:-]+$/.test(raw)
+        if (!isDivider) rows.push(raw.split('|').map((item) => item.trim().replace(/\\\|/g, '|')))
+        index += 1
+      }
+      if (rows.length > 0) {
+        out.push('<table><thead><tr>' + rows[0].map((item) => '<th>' + escapeHtml(item) + '</th>').join('') + '</tr></thead><tbody>' + rows.slice(1).map((row) => '<tr>' + row.map((item) => '<td>' + escapeHtml(item) + '</td>').join('') + '</tr>').join('') + '</tbody></table>')
+      }
+      continue
+    }
+    if (line.startsWith('- ')) {
+      const items = []
+      while (index < lines.length && lines[index].startsWith('- ')) {
+        items.push(lines[index].slice(2))
+        index += 1
+      }
+      out.push('<ul>' + items.map((item) => '<li>' + escapeHtml(item) + '</li>').join('') + '</ul>')
+      continue
+    }
+    if (line.startsWith('# ')) { out.push('<h1>' + escapeHtml(line.slice(2)) + '</h1>'); index += 1; continue }
+    if (line.startsWith('## ')) { out.push('<h2>' + escapeHtml(line.slice(3)) + '</h2>'); index += 1; continue }
+    if (line.startsWith('### ')) { out.push('<h3>' + escapeHtml(line.slice(4)) + '</h3>'); index += 1; continue }
+    if (line.startsWith('#### ')) { out.push('<h4>' + escapeHtml(line.slice(5)) + '</h4>'); index += 1; continue }
+    if (line.trim() === '') { index += 1; continue }
+    out.push('<p>' + escapeHtml(line) + '</p>')
+    index += 1
+  }
+  return out.join('\n')
+}
+
 export function sessionReportHtml(report) {
   const markdown = sessionReportMarkdown(report)
-  const body = markdown.split('\n').map((line) => {
-    if (line.startsWith('# ')) return '<h1>' + escapeHtml(line.slice(2)) + '</h1>'
-    if (line.startsWith('## ')) return '<h2>' + escapeHtml(line.slice(3)) + '</h2>'
-    if (line.startsWith('### ')) return '<h3>' + escapeHtml(line.slice(4)) + '</h3>'
-    if (line.startsWith('#### ')) return '<h4>' + escapeHtml(line.slice(5)) + '</h4>'
-    if (line.startsWith('- ')) return '<li>' + escapeHtml(line.slice(2)) + '</li>'
-    if (line.trim() === '') return ''
-    return '<p>' + escapeHtml(line) + '</p>'
-  }).join('\n')
+  const body = markdownBody(markdown)
   return '<!doctype html>\n<html lang="zh-CN"><head><meta charset="utf-8"><title>接口证据报告</title><style>' +
     'body{font:14px/1.6 system-ui,sans-serif;max-width:1100px;margin:40px auto;padding:0 24px;color:#111;background:#fff}' +
     'h1{font-size:24px}h2{margin-top:32px;border-bottom:1px solid #ddd;padding-bottom:6px}h3{margin-top:20px}' +
-    'li{margin:2px 0}p{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}pre{background:#f6f8fa;padding:12px;overflow:auto}' +
+    'li{margin:2px 0}p{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}pre{background:#f6f8fa;padding:12px;overflow:auto}code{font:12px/1.5 ui-monospace,monospace}' +
     'table{border-collapse:collapse;width:100%;font-size:13px}td,th{border:1px solid #ddd;padding:6px;text-align:left}' +
     '@media print{body{margin:0;max-width:none}}' +
     '</style></head><body>' + body + '</body></html>'

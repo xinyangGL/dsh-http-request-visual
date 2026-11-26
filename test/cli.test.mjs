@@ -83,6 +83,26 @@ function runCli(args) {
   })
 }
 
+test('export-workspace prints deterministic JSON for --out -', async () => {
+  const result = await new Promise((resolve) => {
+    execFile(process.execPath, ['bin/export-workspace.mjs', '--out', '-'], {
+      cwd: path.resolve('.'),
+      env: { ...process.env, DSH_HTTP_VISUAL_DIR: dataDir, DSH_HOME: path.join(root, 'home') },
+      encoding: 'utf8',
+      timeout: 60000,
+    }, (error, stdout, stderr) => {
+      const status = error === null ? 0 : (typeof error.code === 'number' ? error.code : 2)
+      resolve({ status, stdout, stderr })
+    })
+  })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(fs.existsSync(path.join(path.resolve('.'), '-')), false)
+  const pack = JSON.parse(result.stdout)
+  assert.equal(pack.format, 'dsh-http-visual-workspace')
+  assert.match(pack.digest, /^[0-9a-f]{64}$/)
+  assert.equal(pack.requests.some((item) => item.createdAt !== undefined), false)
+})
+
 test('run-suite prints a JSON report and exits zero when the suite passes', async () => {
   const result = await runCli(['--suite', 'cli-suite'])
   assert.equal(result.status, 0, result.stderr)

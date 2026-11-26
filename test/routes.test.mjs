@@ -19,6 +19,11 @@ const target = http.createServer((req, res) => {
     res.end(JSON.stringify({ ok: true, id: 'u1', method: req.method }))
     return
   }
+  if (req.url.startsWith('/secret-json')) {
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ token: 'report-body-secret', ok: true }))
+    return
+  }
   if (req.url.startsWith('/echo')) {
     targetHits.echo += 1
     res.writeHead(201, { 'content-type': 'application/json' })
@@ -33,7 +38,7 @@ const targetPort = target.address().port
 const targetBase = 'http://127.0.0.1:' + targetPort
 
 const { createHandler } = await import('../src/host/routes.js')
-const { performSend } = await import('../src/host/service.js')
+const { performSend, listCases, listSuites } = await import('../src/host/service.js')
 const { loadStore, mutate } = await import('../src/host/store.js')
 const plugin = http.createServer(createHandler({ version: '0.0.0-test' }))
 await new Promise((resolve) => plugin.listen(0, '127.0.0.1', resolve))
@@ -899,6 +904,120 @@ test('send route forwards dryRun and idempotency keys', async () => {
   assert.equal(patched.json.project.settings.captureBodyBytes, 8192)
   assert.deepEqual(patched.json.project.settings.sensitiveHeaders, ['x-trace'])
   assert.equal(patched.json.project.settings.retention.maxHistory, 100)
+
+  const environment = await call('/environments', {
+    method: 'POST',
+    body: { projectId, name: 'Idem env', variables: [{ key: 'token', value: 'one', secret: true }] },
+  })
+  const environmentId = environment.json.environment.id
+  await call('/environments/' + environmentId + '/activate', { method: 'POST', body: { projectId } })
+  const firstEnvSend = await call('/send', {
+    method: 'POST',
+    body: { projectId, idempotencyKey: 'route-env-idem', request: { method: 'GET', url: targetBase + '/json?envidem=1' } },
+  })
+  assert.equal(firstEnvSend.status, 200)
+  const rotated = await call('/environments/' + environmentId, {
+    method: 'PATCH',
+    body: { variables: [{ key: 'token', value: 'two', secret: true }] },
+  })
+  assert.equal(rotated.status, 200)
+  const secondEnvSend = await call('/send', {
+    method: 'POST',
+    body: { projectId, idempotencyKey: 'route-env-idem', request: { method: 'GET', url: targetBase + '/json?envidem=1' } },
+  })
+  assert.equal(secondEnvSend.status, 409)
+  assert.equal(secondEnvSend.json.code, 'idempotency_conflict')
+})
+
+test('workspace export redacts bodies and project deletion cascades assets', async () => {
+  const leaky = await call('/requests', {
+    method: 'POST',
+    body: {
+      projectId,
+      name: 'Leaky body',
+      method: 'POST',
+      url: targetBase + '/echo',
+      body: { type: 'json', raw: JSON.stringify({ password: 'body-pass', token: 'body-token', ok: 1 }) },
+    },
+  })
+  assert.equal(leaky.status, 200)
+  const binary = await call('/requests', {
+    method: 'POST',
+    body: { projectId, name: 'Binary body', method: 'POST', url: targetBase + '/echo', body: { type: 'binary', binaryBase64: 'c2VjcmV0' } },
+  })
+  assert.equal(binary.status, 200)
+
+  const exported = await call('/workspace/export?projectId=' + projectId)
+  const pack = JSON.parse(exported.text)
+  assert.equal(pack.project.path, undefined)
+  const body = pack.requests.find((item) => item.id === leaky.json.request.id)
+  assert.equal(body.body.bodyRedacted, true)
+  assert.equal(body.body.raw.includes('body-pass'), false)
+  assert.equal(body.body.raw.includes('body-token'), false)
+  assert.match(body.body.raw, /\*\*\*/)
+  const binaryOut = pack.requests.find((item) => item.id === binary.json.request.id)
+  assert.equal(binaryOut.body.binaryBase64, '')
+  assert.equal(binaryOut.body.binaryOmitted, true)
+
+  await performSend({
+    projectRef: projectId,
+    source: 'agent',
+    request: { method: 'GET', url: targetBase + '/secret-json' },
+  })
+  const report = await call('/evidence/report?projectId=' + projectId + '&format=md')
+  assert.equal(report.status, 200)
+  assert.equal(report.text.includes('report-body-secret'), false)
+  const reportHtml = await call('/evidence/report?projectId=' + projectId + '&format=html')
+  assert.match(reportHtml.text, /<table>/)
+  assert.match(reportHtml.text, /<pre><code>/)
+  const unknown = await call('/evidence/report?projectId=p_missing&format=md')
+  assert.equal(unknown.status, 404)
+  assert.equal(unknown.json.code, 'project_not_found')
+
+  const other = await performSend({
+    projectRef: path.join(root, 'other'),
+    cwd: path.join(root, 'other'),
+    save: true,
+    request: { name: 'Other request', method: 'GET', url: targetBase + '/json' },
+  })
+  const crossSuite = await call('/suites', {
+    method: 'POST',
+    body: { projectId, name: 'Cross suite', steps: [{ requestId: other.savedRequest.id }] },
+  })
+  assert.equal(crossSuite.status, 400)
+  assert.equal(crossSuite.json.code, 'request_project_mismatch')
+
+  const doomed = await performSend({
+    projectRef: path.join(root, 'doomed'),
+    cwd: path.join(root, 'doomed'),
+    save: true,
+    request: { name: 'Doomed request', method: 'GET', url: targetBase + '/json' },
+  })
+  const doomedProject = doomed.project.id
+  const doomedCase = await call('/cases', { method: 'POST', body: { projectId: doomedProject, name: 'Doomed case', requestId: doomed.savedRequest.id } })
+  assert.equal(doomedCase.status, 200)
+  const doomedSuite = await call('/suites', { method: 'POST', body: { projectId: doomedProject, name: 'Doomed suite', steps: [{ requestId: doomed.savedRequest.id }] } })
+  assert.equal(doomedSuite.status, 200)
+  const removed = await call('/projects/' + doomedProject + '?confirm=1', { method: 'DELETE' })
+  assert.equal(removed.status, 200)
+  assert.equal(listCases('').some((item) => item.projectId === doomedProject), false)
+  assert.equal(listSuites('').some((item) => item.projectId === doomedProject), false)
+
+  const retained = await call('/projects/' + projectId, {
+    method: 'PATCH',
+    body: { settings: { retention: { historyDays: 7, maxHistory: 50 } } },
+  })
+  assert.equal(retained.status, 200)
+  assert.equal(retained.json.project.settings.retention.maxHistory, 50)
+  for (let index = 0; index < 55; index += 1) {
+    await performSend({
+      projectRef: projectId,
+      source: 'agent',
+      request: { method: 'GET', url: targetBase + '/json?retention=' + index },
+    })
+  }
+  const history = await call('/history?projectId=' + projectId + '&limit=100')
+  assert.equal(history.json.total, 50)
 })
 
 test('clear history and unknown routes', async () => {

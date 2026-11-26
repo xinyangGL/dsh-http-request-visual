@@ -40,7 +40,7 @@ store 里的环境变量是明文/secret 值，**不要提交 store.json**。CI 
 2. 这个 store 只放 CI 可用的测试账号与目标地址；
 3. 运行结束后删除工作目录，或使用一次性 runner。
 
-工作区导出（`/workspace/export` 与 `dsh-http-visual-export-workspace`）会把 secret 值置空、敏感值替换为 `***`，它适合做配置 review 与 diff，**不是可运行的 CI store**。
+工作区导出（`/workspace/export` 与 `dsh-http-visual-export-workspace`）会把 secret 值置空、敏感头/query/auth 替换为 `***`，并打码 JSON 正文里的敏感键、脱敏 urlencoded/formdata 行、省略 binary 正文；它适合做配置 review 与 diff，**不是可运行的 CI store**。
 
 ## 导出工作区包
 
@@ -51,7 +51,10 @@ dsh-http-visual-export-workspace --project api-bench --out workspace.json --verb
 - 包内只有项目、集合、环境、请求、流程、用例、套件；
 - 按 id 排序、不带时间戳与运行状态，同一 store 重复导出字节一致；
 - 敏感头/query/auth 打码但保留 `{{var}}`，secret 变量 `value` 置空；
+- 正文 JSON 的 `password`/`token`/`secret` 等键打码，urlencoded/formdata 敏感行打码，`binaryBase64` 置空并标 `binaryOmitted`；
+- 不导出本机 `project.path`，步骤统一用 `enabled` 布尔值；
 - 顶层 `digest` 是规范化 JSON 的 sha256，可用于比较两次导出。
+- `--out -` 把包写到 stdout，便于管道处理。
 
 在仓库里可以只提交导出的包，用 `git diff` 看接口契约变化；需要真正运行时，再把包导入到本机 store（目前导入走面板/API，CLI 不写 store）。
 

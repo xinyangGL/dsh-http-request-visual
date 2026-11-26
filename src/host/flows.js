@@ -453,14 +453,15 @@ export function subscribeRunEvents(listener) {
 }
 
 export function listActiveRuns(projectId = '') {
+  const store = loadStore()
   return Array.from(activeRuns.values())
     .filter((entry) => projectId === '' || entry.projectId === projectId)
-    .map((entry) => publicRun(entry.run))
+    .map((entry) => publicRun(entry.run, store))
 }
 
 export function getRunSnapshot(id) {
   const entry = activeRuns.get(id)
-  return entry ? publicRun(entry.run) : null
+  return entry ? publicRun(entry.run, loadStore()) : null
 }
 
 export function getRunEvents(id, after = 0) {
@@ -522,6 +523,12 @@ async function executeFlow(options) {
   const stop = stopOnFailure === undefined ? flow.stopOnFailure !== false : stopOnFailure !== false
   const runVariables = variablesToObject(variables)
   const collected = collectVariables(store, project.id, environment)
+  const captureBodyBytes = project.settings && Number.isFinite(Number(project.settings.captureBodyBytes))
+    ? Number(project.settings.captureBodyBytes)
+    : 4096
+  const extraSensitive = project.settings && Array.isArray(project.settings.sensitiveHeaders)
+    ? project.settings.sensitiveHeaders
+    : []
   const startedAt = startStamp || nowIso()
   const startedMs = startMs || Date.now()
   const steps = []
@@ -707,7 +714,7 @@ async function executeFlow(options) {
       error,
       warnings: Array.isArray(result.warnings) ? result.warnings : [],
       request: result.request || null,
-      response: result.response ? historyResponseSample(result) : null,
+      response: result.response ? historyResponseSample(result, captureBodyBytes, extraSensitive) : null,
       startedAt: stepStartedAt,
       finishedAt: nowIso(),
     })
@@ -1035,10 +1042,16 @@ function buildSuiteFlow(store, suite, options = {}) {
     if (step.caseId && testCase === null) {
       throw new StoreError('case_not_found', '用例不存在: ' + step.caseId, 404)
     }
+    if (testCase !== null && testCase.projectId !== suite.projectId) {
+      throw new StoreError('case_project_mismatch', '套件步骤引用的用例不属于当前项目: ' + testCase.id, 400, { stepId: step.id, name: step.name || '' })
+    }
     const requestId = testCase !== null ? testCase.requestId : step.requestId
     const request = requestId === null || requestId === '' ? null : findRequest(store, requestId)
     if (request === null) {
-      throw new StoreError('request_not_found', '步骤引用的请求不存在: ' + str(requestId, ''), 404)
+      throw new StoreError('request_not_found', '步骤引用的请求不存在: ' + str(requestId, ''), 404, { stepId: step.id, name: step.name || '' })
+    }
+    if (request.projectId !== suite.projectId) {
+      throw new StoreError('request_project_mismatch', '套件步骤引用的请求不属于当前项目: ' + request.id, 400, { stepId: step.id, name: step.name || '' })
     }
     const baseName = step.name || (testCase !== null ? testCase.name : request.name)
     for (const row of caseRowVariants(testCase)) {
@@ -1264,7 +1277,7 @@ export function getRunReport(runId, format = 'json') {
   const store = loadStore()
   const run = findFlowRun(store, runId)
   if (run === null) throw new StoreError('run_not_found', '运行记录不存在: ' + runId, 404)
-  const safe = publicRun(run)
+  const safe = publicRun(run, store)
   const summary = publicRunSummary(run)
   const baseline = reportBaselineRun(store, run)
   const baselineSteps = new Map((baseline ? baseline.steps || [] : []).map((step, index) => [reportStepKey(step, index), step]))
@@ -1388,7 +1401,7 @@ export function getFlowRun(runId) {
   const store = loadStore()
   const run = findFlowRun(store, runId)
   if (run === null) throw new StoreError('run_not_found', '运行记录不存在: ' + runId, 404)
-  return publicRun(run)
+  return publicRun(run, store)
 }
 
 export async function clearFlowRuns(flowId) {

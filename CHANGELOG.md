@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.14.1 - 2026-11-26
+
+- Privacy hardening after the 0.14.0 review: workspace exports redact
+  sensitive keys inside JSON bodies, sanitize urlencoded/formdata rows and
+  omit binary payloads; session reports redact response bodies and assertion
+  actual/expected values; HTML keeps tables and fenced code blocks.
+- Project retention is enforced: `historyDays` / `maxHistory` now prune on
+  every write and immediately after a settings PATCH; `captureBodyBytes: 0`
+  stays 0, and workspace exports no longer embed the local project path.
+- Flow and suite runs honor project `sensitiveHeaders` and
+  `captureBodyBytes`; `publicRun` applies project headers to legacy runs too.
+- Suites validate request/case project ownership on save and at run time
+  (`case_project_mismatch` / `request_project_mismatch`); deleting a project
+  cascades its cases and suites.
+- Idempotency fingerprints (`v3`) include the resolved environment revision
+  and variable hash, so rotating an environment secret cannot silently reuse
+  stale evidence.
+- `--out -` writes the export to stdout; unknown project report requests
+  return 404; the `http_visual_flow` docs now point to `http_visual_assets`.
+- 139 tests (140 when `node --test` also picks up `test/smoke.mjs`),
+  bundle 268789 bytes / sha256
+  `598f8ff93f33941ca602e73fb0d5b9a1d92252d49d942e26198cd28b1dcebb7e`, 0.14.1
+  docs and release package.
+
 ## 0.14.0 - 2026-11-26
 
 - Evidence reports: `GET /evidence/report` renders the current project or

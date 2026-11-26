@@ -104,7 +104,7 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 
 ## http_visual_flow
 
-列出、保存或运行流程。流程属于项目，步骤引用已保存请求；运行按顺序执行并持久化运行记录。0.3.0 起新资产优先用用例/套件（`http_visual_test`），`http_visual_flow` 保留为流程兼容入口。用例/套件是界面维护的回归资产，agent 可以用 `http_visual_test` 运行已有资产，但不能创建它们；需要由 agent 新建可复用测试时，用 `http_visual_flow` 保存流程。运行结果含 `runId`，可再用 `http_visual_test action=report` 取报告。
+列出、保存或运行流程。流程属于项目，步骤引用已保存请求；运行按顺序执行并持久化运行记录。0.3.0 起新资产优先用用例/套件，`http_visual_flow` 保留为流程兼容入口。用例/套件由 `http_visual_assets` 管理（`kind=case|suite` 的 list/get/save/update/delete），由 `http_visual_test action=run` 运行；需要由 agent 新建可复用流程时，用 `http_visual_flow` 保存。运行结果含 `runId`，可再用 `http_visual_test action=report` 取报告。
 
 | 参数 | 类型 | 说明 |
 | --- | --- | --- |
