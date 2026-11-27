@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.16 - 2026-11-27
+
+- 旧库断言 `id` 的首次写回不再绕过 store 锁：`loadStore()` 发现可编辑资产缺 `id` 时先获取跨进程锁，在锁内重新读取并确认仍缺才写回；并发 PATCH 与另一个 CLI 导出不会在迁移时被整份覆盖或回退 revision。
+- 同一进程已持有锁时直接写回，mutation 结束后清空 `activeLock`；写回失败返回 503 `assertion_id_persist_failed`，不再静默返回只存在于内存的随机 `id`；锁等待超时沿用 409 `store_busy`。
+- 回归与证据：167 个测试（自动发现 168）、真实 E2E 28 项；bundle 269861 bytes / sha256 `d4c42f00dc7316fd6202837cd30349c6bb052679efbe38138a0ba4ba538fdc92`；`docs/e2e/0.14.16.json`。
+
 ## 0.14.15 - 2026-11-27
 
 - 旧库（0.14.12 及更早）的断言没有 `id`：首次加载时为 `requests`/`cases`/`flows`/`suites` 的缺失断言补随机 `a_` id，并立即写回 `store.json`；后续 reload、mutation、重启与 CLI 导出使用同一组 id，旧库请求可以原样保存并还原 secret，不再因为每次读取重新生成 id 而返回 409 `masked_value_unresolved`。

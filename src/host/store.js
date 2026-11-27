@@ -1475,6 +1475,7 @@ let loadAttempted = false
 let lastLoadError = null
 const listeners = new Set()
 let writeChain = Promise.resolve()
+let activeLock = null
 const LOCK_RETRY_MS = 50
 const LOCK_TIMEOUT_MS = 5000
 const LOCK_STALE_MS = 30000
@@ -1610,6 +1611,65 @@ function releaseStoreLock(lock) {
   }
 }
 
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+}
+
+// loadStore() also migrates legacy assertion ids. That migration is a full
+// document write, so it must take the same cross-process lock as mutate();
+// otherwise a read path could replace a concurrent PATCH with its stale clone,
+// or two exports could mint different ids. Read paths are synchronous, hence
+// this blocking variant. A caller already holding the lock (mutate) must not
+// acquire it again; loadStore() detects activeLock first.
+function acquireStoreLockSync(options = {}) {
+  const file = lockFile()
+  const token = randomUUID()
+  const started = Date.now()
+  const timeoutMs = Number.isFinite(options.timeoutMs) && options.timeoutMs >= 0
+    ? options.timeoutMs
+    : LOCK_TIMEOUT_MS
+  mkdirSync(dirname(file), { recursive: true })
+  for (;;) {
+    try {
+      const fd = openSync(file, 'wx', 0o600)
+      try {
+        writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now(), token }) + '\n')
+      } finally {
+        closeSync(fd)
+      }
+      return { file, token }
+    } catch (error) {
+      if (!error || error.code !== 'EEXIST') throw error
+      let stale = false
+      try {
+        const parsed = JSON.parse(readFileSync(file, 'utf8'))
+        const at = Number(parsed && parsed.at)
+        stale = Number.isFinite(at) && Date.now() - at > LOCK_STALE_MS
+      } catch {
+        let age = Number.POSITIVE_INFINITY
+        try {
+          age = Date.now() - statSync(file).mtimeMs
+        } catch {
+          continue
+        }
+        stale = age > LOCK_STALE_MS
+      }
+      if (stale) {
+        try {
+          unlinkSync(file)
+        } catch {
+          /* another process may have removed it first */
+        }
+        continue
+      }
+      if (Date.now() - started >= timeoutMs) {
+        throw new StoreError('store_busy', 'store 正被另一个进程写入，请稍后重试', 409, { retryAfterMs: LOCK_RETRY_MS })
+      }
+      sleepSync(LOCK_RETRY_MS)
+    }
+  }
+}
+
 export function lastStoreError() {
   return lastLoadError
 }
@@ -1622,21 +1682,31 @@ export function loadStore(options = {}) {
   lastLoadError = null
   if (existsSync(file)) {
     try {
-      const { store: next, needsAssertionIds } = readStoreFile(file)
-      rememberCache(next)
+      let { store: next, needsAssertionIds } = readStoreFile(file)
       if (needsAssertionIds) {
-        try {
-          persistSync(next)
-          rememberCache(next)
-        } catch (error) {
-          noteNotice({
-            code: 'assertion_id_persist_failed',
-            message: '无法持久化断言 id：' + String(error && error.message ? error.message : error),
-          })
+        const held = activeLock !== null && ownsLock(activeLock.file, activeLock.token)
+        if (held) {
+          next = persistAssertionIds(file, next)
+        } else {
+          const lock = acquireStoreLockSync()
+          try {
+            // Another process may have migrated the store while we waited for
+            // the lock. Re-read under the lock so this write cannot resurrect a
+            // stale snapshot, then persist only when ids are still missing.
+            const reread = readStoreFile(file)
+            next = reread.needsAssertionIds ? persistAssertionIds(file, reread.store) : reread.store
+          } finally {
+            releaseStoreLock(lock)
+          }
         }
       }
+      rememberCache(next)
       return cache
     } catch (error) {
+      if (error instanceof StoreError) {
+        lastLoadError = String(error.message)
+        throw error
+      }
       lastLoadError = String(error && error.message ? error.message : error)
       const unsupported = /unsupported store schemaVersion/i.test(lastLoadError)
       const code = unsupported ? 'store_schema_unsupported' : 'store_unreadable'
@@ -1684,6 +1754,20 @@ async function persist(store) {
 
 function persistSync(store) {
   writeAtomicSync(storeFile(), storeText(store))
+}
+
+function persistAssertionIds(file, store) {
+  try {
+    persistSync(store)
+    return store
+  } catch (error) {
+    throw new StoreError(
+      'assertion_id_persist_failed',
+      '无法持久化断言 id：' + String(error && error.message ? error.message : error),
+      503,
+      { path: file, reason: String(error && error.message ? error.message : error) },
+    )
+  }
 }
 
 export async function saveStore(store) {
@@ -1742,6 +1826,7 @@ export function mutate(worker, meta = {}) {
     const lock = await acquireStoreLock({ timeoutMs: meta.lockTimeoutMs })
     const heartbeat = setInterval(() => touchStoreLock(lock), LOCK_HEARTBEAT_MS)
     if (typeof heartbeat.unref === 'function') heartbeat.unref()
+    activeLock = lock
     try {
       // Re-read after the lock: another process may have written since this
       // process last loaded the store.
@@ -1784,6 +1869,7 @@ export function mutate(worker, meta = {}) {
       return value === undefined ? { revision: draft.revision } : value
     } finally {
       clearInterval(heartbeat)
+      if (activeLock === lock) activeLock = null
       releaseStoreLock(lock)
     }
   }

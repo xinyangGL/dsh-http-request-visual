@@ -132,6 +132,48 @@ test('export-workspace persists legacy assertion ids for repeat runs', async () 
   assert.ok(pack.requests.every((request) => request.assertions.every((assertion) => /^a_/.test(assertion.id))))
 })
 
+test('export-workspace serializes concurrent legacy assertion id migration', async () => {
+  const storePath = path.join(dataDir, 'store.json')
+  const raw = JSON.parse(fs.readFileSync(storePath, 'utf8'))
+  for (const request of raw.requests || []) for (const assertion of request.assertions || []) delete assertion.id
+  for (const item of raw.cases || []) for (const assertion of item.assertions || []) delete assertion.id
+  for (const list of [raw.flows || [], raw.suites || []]) {
+    for (const item of list) for (const step of item.steps || []) for (const assertion of step.assertions || []) delete assertion.id
+  }
+  fs.writeFileSync(storePath, JSON.stringify(raw, null, 2) + '\n')
+  const run = () => new Promise((resolve) => {
+    execFile(process.execPath, ['bin/export-workspace.mjs', '--out', '-'], {
+      cwd: path.resolve('.'),
+      env: { ...process.env, DSH_HTTP_VISUAL_DIR: dataDir, DSH_HOME: path.join(root, 'home') },
+      encoding: 'utf8',
+      timeout: 60000,
+    }, (error, stdout, stderr) => {
+      resolve({ status: error === null ? 0 : 2, stdout, stderr })
+    })
+  })
+  const [first, second] = await Promise.all([run(), run()])
+  assert.equal(first.status, 0, first.stderr)
+  assert.equal(second.status, 0, second.stderr)
+  assert.equal(first.stdout, second.stdout)
+  const persisted = JSON.parse(fs.readFileSync(storePath, 'utf8'))
+  const persistedIds = new Set()
+  for (const request of persisted.requests || []) for (const assertion of request.assertions || []) persistedIds.add(assertion.id)
+  for (const item of persisted.cases || []) for (const assertion of item.assertions || []) persistedIds.add(assertion.id)
+  for (const list of [persisted.flows || [], persisted.suites || []]) {
+    for (const item of list) for (const step of item.steps || []) for (const assertion of step.assertions || []) persistedIds.add(assertion.id)
+  }
+  const pack = JSON.parse(first.stdout)
+  const exported = []
+  for (const request of pack.requests || []) for (const assertion of request.assertions || []) exported.push(assertion.id)
+  for (const item of pack.cases || []) for (const assertion of item.assertions || []) exported.push(assertion.id)
+  for (const list of [pack.flows || [], pack.suites || []]) {
+    for (const item of list) for (const step of item.steps || []) for (const assertion of step.assertions || []) exported.push(assertion.id)
+  }
+  assert.ok(exported.length > 0)
+  for (const id of exported) assert.ok(persistedIds.has(id), 'export id ' + id + ' was not persisted')
+  assert.equal(fs.existsSync(storePath + '.lock'), false)
+})
+
 test('export-workspace without a project exits 2 with a usage error', async () => {
   const emptyDir = path.join(root, 'empty-data')
   const result = await new Promise((resolve) => {

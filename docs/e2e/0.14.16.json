@@ -1,0 +1,214 @@
+{
+  "version": "0.14.16",
+  "generatedAt": "2026-11-27T02:55:57.938Z",
+  "bundle": {
+    "path": "client.js",
+    "bytes": 269861,
+    "sha256": "d4c42f00dc7316fd6202837cd30349c6bb052679efbe38138a0ba4ba538fdc92"
+  },
+  "tests": {
+    "files": 12,
+    "cases": 167,
+    "passed": 167,
+    "failed": 0,
+    "durationMs": 7223.8457,
+    "autoDiscoveryCases": 168,
+    "command": "node --test test/*.test.mjs"
+  },
+  "smoke": {
+    "tools": 8,
+    "routes": 1,
+    "command": "node test/smoke.mjs"
+  },
+  "host": {
+    "version": "0.14.16",
+    "baseUrl": "http://127.0.0.1:61000",
+    "profile": "http-visual-e2e",
+    "revision": 0,
+    "finalRevision": 4,
+    "storeBytes": 2545,
+    "projects": 1,
+    "history": 0
+  },
+  "demo": {
+    "projectId": "p_1ecfd12a810b9372",
+    "environmentId": null,
+    "targetBaseUrl": null
+  },
+  "evidence": {
+    "requestId": "r_215843da507c1aa1",
+    "initialIds": [
+      "a_275f8981ab9109db",
+      "a_a3667c7da575252f"
+    ],
+    "migratedIds": [
+      "a_ae81527957e79555",
+      "a_f026a71b1ab370d4"
+    ],
+    "raceIds": [
+      "a_35a88af9f1c11dc6",
+      "a_c04c87eeb0735367"
+    ],
+    "concurrentIds": [
+      "a_6e16a0431732a34b",
+      "a_d1b57f675685cab5"
+    ],
+    "raceExportDigest": "d71cfeb380e4a23860ada1f71804ee950642b2e9394c3549fd1af896afc399f7",
+    "concurrentDigest": "72d918bd9aa1e6d7d2cc2122aeb3aac4532342af68a56afefaa210f3e209ca79",
+    "concurrentBytes": 2047,
+    "workspaceFormatVersion": 2,
+    "cliRuns": 3,
+    "storeBytes": 2545
+  },
+  "screenshots": [
+    {
+      "path": "docs/marketplace-live-0140.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 101810,
+      "sha256": "eb903c6d48b2d6ad98dcff9a6b23b8236d8b7017ac6014fdd4b04a1830ff4702",
+      "note": "0.14.0 panel reused; 0.14.16 changes legacy assertion id locking only, visual unchanged"
+    },
+    {
+      "path": "docs/marketplace-live-0130-active.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 25914,
+      "sha256": "216271558674a7d67f85a2c663a54a700df039c3e76f5cab2b090db85e34c9fd",
+      "note": "live run panel reused"
+    }
+  ],
+  "checkCount": 28,
+  "checksPassed": 28,
+  "checks": [
+    {
+      "id": "tokenParsed",
+      "pass": true
+    },
+    {
+      "id": "healthVersion",
+      "pass": true
+    },
+    {
+      "id": "projectCreated",
+      "pass": true
+    },
+    {
+      "id": "requestCreated",
+      "pass": true
+    },
+    {
+      "id": "publicAssertionsMasked",
+      "pass": true
+    },
+    {
+      "id": "initialIdsPersisted",
+      "pass": true
+    },
+    {
+      "id": "legacySeedHasNoIds",
+      "pass": true
+    },
+    {
+      "id": "secondHealth",
+      "pass": true
+    },
+    {
+      "id": "loadMigratesIds",
+      "pass": true
+    },
+    {
+      "id": "migratedIdsDistinct",
+      "pass": true
+    },
+    {
+      "id": "migrationWrittenBack",
+      "pass": true
+    },
+    {
+      "id": "idsStableAcrossReload",
+      "pass": true
+    },
+    {
+      "id": "unchangedSaveAccepted",
+      "pass": true
+    },
+    {
+      "id": "secretsPreserved",
+      "pass": true
+    },
+    {
+      "id": "savedIdsStable",
+      "pass": true
+    },
+    {
+      "id": "concurrentMutationStatus",
+      "pass": true
+    },
+    {
+      "id": "cliDuringMutationStatus",
+      "pass": true
+    },
+    {
+      "id": "concurrentMutationSurvived",
+      "pass": true
+    },
+    {
+      "id": "concurrentMutationIdsPersisted",
+      "pass": true
+    },
+    {
+      "id": "cliDuringMutationIdsMatch",
+      "pass": true
+    },
+    {
+      "id": "lockFileCleared",
+      "pass": true
+    },
+    {
+      "id": "concurrentExportStatus",
+      "pass": true
+    },
+    {
+      "id": "concurrentExportDeterministic",
+      "pass": true
+    },
+    {
+      "id": "concurrentExportIdsPersisted",
+      "pass": true
+    },
+    {
+      "id": "concurrentExportIdsMatch",
+      "pass": true
+    },
+    {
+      "id": "thirdHealth",
+      "pass": true
+    },
+    {
+      "id": "idsSurviveRestart",
+      "pass": true
+    },
+    {
+      "id": "nameSurvivesRestart",
+      "pass": true
+    }
+  ],
+  "unitChecks": [
+    "legacy assertions without ids are written back inside the cross-process store lock",
+    "a concurrent mutation during legacy id backfill is not overwritten and its revision survives",
+    "two concurrent export-workspace runs serialize the id backfill and emit identical bytes",
+    "migrated ids stay stable across reloads, edits, restarts and repeated CLI exports",
+    "an unchanged save of a migrated legacy request succeeds and restores both stored secrets",
+    "history and flow-run snapshots without ids do not trigger store rewrites",
+    "workspace export remains secret-free"
+  ],
+  "reproduction": [
+    "npm test",
+    "node build.mjs",
+    "node test/smoke.mjs",
+    "start a host with profile http-visual-e2e and a disposable DSH_HTTP_VISUAL_DIR; create a request with two Authorization assertions; delete their ids from store.json and restart the host",
+    "run a PATCH mutation concurrently with bin/export-workspace.mjs --out - and confirm the PATCH succeeds, the exported ids match the stored ids, and no .lock remains",
+    "run two bin/export-workspace.mjs --out - processes concurrently and confirm both exit 0 with identical bytes and the same ids"
+  ]
+}

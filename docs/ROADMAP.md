@@ -1,5 +1,13 @@
 # 路线图
 
+## 0.14.16（已发布）
+
+- [x] 旧库断言 `id` 写回在跨进程 store 锁内完成
+- [x] 锁内重新读取，避免覆盖并发 PATCH 或回退 revision
+- [x] 写回失败 fail closed 为 503 `assertion_id_persist_failed`
+- [x] 并发 mutation 与两个 CLI 导出保持同一组 `id`
+- [x] 167 用例（自动发现 168）、真实 E2E 28 项；`docs/e2e/0.14.16.json`
+
 ## 0.14.15（已发布）
 
 - [x] 旧库缺失断言 `id` 在首次加载时补随机 `id` 并写回

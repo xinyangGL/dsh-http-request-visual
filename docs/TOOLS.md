@@ -267,6 +267,8 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 
 0.14.13 起每个断言带稳定 `id`；0.14.14 起 `id` 改为随机生成（`a_` + 16 位 hex），不再由 `expected` 派生，因此公开投影不能用于离线校验低熵 secret。掩码回写按 `id` 还原时同时要求 `type`/`op`/`path`/`header` 未变化；改 target 后仍为 `***` 返回 409 `masked_value_unresolved`，不会写入非敏感断言。任何带 `id` 的未还原 `***`（包括 create 路径的 status 断言）都 fail closed；工作区导出保留 `id`。0.14.15 起旧库缺失的 `id` 在首次加载时补随机 `id` 并写回存储；后续 reload、保存、重启与 CLI 导出使用同一组 `id`，不再依赖位置回退。
 
+0.14.16 起旧库断言 `id` 的首次写回在跨进程 store 锁内完成：`loadStore()` 先获取锁，再在锁内重新读取并确认仍缺 `id` 才写回，避免并发 PATCH 或另一个 CLI 导出被整份覆盖、revision 回退；同一进程已持有锁时直接写回。写回失败返回 503 `assertion_id_persist_failed`，不再返回只存在于内存的随机 `id`；锁等待超时沿用 409 `store_busy`。
+
 ## CLI：dsh-http-visual-run-suite
 
 headless 运行套件，读取同一个 store（可用 `DSH_HTTP_VISUAL_DIR` / `DSH_HOME` 指向其他数据目录）：
