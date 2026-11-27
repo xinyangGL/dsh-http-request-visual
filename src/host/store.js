@@ -1047,6 +1047,32 @@ function normalizeHistoryResponse(input) {
   }
 }
 
+// Stores written before 0.14.13 have no assertion ids. Normalization mints
+// random ids, but they must be written back before the next load or every read
+// (and every CLI export) would mint a different set.
+function hasUnidentifiedAssertionRow(list) {
+  return (Array.isArray(list) ? list : [])
+    .some((item) => isObject(item) && str(item.id, '') === '')
+}
+
+function hasUnidentifiedStepAssertions(steps) {
+  return (Array.isArray(steps) ? steps : [])
+    .some((step) => isObject(step) && hasUnidentifiedAssertionRow(step.assertions))
+}
+
+// Only editable assets need migration. History and run snapshots are immutable
+// evidence whose older rows can keep assertion copies without ids; scanning
+// them would rewrite the store on every read and never become clean.
+function hasUnidentifiedAssertions(store) {
+  if (!isObject(store)) return false
+  const rows = [...(Array.isArray(store.requests) ? store.requests : []),
+    ...(Array.isArray(store.cases) ? store.cases : [])]
+  if (rows.some((item) => isObject(item) && hasUnidentifiedAssertionRow(item.assertions))) return true
+  return [...(Array.isArray(store.flows) ? store.flows : []),
+    ...(Array.isArray(store.suites) ? store.suites : [])]
+    .some((item) => isObject(item) && hasUnidentifiedStepAssertions(item.steps))
+}
+
 function normalizeStore(input) {
   const source = isObject(input) ? input : {}
   const store = emptyStore()
@@ -1354,7 +1380,8 @@ function readStoreFile(file) {
   const text = readFileSync(file, 'utf8')
   const parsed = JSON.parse(text)
   if (!isObject(parsed)) throw new Error('store root is not an object')
-  if (parsed.schemaVersion === SCHEMA_VERSION) return normalizeStore(parsed)
+  const needsAssertionIds = hasUnidentifiedAssertions(parsed)
+  if (parsed.schemaVersion === SCHEMA_VERSION) return { store: normalizeStore(parsed), needsAssertionIds }
   if (parsed.schemaVersion === 5) {
     try {
       copyFileSync(file, file + '.v5.bak')
@@ -1362,7 +1389,7 @@ function readStoreFile(file) {
       /* backup is best effort */
     }
     noteNotice({ code: 'migrated_v5', message: 'store 已升级到 schema v6（新增历史工具溯源与响应指纹）' })
-    return normalizeStore(parsed)
+    return { store: normalizeStore(parsed), needsAssertionIds }
   }
   if (parsed.schemaVersion === 4) {
     try {
@@ -1371,7 +1398,7 @@ function readStoreFile(file) {
       /* backup is best effort */
     }
     noteNotice({ code: 'migrated_v4', message: 'store 已升级到 schema v6（新增用例、套件、接口记忆与历史溯源）' })
-    return normalizeStore(parsed)
+    return { store: normalizeStore(parsed), needsAssertionIds }
   }
   if (parsed.schemaVersion === 3) {
     try {
@@ -1380,11 +1407,11 @@ function readStoreFile(file) {
       /* backup is best effort */
     }
     noteNotice({ code: 'migrated_v3', message: 'store 已升级到 schema v6（新增用例、套件、接口记忆与历史溯源）' })
-    return normalizeStore(parsed)
+    return { store: normalizeStore(parsed), needsAssertionIds }
   }
   if (parsed.schemaVersion === 2) {
     noteNotice({ code: 'migrated_v2', message: 'store 已升级到 schema v6（新增用例、套件、接口记忆与历史溯源）' })
-    return normalizeStore(parsed)
+    return { store: normalizeStore(parsed), needsAssertionIds }
   }
   if (parsed.version === 1 && parsed.schemaVersion === undefined) {
     throw new Error('v1 store at v2 path')
@@ -1595,8 +1622,19 @@ export function loadStore(options = {}) {
   lastLoadError = null
   if (existsSync(file)) {
     try {
-      const next = readStoreFile(file)
+      const { store: next, needsAssertionIds } = readStoreFile(file)
       rememberCache(next)
+      if (needsAssertionIds) {
+        try {
+          persistSync(next)
+          rememberCache(next)
+        } catch (error) {
+          noteNotice({
+            code: 'assertion_id_persist_failed',
+            message: '无法持久化断言 id：' + String(error && error.message ? error.message : error),
+          })
+        }
+      }
       return cache
     } catch (error) {
       lastLoadError = String(error && error.message ? error.message : error)

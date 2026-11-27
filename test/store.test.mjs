@@ -527,6 +527,69 @@ test('create paths reject an unresolved masked assertion', async () => {
   )
 })
 
+test('legacy assertions get persistent ids on load and remain editable', async () => {
+  const current = store.loadStore({ reload: true })
+  const project = current.projects[0]
+  const created = await service.createRequest({
+    projectRef: project.id,
+    input: {
+      name: 'Legacy id migration',
+      url: 'https://example.com/legacy',
+      assertions: [{ type: 'header', header: 'Authorization', op: 'eq', expected: 'legacy-secret' }],
+    },
+  })
+  const file = store.storeFile()
+  const raw = JSON.parse(readFileSync(file, 'utf8'))
+  const target = raw.requests.find((item) => item.id === created.request.id)
+  delete target.assertions[0].id
+  writeFileSync(file, JSON.stringify(raw, null, 2) + '\n')
+  store.resetStoreForTests()
+  const first = store.loadStore({ reload: true })
+  const firstRaw = first.requests.find((item) => item.id === created.request.id)
+  const firstId = firstRaw.assertions[0].id
+  assert.match(firstId, /^a_/)
+  const persisted = JSON.parse(readFileSync(file, 'utf8')).requests.find((item) => item.id === created.request.id)
+  assert.equal(persisted.assertions[0].id, firstId)
+  store.resetStoreForTests()
+  const second = store.loadStore({ reload: true })
+  const secondRaw = second.requests.find((item) => item.id === created.request.id)
+  assert.equal(secondRaw.assertions[0].id, firstId)
+  const updated = await service.updateRequest(created.request.id, {
+    baseRev: secondRaw.rev,
+    assertions: store.publicRequest(secondRaw, second).assertions,
+  })
+  assert.equal(updated.request.assertions[0].expected, '***')
+  const finalRaw = store.loadStore({ reload: true }).requests.find((item) => item.id === created.request.id)
+  assert.equal(finalRaw.assertions[0].expected, 'legacy-secret')
+})
+
+test('legacy history and run snapshots do not trigger id rewrites', () => {
+  const file = store.storeFile()
+  const raw = JSON.parse(readFileSync(file, 'utf8'))
+  const projectId = raw.projects[0].id
+  raw.requests = []
+  raw.cases = []
+  raw.suites = []
+  raw.flows = []
+  raw.history = [{
+    id: 'h_legacy_snapshot',
+    projectId,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    request: { url: 'https://example.com/legacy', assertions: [{ type: 'status', op: 'eq', expected: 200 }] },
+    assertions: { passed: 0, total: 0, results: [] },
+  }]
+  raw.flowRuns = [{
+    id: 'run_legacy_snapshot',
+    targetKind: 'flow',
+    steps: [{ request: { url: 'https://example.com/legacy', assertions: [{ type: 'status', op: 'eq', expected: 200 }] } }],
+  }]
+  writeFileSync(file, JSON.stringify(raw, null, 2) + '\n')
+  store.resetStoreForTests()
+  store.loadStore({ reload: true })
+  const loaded = JSON.parse(readFileSync(file, 'utf8'))
+  assert.equal(loaded.requests.length, 0)
+  assert.equal(loaded.history[0].request.assertions[0].id, undefined)
+})
 test('case and suite assertions restore by id when a duplicate is deleted and appended', async () => {
   const current = store.loadStore({ reload: true })
   const project = current.projects[0]

@@ -1,0 +1,180 @@
+{
+  "version": "0.14.15",
+  "generatedAt": "2026-11-27T02:34:41.405Z",
+  "bundle": {
+    "path": "client.js",
+    "bytes": 269861,
+    "sha256": "c02fa4ee65e1919193e072ae9c4d9f8db1e293da94380ae49da2da52cf820529"
+  },
+  "tests": {
+    "files": 12,
+    "cases": 166,
+    "passed": 166,
+    "failed": 0,
+    "durationMs": 6866.275,
+    "autoDiscoveryCases": 167,
+    "command": "node --test test/*.test.mjs"
+  },
+  "smoke": {
+    "tools": 8,
+    "routes": 1,
+    "command": "node test/smoke.mjs"
+  },
+  "host": {
+    "version": "0.14.15",
+    "baseUrl": "http://127.0.0.1:60999",
+    "profile": "http-visual-e2e",
+    "revision": 2,
+    "finalRevision": 3,
+    "storeBytes": 2547,
+    "projects": 1,
+    "history": 0
+  },
+  "demo": {
+    "projectId": "p_70390c640524dd92",
+    "environmentId": null,
+    "targetBaseUrl": null
+  },
+  "evidence": {
+    "requestId": "r_085ea5c205934880",
+    "initialIds": [
+      "a_530ba018f36253ac",
+      "a_6ace143e0a24c516"
+    ],
+    "migratedIds": [
+      "a_c5700c6c03a7da72",
+      "a_520880fc2b89ef60"
+    ],
+    "workspaceFormatVersion": 2,
+    "workspaceDigest": "1b358647566c53098a042bacf65f12d521c3f136fb97b19bad9e40869a5b727c",
+    "workspaceBytes": 2049,
+    "cliRuns": 2,
+    "storeBytes": 2547
+  },
+  "screenshots": [
+    {
+      "path": "docs/marketplace-live-0140.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 101810,
+      "sha256": "eb903c6d48b2d6ad98dcff9a6b23b8236d8b7017ac6014fdd4b04a1830ff4702",
+      "note": "0.14.0 panel reused; 0.14.15 changes legacy assertion id persistence only, visual unchanged"
+    },
+    {
+      "path": "docs/marketplace-live-0130-active.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 25914,
+      "sha256": "216271558674a7d67f85a2c663a54a700df039c3e76f5cab2b090db85e34c9fd",
+      "note": "live run panel reused"
+    }
+  ],
+  "checkCount": 22,
+  "checksPassed": 22,
+  "checks": [
+    {
+      "id": "tokenParsed",
+      "pass": true
+    },
+    {
+      "id": "healthVersion",
+      "pass": true
+    },
+    {
+      "id": "projectCreated",
+      "pass": true
+    },
+    {
+      "id": "requestCreated",
+      "pass": true
+    },
+    {
+      "id": "publicAssertionsMasked",
+      "pass": true
+    },
+    {
+      "id": "initialIdsMinted",
+      "pass": true
+    },
+    {
+      "id": "initialIdsPersisted",
+      "pass": true
+    },
+    {
+      "id": "legacySeedHasNoIds",
+      "pass": true
+    },
+    {
+      "id": "secondHealth",
+      "pass": true
+    },
+    {
+      "id": "loadMigratesIds",
+      "pass": true
+    },
+    {
+      "id": "migratedIdsDistinct",
+      "pass": true
+    },
+    {
+      "id": "migrationWrittenBack",
+      "pass": true
+    },
+    {
+      "id": "idsStableAcrossReload",
+      "pass": true
+    },
+    {
+      "id": "unchangedSaveAccepted",
+      "pass": true
+    },
+    {
+      "id": "secretsPreserved",
+      "pass": true
+    },
+    {
+      "id": "savedIdsStable",
+      "pass": true
+    },
+    {
+      "id": "cliExportStatus",
+      "pass": true
+    },
+    {
+      "id": "cliExportDeterministic",
+      "pass": true
+    },
+    {
+      "id": "cliPreservesIds",
+      "pass": true
+    },
+    {
+      "id": "cliNoSecrets",
+      "pass": true
+    },
+    {
+      "id": "thirdHealth",
+      "pass": true
+    },
+    {
+      "id": "idsSurviveRestart",
+      "pass": true
+    }
+  ],
+  "unitChecks": [
+    "legacy assertions without ids receive random a_ ids on first load and those ids are written back to the store file",
+    "migrated ids stay stable across reloads, edits, restarts and repeated CLI exports",
+    "an unchanged save of a migrated legacy request succeeds and restores both stored secrets",
+    "history and flow-run snapshots without ids do not trigger store rewrites",
+    "two consecutive export-workspace runs produce identical bytes and preserve the same ids",
+    "workspace export remains secret-free"
+  ],
+  "reproduction": [
+    "npm test",
+    "node build.mjs",
+    "node test/smoke.mjs",
+    "start a host with profile http-visual-e2e and a disposable DSH_HTTP_VISUAL_DIR; create a request with two Authorization assertions; delete their ids from store.json, restart the host and confirm both ids are minted once and written to disk",
+    "reload and PATCH the request with its public assertions unchanged, expecting 200 and raw Bearer legacy-one / Bearer legacy-two restored",
+    "run bin/export-workspace.mjs --out - twice and confirm identical 2049 bytes with digest 1b358647566c53098a042bacf65f12d521c3f136fb97b19bad9e40869a5b727c and no secret"
+  ]
+}

@@ -3,7 +3,7 @@
 ## 运行
 
 ```bash
-npm test          # node --test，12 个文件 163 个用例（`node --test` 自动发现时还会把 test/smoke.mjs 算作 1 个，共 164）
+npm test          # node --test，12 个文件 166 个用例（`node --test` 自动发现时还会把 test/smoke.mjs 算作 1 个，共 167）
 npm run smoke     # 用 fake ctx 验证插件契约（8 工具 + 1 条 prefix 路由）
 npm run build     # esbuild 打包 src/client/index.jsx -> client.js
 ```
@@ -63,9 +63,11 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 
 0.14.12 新增覆盖：同目标两条 `Authorization` 断言在等长“删除一条 + 新增一条”后，目标序列不再逐项一致，`updateRequest` 返回 409 `masked_value_unresolved` 且 raw store 仍保留 `Bearer one`/`Bearer two`；同长度原地回写仍按位置还原，公开投影保持 `***`。0.14.12 E2E 证据：`docs/e2e/0.14.12.json` 钉住 12 项等长删除+新增拒绝、公开打码、raw 保留与导出检查。
 
-0.14.13 新增覆盖：断言归一化生成稳定 `id`，掩码回写按 `id` 优先还原，删除同目标一条再追加同目标一条、或重排重复目标断言都不再串值；新增仍为 `***` 的同目标断言返回 409，`createRequest`/`createCase`/`createSuite`/`createFlow` 拒绝持久化无法还原的 `***`；旧库无 `id` 时仍按完整目标序列加位置回退。0.14.13 E2E 证据：`docs/e2e/0.14.13.json` 钉住 21 项删除/追加/重排/掩码拒绝、raw store、导出与 reload 稳定性检查。
+0.14.13 新增覆盖：断言归一化生成稳定 `id`，掩码回写按 `id` 优先还原，删除同目标一条再追加同目标一条、或重排重复目标断言都不再串值；新增仍为 `***` 的同目标断言返回 409，`createRequest`/`createCase`/`createSuite`/`createFlow` 拒绝持久化无法还原的 `***`；0.14.15 起旧库缺失的 `id` 在首次加载时写回，不再依赖位置回退。0.14.13 E2E 证据：`docs/e2e/0.14.13.json` 钉住 21 项删除/追加/重排/掩码拒绝、raw store、导出与 reload 稳定性检查。
 
 0.14.14 新增覆盖：断言 `id` 改为随机生成（同内容请求 id 不同、与 `expected` 指纹无关）；按 `id` 还原同时校验 `type`/`op`/`path`/`header`，改 target 后仍提交 `***` 返回 409 且 raw target/secret 不变；任何带 `id` 的未还原 `***`（含 create 的 status 断言）fail closed；导出保留 `id`。0.14.14 E2E 证据：`docs/e2e/0.14.14.json` 钉住 31 项 retarget/random/round-trip/create/export 检查。
+
+0.14.15 新增覆盖：旧库 `requests`/`cases`/`flows`/`suites` 的断言缺失 `id` 时，首次 `loadStore` 补随机 `a_` id 并写回 `store.json`；再次 reload、原样 PATCH、宿主重启与两次 CLI 导出均保持同一组 id，旧请求保存成功并还原两条 `Authorization` secret；`history` 与 `flowRuns` 快照无 id 时不触发重写。0.14.15 E2E 证据：`docs/e2e/0.14.15.json` 钉住 22 项迁移、持久化、保存、导出与重启检查。
 
 ## 约定
 
@@ -206,3 +208,6 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 121. 0.14.13 重排与 create：交换两条同目标断言顺序后 raw store 仍按 `id` 各自还原；`createRequest`/`createCase`/`createSuite`/`createFlow` 直接带无法还原的 `***` 断言返回 409；`docs/e2e/0.14.13.json` 可解析且截图/哈希与当前构建一致。
 122. 0.14.14 改 target 不能继承 secret：保存 `Authorization eq Bearer retarget-secret`，公开 expected 为 `***`；把同一 `id` 的 header 改成 `X-Public`、expected 仍为 `***` 提交，返回 409 `masked_value_unresolved`，raw 仍是 `Authorization`/`Bearer retarget-secret`，列表、`/state` 与导出均无 secret。
 123. 0.14.14 随机 id 与导出：两个内容相同的请求得到不同 `id`，且不等于 `expected` 指纹；修改 expected 后追加同 target 断言，两条 `id` 仍不同，掩码回写后 raw 为 `[Bearer three, Bearer one]`；`GET /workspace/export` 保留断言 `id`；`docs/e2e/0.14.14.json` 可解析且 bundle 269861 bytes / sha256 `eaeaf16e…`。
+
+124. 0.14.15 旧库断言 id 迁移：从 0.14.12 store 删除两条 Authorization 断言的 id，重启宿主；首次读取补随机 `a_` id 并写回，原样 PATCH 返回 200，raw 恢复 `Bearer legacy-one`/`Bearer legacy-two`，再重启 id 不变。
+125. 0.14.15 导出与只读：连续两次 `bin/export-workspace.mjs --out -` 输出 2049 bytes 且 digest `1b358647…`，id 与 store 一致；`history`/`flowRuns` 的无 id 快照不会触发 store 重写；`docs/e2e/0.14.15.json` 可解析且 bundle 269861 bytes / sha256 `c02fa4ee…`。

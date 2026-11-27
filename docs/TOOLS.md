@@ -265,7 +265,7 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 
 0.14.12 起 request/case/suite/flow 的掩码断言回写不再只比较数组长度：只有整段 `type`/`op`/`path`/`header` 目标序列逐项一致时才按位置还原。等长的“删除一条 + 新增一条”会因目标序列变化而改走唯一 target 匹配；重复 target 保留 `***` 并返回 409 `masked_value_unresolved`。纯删除、重排与仅追加同目标断言也无法唯一匹配，需要重新填写该值。
 
-0.14.13 起每个断言带稳定 `id`；0.14.14 起 `id` 改为随机生成（`a_` + 16 位 hex），不再由 `expected` 派生，因此公开投影不能用于离线校验低熵 secret。掩码回写按 `id` 还原时同时要求 `type`/`op`/`path`/`header` 未变化；改 target 后仍为 `***` 返回 409 `masked_value_unresolved`，不会写入非敏感断言。任何带 `id` 的未还原 `***`（包括 create 路径的 status 断言）都 fail closed；工作区导出保留 `id`。旧库无 `id` 时仍按完整目标序列加位置回退。
+0.14.13 起每个断言带稳定 `id`；0.14.14 起 `id` 改为随机生成（`a_` + 16 位 hex），不再由 `expected` 派生，因此公开投影不能用于离线校验低熵 secret。掩码回写按 `id` 还原时同时要求 `type`/`op`/`path`/`header` 未变化；改 target 后仍为 `***` 返回 409 `masked_value_unresolved`，不会写入非敏感断言。任何带 `id` 的未还原 `***`（包括 create 路径的 status 断言）都 fail closed；工作区导出保留 `id`。0.14.15 起旧库缺失的 `id` 在首次加载时补随机 `id` 并写回存储；后续 reload、保存、重启与 CLI 导出使用同一组 `id`，不再依赖位置回退。
 
 ## CLI：dsh-http-visual-run-suite
 

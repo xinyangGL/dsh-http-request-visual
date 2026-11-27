@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.15 - 2026-11-27
+
+- 旧库（0.14.12 及更早）的断言没有 `id`：首次加载时为 `requests`/`cases`/`flows`/`suites` 的缺失断言补随机 `a_` id，并立即写回 `store.json`；后续 reload、mutation、重启与 CLI 导出使用同一组 id，旧库请求可以原样保存并还原 secret，不再因为每次读取重新生成 id 而返回 409 `masked_value_unresolved`。
+- 扫描只覆盖可编辑资产，历史与流程运行快照不补 id、不触发重写，避免旧证据导致每次读取都写盘。
+- 回归与证据：166 个测试（自动发现 167）、真实 E2E 22 项；bundle 269861 bytes / sha256 `c02fa4ee65e1919193e072ae9c4d9f8db1e293da94380ae49da2da52cf820529`；`docs/e2e/0.14.15.json`。
+
 ## 0.14.14 - 2026-11-27
 
 - 断言 `id` 改为随机生成（`a_` + 16 位随机 hex），不再由 `expected` 派生；公开投影中的 `id` 不能用于离线校验低熵 secret，内容相同的请求也不会再碰撞同一 `id`。
