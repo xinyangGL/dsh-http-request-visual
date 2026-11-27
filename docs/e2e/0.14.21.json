@@ -1,0 +1,123 @@
+{
+  "version": "0.14.21",
+  "generatedAt": "2026-11-27T04:53:39.721Z",
+  "bundle": {
+    "bytes": 269861,
+    "sha256": "859413f109eef4206b9a7b97eb6e6d62bfaa1d09846e71c7d38582c1e8a51e42"
+  },
+  "tests": {
+    "files": 12,
+    "total": 180,
+    "passed": 180,
+    "failed": 0,
+    "durationMs": 7091.167,
+    "autoDiscovered": 181
+  },
+  "smoke": {
+    "tools": 8,
+    "webRoutes": 1
+  },
+  "host": {
+    "version": "0.14.21",
+    "baseUrl": "http://127.0.0.1:61004",
+    "profile": "http-visual-e2e",
+    "revision": 0,
+    "finalRevision": 5,
+    "storeBytes": 2229,
+    "projects": 1,
+    "history": 0
+  },
+  "demo": {
+    "projectId": "p_23330739a8e3e05f",
+    "targetBaseUrl": null,
+    "workspace": "C:/workspace/.tmp-e2e-01421-data"
+  },
+  "evidence": {
+    "projectId": "p_23330739a8e3e05f",
+    "requestId": "r_55a7cf964b254537",
+    "deadLockMs": 26,
+    "liveLockMs": 5018,
+    "danglingLockMs": 5036,
+    "directoryLockMs": 5026,
+    "syncLiveLockMs": 5142,
+    "syncDeadDigest": "9d9127c54e4c5ed1a0104e4fb7baf107dde2336bacdc3774914789a47e6a8f02",
+    "concurrentDigest": "4526d1b731055ed1230bb7943578ab8664f5b9ff6eb59886a3b3ef92d26ad192",
+    "concurrentIds": [
+      "a_9c75050975c02f63",
+      "a_ba862aaf128caffd"
+    ],
+    "revision": 5,
+    "storeBytes": 2229
+  },
+  "screenshots": [
+    {
+      "name": "marketplace-live-0140.png",
+      "bytes": 101810,
+      "sha256": "eb903c6d"
+    },
+    {
+      "name": "marketplace-live-0130-active.png",
+      "bytes": 25914,
+      "sha256": "21627155"
+    }
+  ],
+  "checks": {
+    "healthVersion": true,
+    "clientBuilt": true,
+    "projectCreated": true,
+    "requestCreated": true,
+    "requestReadable": true,
+    "deadLockTakenOver": true,
+    "deadLockCleared": true,
+    "deadLockFast": true,
+    "liveOldLockRejected": true,
+    "liveOldLockFailsFast": true,
+    "liveOldLockStillPresent": true,
+    "liveOldLockDidNotWrite": true,
+    "liveOldLockRecovered": true,
+    "danglingLockRejected": true,
+    "danglingLockFailsFast": true,
+    "danglingLockStillPresent": true,
+    "directoryLockRejected": true,
+    "directoryLockFailsFast": true,
+    "directoryLockStillPresent": true,
+    "hostLockCleared": true,
+    "syncDeadLockTakenOver": true,
+    "syncDeadLockCleared": true,
+    "syncExportShape": true,
+    "syncExportNoSecrets": true,
+    "syncLiveLockRejected": true,
+    "syncLiveLockFailsFast": true,
+    "syncLiveLockStillPresent": true,
+    "syncRecovered": true,
+    "concurrentExportStatus": true,
+    "concurrentExportDeterministic": true,
+    "concurrentExportNoLock": true,
+    "concurrentExportIdsPersisted": true,
+    "concurrentExportIdsMatch": true,
+    "finalHealth": true,
+    "revisionIncreased": true
+  },
+  "checkCount": 35,
+  "unitChecks": [
+    "a live but old lock is not stolen",
+    "an ownerless stale lock is taken over",
+    "a lock replaced during stale takeover is restored, not deleted",
+    "release does not delete a lock replaced after the ownership check",
+    "a live lock written in place during stale takeover is restored",
+    "an unreadable lock is not treated as stale",
+    "release removes its own lock moved aside by a stale takeover",
+    "release removes a lock moved aside while its owner was writing"
+  ],
+  "reproduction": [
+    "Seed an empty schema-6 store at $DSH_HTTP_VISUAL_DIR/store.json.",
+    "Write store.json.lock with no pid and an old mtime; POST /requests must succeed and remove the lock.",
+    "Write store.json.lock with the host pid and an old mtime; POST /requests must return 409 store_busy and keep the token.",
+    "Replace the lock with a dangling junction; POST must return 409 within ~6s and keep the path.",
+    "Replace the lock with a directory; POST and sync export must return 409/store_error and keep the path.",
+    "Run sync export with a dead lock (exit 0, lock removed) and with a live lock (exit 2, token kept).",
+    "Move the lock to a quarantine path during release or while the owner is writing; mutation must return 409 and leave no quarantine.",
+    "Run two concurrent CLI exports against a legacy store; both must be byte-identical and the ids persisted.",
+    "Health must report 0.14.21 with clientBuilt true."
+  ]
+}

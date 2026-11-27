@@ -17,6 +17,7 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  readdirSync,
   renameSync,
   statSync,
   unlinkSync,
@@ -24,7 +25,7 @@ import {
   promises as fsp,
 } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import {
   clone,
@@ -1431,6 +1432,7 @@ function writeAtomicSync(file, text) {
   } finally {
     closeSync(fd)
   }
+  assertActiveLockOwned()
   renameSync(tmp, file)
   try {
     chmodBestEffort(file)
@@ -1450,6 +1452,7 @@ async function writeAtomic(file, text) {
     } finally {
       await handle.close()
     }
+    assertActiveLockOwned()
     await fsp.rename(tmp, file)
     chmodBestEffort(file)
   } catch (error) {
@@ -1479,12 +1482,22 @@ const listeners = new Set()
 let writeChain = Promise.resolve()
 let activeLock = null
 let lockLstat = lstatSync
+let lockRead = readFileSync
 let beforeTakeoverHook = null
 let beforeReleaseRenameHook = null
 const LOCK_RETRY_MS = 50
 const LOCK_TIMEOUT_MS = 5000
 const LOCK_STALE_MS = 30000
 const LOCK_HEARTBEAT_MS = 10000
+
+// A takeover can move a lock aside while the owner is still writing. The
+// final pre-rename check narrows that window: if another writer now owns the
+// path, this process must not overwrite its revision.
+function assertActiveLockOwned() {
+  if (activeLock !== null && !ownsLock(activeLock.file, activeLock.token)) {
+    throw new StoreError('store_busy', 'store 锁已被另一个进程接管，请重试', 409)
+  }
+}
 
 function fileMtime(file) {
   try {
@@ -1520,12 +1533,21 @@ function sleep(ms) {
 // small file lock and reloads the store after acquiring it. The lock carries a
 // token so a process can only release its own lock; a crashed writer is
 // recovered by the stale timeout instead of blocking the store forever.
-function readLock(file) {
+// readable=false means the lock content could not be inspected at all (for
+// example EACCES). Such a lock may still belong to a live writer, so it is
+// never treated as stale; readable=true covers empty or invalid JSON left by a
+// crashed writer, which can be recovered after the stale timeout.
+function inspectLock(file) {
   try {
-    return JSON.parse(readFileSync(file, 'utf8'))
-  } catch {
-    return null
+    return { parsed: JSON.parse(lockRead(file, 'utf8')), readable: true }
+  } catch (error) {
+    if (error instanceof SyntaxError) return { parsed: null, readable: true }
+    return { parsed: null, readable: false }
   }
+}
+
+function readLock(file) {
+  return inspectLock(file).parsed
 }
 
 function ownsLock(file, token) {
@@ -1550,7 +1572,8 @@ function lockSnapshot(file) {
   } catch {
     /* an unreadable lock has no trustworthy inode or age */
   }
-  const parsed = readLock(file)
+  const inspected = inspectLock(file)
+  const parsed = inspected.parsed
   const pid = Number(parsed && parsed.pid)
   const age = stat ? Date.now() - stat.mtimeMs : Number.POSITIVE_INFINITY
   const liveOwner = parsed !== null && Number.isInteger(pid) && pid > 0 && isProcessAlive(pid)
@@ -1559,7 +1582,7 @@ function lockSnapshot(file) {
     token: parsed && typeof parsed.token === 'string' ? parsed.token : null,
     ino: stat ? stat.ino : null,
     dev: stat ? stat.dev : null,
-    stale: !directory && !liveOwner && Number.isFinite(age) && age > LOCK_STALE_MS,
+    stale: inspected.readable && !directory && !liveOwner && Number.isFinite(age) && age > LOCK_STALE_MS,
     removable: Boolean(stat) && !directory,
   }
 }
@@ -1592,11 +1615,13 @@ function sameLockSnapshot(snapshot, file) {
   }
   if (snapshot.ino !== null && stat.ino !== null && String(snapshot.ino) !== String(stat.ino)) return false
   if (snapshot.dev !== null && stat.dev !== null && String(snapshot.dev) !== String(stat.dev)) return false
-  if (snapshot.token !== null) {
-    const parsed = readLock(file)
-    return parsed !== null && parsed.token === snapshot.token
-  }
-  return true
+  const inspected = inspectLock(file)
+  const parsed = inspected.parsed
+  if (!inspected.readable) return false
+  if (snapshot.token !== null) return parsed !== null && parsed.token === snapshot.token
+  // The snapshot had no usable token. Accept only the same unreadable-or-tokenless
+  // state; an in-place write of a fresh live token must win and trigger restore.
+  return parsed === null || typeof parsed.token !== 'string'
 }
 
 // A stale lock is moved atomically before it is inspected again. If another
@@ -1661,6 +1686,14 @@ function touchStoreLock(lock) {
   let fd = null
   try {
     fd = openSync(lock.file, 'r+')
+    const current = readFileSync(fd, 'utf8')
+    let currentLock = null
+    try {
+      currentLock = JSON.parse(current)
+    } catch {
+      currentLock = null
+    }
+    if (currentLock === null || currentLock.token !== lock.token) return
     const payload = JSON.stringify({ pid: process.pid, at: Date.now(), token: lock.token }) + '\n'
     writeSync(fd, payload)
     ftruncateSync(fd, Buffer.byteLength(payload, 'utf8'))
@@ -1677,26 +1710,66 @@ function touchStoreLock(lock) {
   }
 }
 
+// A stale takeover may have moved this lock (and a later same-snapshot check
+// may put it back) between release's ownership check and its rename. The token
+// is unique to this writer, so after its work is finished it is safe to remove
+// every artifact still carrying that token; otherwise a restored copy would
+// look like a live owner forever and block the store.
+function removeOwnLockArtifacts(file, token) {
+  try {
+    const parsed = readLock(file)
+    if (parsed !== null && parsed.token === token) unlinkSync(file)
+  } catch {
+    /* best effort */
+  }
+  const dir = dirname(file)
+  const prefix = basename(file) + '.'
+  let names = []
+  try {
+    names = readdirSync(dir)
+  } catch {
+    return
+  }
+  for (const name of names) {
+    if (!name.startsWith(prefix)) continue
+    const candidate = join(dir, name)
+    const parsed = readLock(candidate)
+    if (parsed !== null && parsed.token === token) {
+      try {
+        unlinkSync(candidate)
+      } catch {
+        /* another owner may already have removed it */
+      }
+    }
+  }
+}
+
 function releaseStoreLock(lock) {
   if (lock === null || lock === undefined) return
-  if (!ownsLock(lock.file, lock.token)) return
+  if (!ownsLock(lock.file, lock.token)) {
+    // A stale takeover may have moved this lock aside. Its owner is finished, so
+    // leaving a copy behind would make a later restore look like a live writer.
+    removeOwnLockArtifacts(lock.file, lock.token)
+    return
+  }
   if (beforeReleaseRenameHook) beforeReleaseRenameHook(lock.file, lock.token)
   const quarantine = lock.file + '.release.' + randomUUID()
   try {
     renameSync(lock.file, quarantine)
+    const parsed = readLock(quarantine)
+    if (parsed !== null && parsed.token === lock.token) {
+      try {
+        unlinkSync(quarantine)
+      } catch {
+        restoreQuarantine(lock.file, quarantine)
+      }
+    } else {
+      restoreQuarantine(lock.file, quarantine)
+    }
   } catch {
-    return
+    /* the path may have been moved by a stale takeover */
   }
-  const parsed = readLock(quarantine)
-  if (parsed === null || parsed.token !== lock.token) {
-    restoreQuarantine(lock.file, quarantine)
-    return
-  }
-  try {
-    unlinkSync(quarantine)
-  } catch {
-    restoreQuarantine(lock.file, quarantine)
-  }
+  removeOwnLockArtifacts(lock.file, lock.token)
 }
 
 function sleepSync(ms) {
@@ -1745,9 +1818,11 @@ function withStoreLockSync(work) {
   const held = activeLock !== null && ownsLock(activeLock.file, activeLock.token)
   if (held) return work()
   const lock = acquireStoreLockSync()
+  activeLock = lock
   try {
     return work()
   } finally {
+    if (activeLock === lock) activeLock = null
     releaseStoreLock(lock)
   }
 }
@@ -2064,6 +2139,10 @@ export function appendHistory(store, entry) {
 
 export function setLockLstatForTests(probe) {
   lockLstat = typeof probe === 'function' ? probe : lstatSync
+}
+
+export function setLockReadForTests(probe) {
+  lockRead = typeof probe === 'function' ? probe : readFileSync
 }
 
 export function setLockBeforeTakeoverForTests(hook) {

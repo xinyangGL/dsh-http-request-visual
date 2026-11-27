@@ -1,5 +1,13 @@
 # 路线图
 
+## 0.14.21（已发布）
+
+- [x] release 发现锁已被 takeover 移走时按 token 清理隔离副本，不再复活活锁
+- [x] save 前用 `assertActiveLockOwned()` 拒绝已被接管的旧 writer
+- [x] 同步迁移写回持有 `activeLock` 并受同一 guard 保护
+- [x] `touchStoreLock` 通过已打开 fd 再校验 token
+- [x] 180 用例（自动发现 181）、真实 E2E 35 项；`docs/e2e/0.14.21.json`
+
 ## 0.14.20（已发布）
 
 - [x] 锁 owner pid 存活时即使年龄老也不抢占

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.21 - 2026-11-27
+
+- 修复 0.14.20 stale takeover 的恢复/释放竞态：release 在 ownership 检查后发现锁已被移走时，按 token 清理主路径与 `.stale.*`/`.release.*` 隔离副本，不再让已结束 writer 的副本被恢复成活锁。
+- 新增 `assertActiveLockOwned()`：异步与同步 `writeAtomic*` 在最终 rename 前确认当前进程仍持有锁；锁被接管时旧 writer 返回 409，不再继续写回旧 revision。
+- `withStoreLockSync` 在锁内设置 `activeLock`，同步迁移写回也受同一 guard 保护；`touchStoreLock` 打开 fd 后再次解析并比较 token。
+- 新增 4 个 store 回归：原地写入 live token 的锁被恢复、不可读锁不按 stale 处理、release 清理被 stale takeover 移走的自己的锁、release 清理 owner 写入期间被移走的锁；180 用例（自动发现 181）、真实 E2E 35 项；bundle 269861 / sha256 `859413f109eef4206b9a7b97eb6e6d62bfaa1d09846e71c7d38582c1e8a51e42`；`docs/e2e/0.14.21.json`。
+
 ## 0.14.20 - 2026-11-27
 
 - stale lock 接管改为原子 rename + inode/token 复核：只接管 owner 进程已不存活（或没有 pid）且年龄超过阈值的锁；rename 到隔离路径后再次核对 inode/dev/token，发现已被其他进程替换就放回并继续等待，不再按路径 unlink 别人的新锁。

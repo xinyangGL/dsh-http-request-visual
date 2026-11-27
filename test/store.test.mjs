@@ -1316,6 +1316,96 @@ test('a lock replaced during stale takeover is restored, not deleted', async () 
   }
 })
 
+test('a live lock written in place during stale takeover is restored', async () => {
+  const lock = store.storeFile() + '.lock'
+  rmSync(lock, { force: true })
+  writeFileSync(lock, 'not-json')
+  const past = new Date(Date.now() - 120000)
+  utimesSync(lock, past, past)
+  store.setLockBeforeTakeoverForTests(() => {
+    writeFileSync(lock, JSON.stringify({ pid: process.pid, at: Date.now(), token: 'fresh-live-owner' }))
+  })
+  try {
+    await assert.rejects(store.mutate(() => ({}), { lockTimeoutMs: 0 }), (error) => {
+      assert.equal(error.code, 'store_busy')
+      assert.equal(error.status, 409)
+      return true
+    })
+    assert.equal(JSON.parse(readFileSync(lock, 'utf8')).token, 'fresh-live-owner')
+  } finally {
+    store.setLockBeforeTakeoverForTests(null)
+    rmSync(lock, { force: true })
+  }
+})
+
+test('an unreadable lock is not treated as stale', async () => {
+  const lock = store.storeFile() + '.lock'
+  rmSync(lock, { force: true })
+  writeFileSync(lock, JSON.stringify({ at: Date.now() - 120000, token: 'hidden-owner' }))
+  const past = new Date(Date.now() - 120000)
+  utimesSync(lock, past, past)
+  store.setLockReadForTests(() => {
+    const error = new Error('lock content denied')
+    error.code = 'EACCES'
+    throw error
+  })
+  try {
+    await assert.rejects(store.mutate(() => ({}), { lockTimeoutMs: 0 }), (error) => {
+      assert.equal(error.code, 'store_busy')
+      assert.equal(error.status, 409)
+      return true
+    })
+    assert.equal(existsSync(lock), true)
+  } finally {
+    store.setLockReadForTests(null)
+    rmSync(lock, { force: true })
+  }
+})
+
+test('release removes its own lock moved aside by a stale takeover', async () => {
+  const lock = store.storeFile() + '.lock'
+  const moved = lock + '.stale.test'
+  rmSync(lock, { force: true })
+  rmSync(moved, { force: true })
+  store.setLockBeforeReleaseForTests(() => {
+    renameSync(lock, moved)
+  })
+  try {
+    await store.mutate((draft) => draft, { lockTimeoutMs: 0 })
+    assert.equal(existsSync(lock), false)
+    assert.equal(existsSync(moved), false)
+  } finally {
+    store.setLockBeforeReleaseForTests(null)
+    rmSync(lock, { force: true })
+    rmSync(moved, { force: true })
+  }
+})
+
+test('release removes a lock moved aside while its owner was writing', async () => {
+  const lock = store.storeFile() + '.lock'
+  const moved = lock + '.stale.test'
+  rmSync(lock, { force: true })
+  rmSync(moved, { force: true })
+  try {
+    // The lock disappears mid-write: release must still clean up the artifact
+    // carrying this writer's token, otherwise a later stale-takeover restore can
+    // resurrect it as a live lock that no API can clear.
+    await assert.rejects(store.mutate((draft) => {
+      renameSync(lock, moved)
+      return draft
+    }, { lockTimeoutMs: 0 }), (error) => {
+      assert.equal(error.code, 'store_busy')
+      assert.equal(error.status, 409)
+      return true
+    })
+    assert.equal(existsSync(lock), false)
+    assert.equal(existsSync(moved), false)
+  } finally {
+    rmSync(lock, { force: true })
+    rmSync(moved, { force: true })
+  }
+})
+
 test('release does not delete a lock replaced after the ownership check', async () => {
   const lock = store.storeFile() + '.lock'
   rmSync(lock, { recursive: true, force: true })
