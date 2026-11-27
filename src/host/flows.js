@@ -98,6 +98,15 @@ export async function createFlow(options) {
   return mutate((draft) => {
     const payload = isObject(input) ? input : {}
     const flow = normalizeFlow({ ...payload, projectId: project.id, id: undefined })
+    const extraSensitive = sensitiveHeadersFor(draft, project.id)
+    flow.steps.forEach((step, index) => {
+      const masked = findMaskedAssertion(step.assertions, extraSensitive)
+      if (masked < 0) return
+      throw new StoreError('masked_value_unresolved', '断言仍含掩码值 ***，无法从掩码还原；请重新填写完整值', 409, {
+        field: 'steps[' + index + '].assertions',
+        index: masked,
+      })
+    })
     flow.name = uniqueFlowName(draft, project.id, flow.name)
     flow.steps = flow.steps.slice(0, MAX_STEPS)
     draft.flows.push(flow)

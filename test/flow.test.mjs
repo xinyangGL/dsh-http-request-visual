@@ -426,6 +426,38 @@ test('flow runs mask project custom sensitive response headers', async () => {
   await service.updateProjectSettings(project.id, { sensitiveHeaders: [] })
 })
 
+test('flow step assertions restore by id when a duplicate is deleted and appended', async () => {
+  const created = await flows.createFlow({
+    projectRef: project.id,
+    input: {
+      name: '重复断言流程回写',
+      steps: [{
+        requestId: tokenRequest.id,
+        assertions: [
+          { type: 'header', header: 'Authorization', op: 'eq', expected: 'flow-one' },
+          { type: 'header', header: 'Authorization', op: 'eq', expected: 'flow-two' },
+        ],
+      }],
+    },
+  })
+  const step = created.flow.steps[0]
+  assert.deepEqual(step.assertions.map((item) => item.expected), ['***', '***'])
+  const updated = await flows.updateFlow(created.flow.id, {
+    baseRev: created.flow.rev,
+    steps: [{
+      id: step.id,
+      requestId: tokenRequest.id,
+      assertions: [
+        step.assertions[1],
+        { type: 'header', header: 'Authorization', op: 'eq', expected: 'flow-three' },
+      ],
+    }],
+  })
+  assert.deepEqual(updated.flow.steps[0].assertions.map((item) => item.expected), ['***', '***'])
+  const raw = store.loadStore({ reload: true }).flows.find((item) => item.id === created.flow.id)
+  assert.deepEqual(raw.steps[0].assertions.map((item) => item.expected), ['flow-two', 'flow-three'])
+})
+
 test('a flow run carries cookies from one step to the next', async () => {
   const before = seen.whoami.length
   const created = await flows.createFlow({

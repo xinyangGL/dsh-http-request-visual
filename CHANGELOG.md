@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.13 - 2026-11-27
+
+- 每条断言在归一化时获得稳定 `id`（由 `type`/`op`/`expected`/`path`/`header`/`enabled` 的存储原值生成 16 位指纹，不含 secret）；掩码回写优先按 `id` 匹配，其次才回退到旧库的“完整目标序列 + 位置”，删除同目标一条再新增同目标一条、或重排同目标断言时不会再把被删条目的 secret 写进剩余断言。
+- 新增但仍为 `***` 的同目标断言无法继承旧 secret，保留 `***` 并返回 409 `masked_value_unresolved`（`details.field` 指向断言或套件/流程步骤）；`createRequest`/`createCase`/`createSuite`/`createFlow` 也拒绝持久化无法还原的 `***`。
+- 回归与证据：161 个测试（自动发现 162）、真实 E2E 21 项；bundle 269861 bytes / sha256 `bf861db6d1f77efdd6d24b8a5186bb94289c88acac8c5b6ece1bb477e633c997`；`docs/e2e/0.14.13.json`。
+
 ## 0.14.12 - 2026-11-27
 
 - 掩码断言回写的位置判断改为要求整段 `type`/`op`/`path`/`header` 目标序列一致：等长的“删除一条 + 新增一条”不再沿用旧索引，重复目标保留 `***` 并返回 409 `masked_value_unresolved`，不会把被删条目的 secret 写进剩余断言。

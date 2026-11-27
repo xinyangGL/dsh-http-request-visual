@@ -685,6 +685,7 @@ export async function createRequest(options) {
       projectId: project.id,
       ownerSessionId: sessionId || '',
     })
+    rejectMaskedAssertions(request.assertions, extraSensitive)
     const maskedParam = (request.params || []).find((row) => isObject(row)
       && isSensitiveName(row.key, extraSensitive)
       && str(row.value, '').includes('***'))
@@ -1280,6 +1281,7 @@ export async function createCase(options) {
   return mutate((draft) => {
     const project = resolveProjectForWrite(draft, projectRef, cwd)
     const item = normalizeCase({ ...input, projectId: project.id })
+    rejectMaskedAssertions(item.assertions, sensitiveHeadersFor(draft, project.id))
     assertCaseKey(draft, project.id, item.key, null)
     if (item.requestId === null || item.requestId === '') {
       throw new StoreError('request_id_required', '用例必须引用一个已保存请求（requestId）', 400)
@@ -1416,6 +1418,8 @@ export async function createSuite(options) {
   return mutate((draft) => {
     const project = resolveProjectForWrite(draft, projectRef, cwd)
     const item = normalizeSuite({ ...input, projectId: project.id })
+    const extraSensitive = sensitiveHeadersFor(draft, project.id)
+    item.steps.forEach((step, index) => rejectMaskedAssertions(step.assertions, extraSensitive, 'steps[' + index + '].assertions'))
     assertSuiteKey(draft, project.id, item.key, null)
     validateSuiteSteps(draft, item.steps, project.id)
     draft.suites.push(item)

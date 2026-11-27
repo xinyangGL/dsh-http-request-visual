@@ -265,6 +265,8 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 
 0.14.12 起 request/case/suite/flow 的掩码断言回写不再只比较数组长度：只有整段 `type`/`op`/`path`/`header` 目标序列逐项一致时才按位置还原。等长的“删除一条 + 新增一条”会因目标序列变化而改走唯一 target 匹配；重复 target 保留 `***` 并返回 409 `masked_value_unresolved`。纯删除、重排与仅追加同目标断言也无法唯一匹配，需要重新填写该值。
 
+0.14.13 起每个断言带稳定 `id`（基于存储原值的 16 位指纹，不含 secret）；掩码回写优先按 `id` 还原，删除同目标一条再追加同目标一条、或重排重复目标断言不再串值，旧库无 `id` 时仍按完整目标序列加位置回退。新增但仍为 `***` 的同目标断言返回 409 `masked_value_unresolved`；`createRequest`/`createCase`/`createSuite`/`createFlow` 也拒绝持久化无法还原的 `***`。
+
 ## CLI：dsh-http-visual-run-suite
 
 headless 运行套件，读取同一个 store（可用 `DSH_HTTP_VISUAL_DIR` / `DSH_HOME` 指向其他数据目录）：

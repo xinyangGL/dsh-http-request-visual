@@ -407,7 +407,7 @@ test('duplicate assertion targets restore by position and never cross-write', as
   assert.deepEqual(raw.assertions.map((item) => item.op), ['eq', 'contains'])
 })
 
-test('deleting one of two same-target masked assertions is rejected', async () => {
+test('deleting one of two same-target masked assertions keeps the survivor', async () => {
   const current = store.loadStore({ reload: true })
   const project = current.projects[0]
   const created = await service.createRequest({
@@ -422,18 +422,17 @@ test('deleting one of two same-target masked assertions is rejected', async () =
     },
   })
   assert.deepEqual(created.request.assertions.map((item) => item.expected), ['***', '***'])
-  await assert.rejects(
-    service.updateRequest(created.request.id, {
-      assertions: [created.request.assertions[1]],
-      baseRev: created.request.rev,
-    }),
-    (err) => err.code === 'masked_value_unresolved' && err.status === 409 && err.details.field === 'assertions',
-  )
+  assert.equal(new Set(created.request.assertions.map((item) => item.id)).size, 2)
+  const updated = await service.updateRequest(created.request.id, {
+    assertions: [created.request.assertions[1]],
+    baseRev: created.request.rev,
+  })
+  assert.deepEqual(updated.request.assertions.map((item) => item.expected), ['***'])
   const raw = store.loadStore({ reload: true }).requests.find((item) => item.id === created.request.id)
-  assert.deepEqual(raw.assertions.map((item) => item.expected), ['Bearer one', 'Bearer two'])
+  assert.deepEqual(raw.assertions.map((item) => item.expected), ['Bearer two'])
 })
 
-test('replacing one duplicate assertion while appending another is rejected', async () => {
+test('deleting a duplicate assertion while appending a different target preserves both', async () => {
   const current = store.loadStore({ reload: true })
   const project = current.projects[0]
   const created = await service.createRequest({
@@ -447,15 +446,148 @@ test('replacing one duplicate assertion while appending another is rejected', as
       ],
     },
   })
+  const updated = await service.updateRequest(created.request.id, {
+    assertions: [created.request.assertions[1], { type: 'status', op: 'eq', expected: '200' }],
+    baseRev: created.request.rev,
+  })
+  assert.deepEqual(updated.request.assertions.map((item) => item.expected), ['***', '200'])
+  const raw = store.loadStore({ reload: true }).requests.find((item) => item.id === created.request.id)
+  assert.deepEqual(raw.assertions.map((item) => item.expected), ['Bearer two', '200'])
+  assert.deepEqual(raw.assertions.map((item) => item.type), ['header', 'status'])
+})
+
+test('appending a same-target assertion neither inherits nor steals the deleted secret', async () => {
+  const current = store.loadStore({ reload: true })
+  const project = current.projects[0]
+  const created = await service.createRequest({
+    projectRef: project.id,
+    input: {
+      name: '同目标断言追加',
+      url: 'https://example.com/secure',
+      assertions: [
+        { type: 'header', header: 'Authorization', op: 'eq', expected: 'Bearer one' },
+        { type: 'header', header: 'Authorization', op: 'eq', expected: 'Bearer two' },
+      ],
+    },
+  })
+  const updated = await service.updateRequest(created.request.id, {
+    assertions: [
+      created.request.assertions[1],
+      { type: 'header', header: 'Authorization', op: 'eq', expected: 'Bearer three' },
+    ],
+    baseRev: created.request.rev,
+  })
+  assert.deepEqual(updated.request.assertions.map((item) => item.expected), ['***', '***'])
+  const raw = store.loadStore({ reload: true }).requests.find((item) => item.id === created.request.id)
+  assert.deepEqual(raw.assertions.map((item) => item.expected), ['Bearer two', 'Bearer three'])
+  assert.equal(new Set(raw.assertions.map((item) => item.id)).size, 2)
+})
+
+test('a new same-target assertion that is still masked cannot inherit a stored secret', async () => {
+  const current = store.loadStore({ reload: true })
+  const project = current.projects[0]
+  const created = await service.createRequest({
+    projectRef: project.id,
+    input: {
+      name: '同目标掩码追加',
+      url: 'https://example.com/secure',
+      assertions: [
+        { type: 'header', header: 'Authorization', op: 'eq', expected: 'Bearer one' },
+        { type: 'header', header: 'Authorization', op: 'eq', expected: 'Bearer two' },
+      ],
+    },
+  })
   await assert.rejects(
     service.updateRequest(created.request.id, {
-      assertions: [created.request.assertions[1], { type: 'status', op: 'eq', expected: '200' }],
+      assertions: [
+        created.request.assertions[1],
+        { type: 'header', header: 'Authorization', op: 'eq', expected: '***' },
+      ],
       baseRev: created.request.rev,
     }),
     (err) => err.code === 'masked_value_unresolved' && err.status === 409 && err.details.field === 'assertions',
   )
   const raw = store.loadStore({ reload: true }).requests.find((item) => item.id === created.request.id)
   assert.deepEqual(raw.assertions.map((item) => item.expected), ['Bearer one', 'Bearer two'])
+})
+
+test('create paths reject an unresolved masked assertion', async () => {
+  const current = store.loadStore({ reload: true })
+  const project = current.projects[0]
+  await assert.rejects(
+    service.createRequest({
+      projectRef: project.id,
+      input: {
+        name: '创建时掩码断言',
+        url: 'https://example.com/secure',
+        assertions: [{ type: 'header', header: 'Authorization', op: 'eq', expected: '***' }],
+      },
+    }),
+    (err) => err.code === 'masked_value_unresolved' && err.status === 409 && err.details.field === 'assertions',
+  )
+})
+
+test('case and suite assertions restore by id when a duplicate is deleted and appended', async () => {
+  const current = store.loadStore({ reload: true })
+  const project = current.projects[0]
+  const request = await service.createRequest({
+    projectRef: project.id,
+    input: { name: '断言容器引用', url: 'https://example.com/secure' },
+  })
+  const testCase = await service.createCase({
+    projectRef: project.id,
+    input: {
+      name: '重复断言用例',
+      requestId: request.request.id,
+      assertions: [
+        { type: 'header', header: 'Authorization', op: 'eq', expected: 'case-one' },
+        { type: 'header', header: 'Authorization', op: 'eq', expected: 'case-two' },
+      ],
+    },
+  })
+  assert.deepEqual(testCase.case.assertions.map((item) => item.expected), ['***', '***'])
+  const updatedCase = await service.updateCase(testCase.case.id, {
+    baseRev: testCase.case.rev,
+    assertions: [
+      testCase.case.assertions[1],
+      { type: 'header', header: 'Authorization', op: 'eq', expected: 'case-three' },
+    ],
+  })
+  assert.deepEqual(updatedCase.case.assertions.map((item) => item.expected), ['***', '***'])
+  const rawCase = store.loadStore({ reload: true }).cases.find((item) => item.id === testCase.case.id)
+  assert.deepEqual(rawCase.assertions.map((item) => item.expected), ['case-two', 'case-three'])
+
+  const suite = await service.createSuite({
+    projectRef: project.id,
+    input: {
+      name: '重复断言套件',
+      steps: [{
+        requestId: request.request.id,
+        name: '唯一步骤',
+        assertions: [
+          { type: 'header', header: 'Authorization', op: 'eq', expected: 'suite-one' },
+          { type: 'header', header: 'Authorization', op: 'eq', expected: 'suite-two' },
+        ],
+      }],
+    },
+  })
+  const publicStep = suite.suite.steps[0]
+  assert.deepEqual(publicStep.assertions.map((item) => item.expected), ['***', '***'])
+  const updatedSuite = await service.updateSuite(suite.suite.id, {
+    baseRev: suite.suite.rev,
+    steps: [{
+      id: publicStep.id,
+      requestId: request.request.id,
+      name: publicStep.name,
+      assertions: [
+        publicStep.assertions[1],
+        { type: 'header', header: 'Authorization', op: 'eq', expected: 'suite-three' },
+      ],
+    }],
+  })
+  assert.deepEqual(updatedSuite.suite.steps[0].assertions.map((item) => item.expected), ['***', '***'])
+  const rawSuite = store.loadStore({ reload: true }).suites.find((item) => item.id === suite.suite.id)
+  assert.deepEqual(rawSuite.steps[0].assertions.map((item) => item.expected), ['suite-two', 'suite-three'])
 })
 
 test('masked URL round-trip restores the stored credential', async () => {

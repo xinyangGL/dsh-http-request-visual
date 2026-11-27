@@ -1,0 +1,168 @@
+{
+  "version": "0.14.13",
+  "generatedAt": "2026-11-27T02:03:55.542Z",
+  "bundle": {
+    "path": "client.js",
+    "bytes": 269861,
+    "sha256": "bf861db6d1f77efdd6d24b8a5186bb94289c88acac8c5b6ece1bb477e633c997"
+  },
+  "tests": {
+    "files": 12,
+    "cases": 161,
+    "passed": 161,
+    "failed": 0,
+    "durationMs": 7414.2822,
+    "autoDiscoveryCases": 162,
+    "command": "node --test test/*.test.mjs"
+  },
+  "smoke": {
+    "tools": 8,
+    "routes": 1,
+    "command": "node test/smoke.mjs"
+  },
+  "host": {
+    "version": "0.14.13",
+    "baseUrl": "http://127.0.0.1:60997",
+    "profile": "http-visual-e2e",
+    "revision": 617,
+    "finalRevision": 625,
+    "storeBytes": 728618,
+    "projects": 19,
+    "history": 102
+  },
+  "demo": {
+    "projectId": "p_046bf4e0d2d68ed5",
+    "environmentId": null,
+    "targetBaseUrl": "http://127.0.0.1:28316"
+  },
+  "evidence": {
+    "deleteRequestId": "r_003068e07dc053d4",
+    "appendRequestId": "r_df1323cae414c1c3",
+    "caseId": "c_acaad9de25b865d6",
+    "workspaceFormatVersion": 2,
+    "workspaceDigest": "f4d0e8d6ec8ee3b7a2c90b05c4a75b9839b75b32dc129678f227053ed0d0b7b9",
+    "workspaceBytes": 3845,
+    "storeBytes": 728618
+  },
+  "screenshots": [
+    {
+      "path": "docs/marketplace-live-0140.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 101810,
+      "sha256": "eb903c6d48b2d6ad98dcff9a6b23b8236d8b7017ac6014fdd4b04a1830ff4702",
+      "note": "0.14.0 panel reused; 0.14.13 changes are backend assertion id restore only, visual unchanged"
+    },
+    {
+      "path": "docs/marketplace-live-0130-active.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 25914,
+      "sha256": "216271558674a7d67f85a2c663a54a700df039c3e76f5cab2b090db85e34c9fd",
+      "note": "live run panel reused"
+    }
+  ],
+  "checkCount": 21,
+  "checksPassed": 21,
+  "checks": [
+    {
+      "id": "tokenParsed",
+      "pass": true
+    },
+    {
+      "id": "health",
+      "pass": true
+    },
+    {
+      "id": "projectCreated",
+      "pass": true
+    },
+    {
+      "id": "deleteRequestCreated",
+      "pass": true
+    },
+    {
+      "id": "deleteOneAccepted",
+      "pass": true
+    },
+    {
+      "id": "appendRequestCreated",
+      "pass": true
+    },
+    {
+      "id": "sameTargetAppendAccepted",
+      "pass": true
+    },
+    {
+      "id": "sameTargetAppendNoDeletedSecret",
+      "pass": true
+    },
+    {
+      "id": "sameTargetAppendIdsStable",
+      "pass": true
+    },
+    {
+      "id": "publicMasked",
+      "pass": true
+    },
+    {
+      "id": "publicNoSecrets",
+      "pass": true
+    },
+    {
+      "id": "sameTargetMaskedAppendRejected",
+      "pass": true
+    },
+    {
+      "id": "maskedAppendKeptRaw",
+      "pass": true
+    },
+    {
+      "id": "idsStableAcrossReload",
+      "pass": true
+    },
+    {
+      "id": "reorderAccepted",
+      "pass": true
+    },
+    {
+      "id": "caseCreated",
+      "pass": true
+    },
+    {
+      "id": "caseSameTargetAppendAccepted",
+      "pass": true
+    },
+    {
+      "id": "caseMaskedAppendRejected",
+      "pass": true
+    },
+    {
+      "id": "caseListNoSecrets",
+      "pass": true
+    },
+    {
+      "id": "exportOk",
+      "pass": true
+    },
+    {
+      "id": "exportDigest",
+      "pass": true
+    }
+  ],
+  "unitChecks": [
+    "assertions normalize with a stable id and restore by id after a duplicate delete plus append",
+    "appending a same-target assertion neither inherits nor steals the deleted secret",
+    "a new same-target assertion that is still masked is rejected with 409",
+    "createRequest/createCase/createSuite/createFlow reject unresolved masked assertions",
+    "case, suite and flow assertions restore by id when a duplicate is deleted and appended",
+    "short encoded secrets and paginationToken remain correctly masked or readable"
+  ],
+  "reproduction": [
+    "npm test",
+    "node build.mjs",
+    "node test/smoke.mjs",
+    "start a host with profile http-visual-e2e and a disposable DSH_HTTP_VISUAL_DIR; POST /projects with a disposable cwd; POST /requests with two Authorization eq assertions; PATCH [second masked assertion, Authorization eq Bearer three] and expect 200 with raw [Bearer two, Bearer three]; PATCH a still-masked new same-target assertion and expect 409 masked_value_unresolved",
+    "GET /workspace/export?projectId=... and confirm the workspace digest"
+  ]
+}

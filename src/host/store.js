@@ -146,6 +146,24 @@ export function normalizeAuth(input) {
   }
 }
 
+// Assertions need an identity that survives masking: two probes of the same
+// header are legal, so position alone cannot tell a deletion from an edit.
+// The fingerprint is deterministic for stored rows without an id, which keeps
+// ids stable across reloads until the next mutation persists them.
+function assertionFingerprint(assertion) {
+  return 'a_' + createHash('sha256')
+    .update(JSON.stringify([
+      assertion.type,
+      assertion.op,
+      assertion.expected,
+      assertion.path,
+      assertion.header,
+      assertion.enabled,
+    ]))
+    .digest('hex')
+    .slice(0, 16)
+}
+
 export function normalizeAssertions(input) {
   if (!Array.isArray(input)) return []
   const out = []
@@ -157,6 +175,7 @@ export function normalizeAssertions(input) {
     // load so upgrading does not turn a saved assertion into an invalid one.
     const op = item.type === 'time' && rawOp === 'eq' ? 'lte' : rawOp
     const assertion = {
+      id: str(item.id, ''),
       type: item.type,
       op,
       expected: item.expected === undefined ? '' : String(item.expected),
@@ -164,6 +183,7 @@ export function normalizeAssertions(input) {
       header: str(item.header, ''),
       enabled: item.enabled !== false,
     }
+    if (assertion.id === '') assertion.id = assertionFingerprint(assertion)
     out.push(assertion)
   }
   return out
@@ -660,22 +680,20 @@ export function restoreMaskedAssertions(incoming, existing, extraSensitive = [])
     && str(left.op, '') === str(right.op, '')
     && str(left.path, '') === str(right.path, '')
     && String(left.header || '').toLowerCase() === String(right.header || '').toLowerCase()
-  // Position can identify an assertion only when the whole target sequence still
-  // matches. A same-length delete+append changes that sequence; restoring by the
-  // old index would move the removed secret into a different assertion.
-  const positional = incoming.length === pool.length
+  // Assertion ids are the only reliable identity once duplicates exist. A
+  // deleted row and a new row with the same target are different assertions;
+  // matching by position or target would copy the removed secret into the new
+  // row. Legacy stores (no ids at all) keep the old positional fallback.
+  const positional = pool.length > 0 && pool.every((item) => str(item.id, '') === '')
+    && incoming.length === pool.length
     && incoming.every((item, index) => sameTarget(item, pool[index]))
   return incoming.map((raw, index) => {
     if (!isObject(raw)) return raw
-    // Duplicate targets (two probes of the same header, for example) cannot be
-    // matched by target alone, or both entries would inherit the first stored
-    // value. Prefer the same array position; fall back to a target only when it
-    // is unique in the stored list.
-    const indexed = positional ? pool[index] : undefined
-    let previous = sameTarget(indexed, raw) ? indexed : undefined
-    if (previous === undefined) {
-      const matches = pool.filter((candidate) => sameTarget(candidate, raw))
-      if (matches.length === 1) previous = matches[0]
+    const rawId = str(raw.id, '')
+    let previous = rawId === '' ? undefined : pool.find((candidate) => isObject(candidate) && str(candidate.id, '') === rawId)
+    if (previous === undefined && positional) {
+      const indexed = pool[index]
+      if (sameTarget(indexed, raw)) previous = indexed
     }
     if (previous === undefined) return raw
     const out = { ...raw }
