@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.18 - 2026-11-27
+
+- stale lock 的探测改用 `lstatSync`，悬空 symlink/junction 现在被视为锁占用而不是读取失败：异步与同步两条获取锁路径都不再在 `stat` 异常时 `continue`，而是按 `age=Infinity` 继续走 stale unlink 或 deadline，最终返回 409 `store_busy`，不再永久自旋或冻结事件循环。
+- `openSync` 除 `EEXIST` 外也把 `EISDIR` 当作锁占用（Windows junction），悬空锁路径保持原样供排查；CLI 导出约 5 秒后 exit 2，宿主 mutation 返回 409。
+- 回归与证据：171 个测试（自动发现 172）、真实 E2E 16 项；bundle 269861 bytes / sha256 `dbca588080650ec1be5aa0d9daff3a869ff3a408000d06cd8d0129fffca90e89`；`docs/e2e/0.14.18.json`。
+
 ## 0.14.17 - 2026-11-27
 
 - v1 legacy store 迁移现在也在跨进程 store 锁内完成：锁内重新检查正式 store，迁移、备份、写回与 id 回填串行执行；两个并发 CLI 导出只迁移一次，不再用空库覆盖 revision。

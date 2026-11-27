@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -1195,6 +1195,29 @@ test('a stale lock that cannot be removed reports store_busy', async () => {
   mkdirSync(lock, { recursive: true })
   const old = new Date(Date.now() - 120000)
   utimesSync(lock, old, old)
+  try {
+    await assert.rejects(store.mutate(() => ({}), { lockTimeoutMs: 0 }), (error) => {
+      assert.equal(error.code, 'store_busy')
+      assert.equal(error.status, 409)
+      return true
+    })
+  } finally {
+    rmSync(lock, { recursive: true, force: true })
+  }
+})
+
+test('a dangling lock link fails closed instead of spinning', async (t) => {
+  const lock = store.storeFile() + '.lock'
+  rmSync(lock, { recursive: true, force: true })
+  try {
+    symlinkSync(join(root, 'missing-lock-target'), lock, 'junction')
+  } catch (error) {
+    if (error.code === 'EPERM' || error.code === 'EACCES' || error.code === 'ENOSYS') {
+      t.skip('symbolic links are unavailable in this environment')
+      return
+    }
+    throw error
+  }
   try {
     await assert.rejects(store.mutate(() => ({}), { lockTimeoutMs: 0 }), (error) => {
       assert.equal(error.code, 'store_busy')

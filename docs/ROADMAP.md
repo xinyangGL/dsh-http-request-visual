@@ -1,5 +1,13 @@
 # 路线图
 
+## 0.14.18（已发布）
+
+- [x] stale lock 的 `stat` 异常不再 `continue`，按 `age=Infinity` 走 stale 或 deadline
+- [x] `lstatSync` 识别悬空 symlink/junction，`EISDIR` 也按锁占用处理
+- [x] 异步 mutation 与同步 CLI 都在约 5 秒后 fail closed，不再永久自旋
+- [x] 锁路径在失败后保留，删除后恢复，v1 迁移与并发导出不回归
+- [x] 171 用例（自动发现 172）、真实 E2E 16 项；`docs/e2e/0.14.18.json`
+
 ## 0.14.17（已发布）
 
 - [x] v1 legacy store 迁移在跨进程 store 锁内完成，并在锁内重新检查正式 store

@@ -12,6 +12,7 @@ import {
   existsSync,
   fsyncSync,
   ftruncateSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -1546,7 +1547,7 @@ async function acquireStoreLock(options = {}) {
       }
       return { file, token }
     } catch (error) {
-      if (!error || error.code !== 'EEXIST') throw error
+      if (!error || (error.code !== 'EEXIST' && error.code !== 'EISDIR')) throw error
       let stale = false
       try {
         const parsed = JSON.parse(readFileSync(file, 'utf8'))
@@ -1558,9 +1559,12 @@ async function acquireStoreLock(options = {}) {
         // unreadable lock is stale; a fresh one is still being initialized.
         let age = Number.POSITIVE_INFINITY
         try {
-          age = Date.now() - statSync(file).mtimeMs
+          // lstat rather than stat: a dangling symlink/junction is still a lock
+          // entry that must age out instead of making this loop spin forever.
+          age = Date.now() - lstatSync(file).mtimeMs
         } catch {
-          continue
+          // An unreadable lock has no trustworthy age. Fall through to the
+          // deadline below; never bypass the timeout from this catch.
         }
         stale = age > LOCK_STALE_MS
       }
@@ -1639,7 +1643,7 @@ function acquireStoreLockSync(options = {}) {
       }
       return { file, token }
     } catch (error) {
-      if (!error || error.code !== 'EEXIST') throw error
+      if (!error || (error.code !== 'EEXIST' && error.code !== 'EISDIR')) throw error
       let stale = false
       try {
         const parsed = JSON.parse(readFileSync(file, 'utf8'))
@@ -1648,9 +1652,12 @@ function acquireStoreLockSync(options = {}) {
       } catch {
         let age = Number.POSITIVE_INFINITY
         try {
-          age = Date.now() - statSync(file).mtimeMs
+          // lstat rather than stat: a dangling symlink/junction is still a lock
+          // entry that must age out instead of making this loop spin forever.
+          age = Date.now() - lstatSync(file).mtimeMs
         } catch {
-          continue
+          // An unreadable lock has no trustworthy age. Fall through to the
+          // deadline below; never bypass the timeout from this catch.
         }
         stale = age > LOCK_STALE_MS
       }
