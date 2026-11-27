@@ -1,0 +1,87 @@
+{
+  "version": "0.14.17",
+  "generatedAt": "2026-11-27T11:15:00.000Z",
+  "bundle": {
+    "bytes": 269861,
+    "sha256": "c56dcab6186414639fa116a8d205ab8b3dc4dd069ece29a318d3c27694c7f7a4"
+  },
+  "tests": {
+    "files": 12,
+    "total": 170,
+    "passed": 170,
+    "failed": 0,
+    "durationMs": 8236.5919,
+    "autoDiscovered": 171
+  },
+  "smoke": {
+    "tools": 8,
+    "webRoutes": 1
+  },
+  "host": {
+    "version": "0.14.17",
+    "baseUrl": "http://127.0.0.1:61001",
+    "profile": "http-visual-e2e",
+    "revision": 0,
+    "finalRevision": 0
+  },
+  "demo": {
+    "projectId": "p_2612cec97886db1f",
+    "targetBaseUrl": null,
+    "workspace": "C:/workspace/.tmp-e2e-01417-legacy-mwyetrei"
+  },
+  "evidence": {
+    "cliDigest": "850a3c23e89df8928a6ead7187a5a9688c0734e5b237f9693eb35a0607088437",
+    "cliBytes": 2038,
+    "recoveredDigest": "7093e308f04987e484141cd926b96bf49e8b88e2941298c71a64cb1625ee6f58",
+    "legacyStoreBytes": 4912,
+    "projectId": "p_2612cec97886db1f",
+    "assertionId": "a_819c8eafc3e2a134",
+    "staleLockMs": 5189
+  },
+  "screenshots": [
+    {
+      "name": "marketplace-live-0140.png",
+      "bytes": 101810,
+      "sha256": "eb903c6d"
+    },
+    {
+      "name": "marketplace-live-0130-active.png",
+      "bytes": 25914,
+      "sha256": "21627155"
+    }
+  ],
+  "checks": {
+    "tokenParsed": true,
+    "healthVersion": true,
+    "clientBuilt": true,
+    "concurrentV1Status": true,
+    "concurrentV1Deterministic": true,
+    "legacyStoreWritten": true,
+    "legacyBackupWritten": true,
+    "legacyLockCleared": true,
+    "legacyMigrated": true,
+    "legacyExportShape": true,
+    "legacyExportNoSecrets": true,
+    "staleLockFailsFast": true,
+    "staleLockErrorCode": true,
+    "staleLockStillPresent": true,
+    "recoveredStatus": true,
+    "assertionIdPersisted": true,
+    "recoveredLockCleared": true
+  },
+  "checkCount": 17,
+  "unitChecks": [
+    "v1 migration takes the store lock and re-reads under it before persisting",
+    "v1 write failure surfaces 503 legacy_migration_failed instead of an empty store",
+    "stale lock that cannot be removed times out with store_busy instead of spinning",
+    "two concurrent CLI exports migrate one v1 store deterministically",
+    "the recovered export persists the same random assertion id"
+  ],
+  "reproduction": [
+    "Place a v1 legacy store at $DSH_HOME/postman-desktop/store.json and no v6 store.",
+    "Run two bin/export-workspace.mjs --out - processes concurrently; both outputs must be identical.",
+    "Create a directory at data/store.json.lock with an old mtime; CLI export must exit 2 within ~6s with store_error.",
+    "Remove the lock directory and run the export again; the assertion id must persist.",
+    "Host health must report 0.14.17 with clientBuilt true."
+  ]
+}

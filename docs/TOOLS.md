@@ -269,6 +269,8 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 
 0.14.16 起旧库断言 `id` 的首次写回在跨进程 store 锁内完成：`loadStore()` 先获取锁，再在锁内重新读取并确认仍缺 `id` 才写回，避免并发 PATCH 或另一个 CLI 导出被整份覆盖、revision 回退；同一进程已持有锁时直接写回。写回失败返回 503 `assertion_id_persist_failed`，不再返回只存在于内存的随机 `id`；锁等待超时沿用 409 `store_busy`。
 
+0.14.17 起 v1 legacy store 迁移也走同一把跨进程锁：锁内重新检查正式 store、迁移并备份，失败返回 503 `legacy_migration_failed`（details 含 `path`/`reason`），不再吞错返回空库；stale lock 文件无法删除时不会无限 `continue`，而是继续等待到 deadline 后返回 409 `store_busy`。两个并发 CLI 导出只迁移一次，输出字节一致。
+
 ## CLI：dsh-http-visual-run-suite
 
 headless 运行套件，读取同一个 store（可用 `DSH_HTTP_VISUAL_DIR` / `DSH_HOME` 指向其他数据目录）：

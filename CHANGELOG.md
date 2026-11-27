@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.17 - 2026-11-27
+
+- v1 legacy store 迁移现在也在跨进程 store 锁内完成：锁内重新检查正式 store，迁移、备份、写回与 id 回填串行执行；两个并发 CLI 导出只迁移一次，不再用空库覆盖 revision。
+- v1 迁移失败不再吞错返回空库：写盘失败返回 503 `legacy_migration_failed`（details 含 path/reason），锁竞争仍为 409 `store_busy`；stale lock 无法 unlink 时不再无限 `continue`，而是继续等待到 deadline 后返回 `store_busy`。
+- 回归与证据：170 个测试（自动发现 171）、真实 E2E 17 项；bundle 269861 bytes / sha256 `c56dcab6186414639fa116a8d205ab8b3dc4dd069ece29a318d3c27694c7f7a4`；`docs/e2e/0.14.17.json`。
+
 ## 0.14.16 - 2026-11-27
 
 - 旧库断言 `id` 的首次写回不再绕过 store 锁：`loadStore()` 发现可编辑资产缺 `id` 时先获取跨进程锁，在锁内重新读取并确认仍缺才写回；并发 PATCH 与另一个 CLI 导出不会在迁移时被整份覆盖或回退 revision。

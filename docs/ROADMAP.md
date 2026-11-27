@@ -1,5 +1,13 @@
 # 路线图
 
+## 0.14.17（已发布）
+
+- [x] v1 legacy store 迁移在跨进程 store 锁内完成，并在锁内重新检查正式 store
+- [x] 两个并发 CLI 导出只迁移一次且输出字节一致
+- [x] 迁移写盘失败 fail closed 为 503 `legacy_migration_failed`，不再返回空库
+- [x] stale lock 无法 unlink 时在 deadline 后返回 409 `store_busy`，不再无限自旋
+- [x] 170 用例（自动发现 171）、真实 E2E 17 项；`docs/e2e/0.14.17.json`
+
 ## 0.14.16（已发布）
 
 - [x] 旧库断言 `id` 写回在跨进程 store 锁内完成

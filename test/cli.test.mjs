@@ -174,6 +174,43 @@ test('export-workspace serializes concurrent legacy assertion id migration', asy
   assert.equal(fs.existsSync(storePath + '.lock'), false)
 })
 
+test('export-workspace serializes concurrent v1 legacy migration', async () => {
+  const legacyRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-http-visual-v1-'))
+  const home = path.join(legacyRoot, 'home')
+  const legacyData = path.join(legacyRoot, 'data')
+  const legacyDir = path.join(home, 'postman-desktop')
+  fs.mkdirSync(legacyDir, { recursive: true })
+  fs.writeFileSync(path.join(legacyDir, 'store.json'), JSON.stringify({
+    version: 1,
+    collections: [{
+      name: '旧集合',
+      requests: [{ name: '旧请求', method: 'GET', url: 'https://legacy.example/api' }],
+    }],
+  }), 'utf8')
+  const run = () => new Promise((resolve) => {
+    execFile(process.execPath, ['bin/export-workspace.mjs', '--out', '-'], {
+      cwd: path.resolve('.'),
+      env: { ...process.env, DSH_HTTP_VISUAL_DIR: legacyData, DSH_HOME: home },
+      encoding: 'utf8',
+      timeout: 60000,
+    }, (error, stdout, stderr) => {
+      resolve({ status: error === null ? 0 : 2, stdout, stderr })
+    })
+  })
+  try {
+    const [first, second] = await Promise.all([run(), run()])
+    assert.equal(first.status, 0, first.stderr)
+    assert.equal(second.status, 0, second.stderr)
+    assert.equal(first.stdout, second.stdout)
+    const persisted = JSON.parse(fs.readFileSync(path.join(legacyData, 'store.json'), 'utf8'))
+    assert.equal(persisted.requests.length, 1)
+    assert.equal(fs.existsSync(path.join(legacyData, 'store.json.lock')), false)
+    assert.equal(fs.existsSync(path.join(legacyData, 'store.json.v1.bak')), true)
+  } finally {
+    fs.rmSync(legacyRoot, { recursive: true, force: true })
+  }
+})
+
 test('export-workspace without a project exits 2 with a usage error', async () => {
   const emptyDir = path.join(root, 'empty-data')
   const result = await new Promise((resolve) => {

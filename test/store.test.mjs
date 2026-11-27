@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -933,6 +933,31 @@ test('legacy v1 store migrates into an unpinned project with backup', () => {
   assert.equal(second.store.projects.length, 1)
 })
 
+test('v1 migration fails closed when the store cannot be written', () => {
+  const blockedRoot = mkdtempSync(join(tmpdir(), 'hrv-v1-blocked-'))
+  process.env.DSH_HOME = join(blockedRoot, 'dsh')
+  process.env.DSH_HTTP_VISUAL_DIR = join(blockedRoot, 'data')
+  const legacyDir = join(blockedRoot, 'dsh', 'postman-desktop')
+  mkdirSync(legacyDir, { recursive: true })
+  writeFileSync(join(legacyDir, 'store.json'), JSON.stringify({ version: 1, collections: [] }), 'utf8')
+  // A file at the data-directory path makes both the lock and the store write fail.
+  writeFileSync(process.env.DSH_HTTP_VISUAL_DIR, 'blocked')
+  store.resetStoreForTests()
+  assert.throws(() => store.loadStore(), (error) => {
+    assert.equal(error.code, 'legacy_migration_failed')
+    assert.equal(error.status, 503)
+    assert.equal(error.details.path, join(legacyDir, 'store.json'))
+    return true
+  })
+  assert.equal(existsSync(store.storeFile()), false)
+  // Removing the blocker lets the same legacy file migrate exactly once.
+  rmSync(process.env.DSH_HTTP_VISUAL_DIR, { force: true })
+  const migrated = store.loadStore()
+  assert.equal(migrated.schemaVersion, store.SCHEMA_VERSION)
+  assert.equal(existsSync(store.storeFile() + '.v1.bak'), true)
+  assert.equal(existsSync(store.storeFile() + '.lock'), false)
+})
+
 test('schema v2 store upgrades to v6 with empty flow state', async () => {
   const v2Root = mkdtempSync(join(tmpdir(), 'hrv-v2-'))
   process.env.DSH_HOME = join(v2Root, 'dsh')
@@ -1162,6 +1187,23 @@ test('project settings clamp capture bytes, headers and retention', async () => 
     retention: { historyDays: 0, maxHistory: 200 },
   })
   store.resetStoreForTests()
+})
+
+test('a stale lock that cannot be removed reports store_busy', async () => {
+  const lock = store.storeFile() + '.lock'
+  rmSync(lock, { recursive: true, force: true })
+  mkdirSync(lock, { recursive: true })
+  const old = new Date(Date.now() - 120000)
+  utimesSync(lock, old, old)
+  try {
+    await assert.rejects(store.mutate(() => ({}), { lockTimeoutMs: 0 }), (error) => {
+      assert.equal(error.code, 'store_busy')
+      assert.equal(error.status, 409)
+      return true
+    })
+  } finally {
+    rmSync(lock, { recursive: true, force: true })
+  }
 })
 
 test('a held store lock reports store_busy with a retry hint', async () => {

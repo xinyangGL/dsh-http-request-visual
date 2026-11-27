@@ -1567,10 +1567,10 @@ async function acquireStoreLock(options = {}) {
       if (stale) {
         try {
           unlinkSync(file)
+          continue
         } catch {
-          /* another process may have removed it first */
+          /* another process may have removed it first, or the lock cannot be removed */
         }
-        continue
       }
       if (Date.now() - started >= timeoutMs) {
         throw new StoreError('store_busy', 'store 正被另一个进程写入，请稍后重试', 409, { retryAfterMs: LOCK_RETRY_MS })
@@ -1657,16 +1657,30 @@ function acquireStoreLockSync(options = {}) {
       if (stale) {
         try {
           unlinkSync(file)
+          continue
         } catch {
-          /* another process may have removed it first */
+          /* another process may have removed it first, or the lock cannot be removed */
         }
-        continue
       }
       if (Date.now() - started >= timeoutMs) {
         throw new StoreError('store_busy', 'store 正被另一个进程写入，请稍后重试', 409, { retryAfterMs: LOCK_RETRY_MS })
       }
       sleepSync(LOCK_RETRY_MS)
     }
+  }
+}
+
+// Serialize a synchronous load-path write with mutate(). A caller that already
+// holds the process lock (mutate) must not lock again; the active token proves
+// that the current process owns it.
+function withStoreLockSync(work) {
+  const held = activeLock !== null && ownsLock(activeLock.file, activeLock.token)
+  if (held) return work()
+  const lock = acquireStoreLockSync()
+  try {
+    return work()
+  } finally {
+    releaseStoreLock(lock)
   }
 }
 
@@ -1684,21 +1698,13 @@ export function loadStore(options = {}) {
     try {
       let { store: next, needsAssertionIds } = readStoreFile(file)
       if (needsAssertionIds) {
-        const held = activeLock !== null && ownsLock(activeLock.file, activeLock.token)
-        if (held) {
-          next = persistAssertionIds(file, next)
-        } else {
-          const lock = acquireStoreLockSync()
-          try {
-            // Another process may have migrated the store while we waited for
-            // the lock. Re-read under the lock so this write cannot resurrect a
-            // stale snapshot, then persist only when ids are still missing.
-            const reread = readStoreFile(file)
-            next = reread.needsAssertionIds ? persistAssertionIds(file, reread.store) : reread.store
-          } finally {
-            releaseStoreLock(lock)
-          }
-        }
+        next = withStoreLockSync(() => {
+          // Another process may have migrated the store while we waited for the
+          // lock. Re-read under the lock so this write cannot resurrect a stale
+          // snapshot, then persist only when ids are still missing.
+          const reread = readStoreFile(file)
+          return reread.needsAssertionIds ? persistAssertionIds(file, reread.store) : reread.store
+        })
       }
       rememberCache(next)
       return cache
@@ -1719,8 +1725,27 @@ export function loadStore(options = {}) {
   const legacy = legacyStoreFile()
   if (existsSync(legacy)) {
     try {
-      const result = migrateLegacy(legacy)
-      if (result.migrated && result.store !== null) {
+      return withStoreLockSync(() => {
+        // Another process may have migrated while this one waited for the lock.
+        if (existsSync(file)) {
+          const existing = readStoreFile(file)
+          const loaded = existing.needsAssertionIds ? persistAssertionIds(file, existing.store) : existing.store
+          rememberCache(loaded)
+          return cache
+        }
+        if (!existsSync(legacy)) {
+          cache = emptyStore()
+          cacheFile = file
+          cacheMtime = 0
+          return cache
+        }
+        const result = migrateLegacy(legacy)
+        if (!result.migrated || result.store === null) {
+          cache = emptyStore()
+          cacheFile = file
+          cacheMtime = 0
+          return cache
+        }
         const backup = storeFile() + '.v1.bak'
         try {
           mkdirSync(dirname(storeFile()), { recursive: true })
@@ -1728,14 +1753,26 @@ export function loadStore(options = {}) {
         } catch {
           noteNotice({ code: 'legacy_backup_failed', message: '无法备份 v1 store' })
         }
+        // Persist under the same lock, then cache only after the write succeeds.
+        // A failed migration must surface as 503 instead of an empty store that
+        // a later mutation could overwrite.
+        persistAssertionIds(file, result.store)
         rememberCache(result.store)
-        persistSync(cache)
         noteNotice({ code: 'migrated_v1', message: '已从发包台 v1 导入数据' })
         return cache
-      }
+      })
     } catch (error) {
+      if (error instanceof StoreError) {
+        lastLoadError = String(error.message)
+        throw error
+      }
       lastLoadError = String(error && error.message ? error.message : error)
-      noteNotice({ code: 'legacy_migration_failed', message: 'v1 迁移失败：' + lastLoadError })
+      throw new StoreError(
+        'legacy_migration_failed',
+        'v1 store 迁移失败，原文件已保留：' + lastLoadError,
+        503,
+        { path: legacy, reason: lastLoadError },
+      )
     }
   }
   cache = emptyStore()
