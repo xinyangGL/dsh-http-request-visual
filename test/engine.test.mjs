@@ -433,6 +433,17 @@ test('results carry an environment trace without secret values', async () => {
       { key: 'token', value: 's3cret', secret: true, enabled: true },
       { key: 'formSecret', value: 'abc+def/ghi=&jkl', secret: true, enabled: true },
     ],
+  }, {
+    id: 'e_short',
+    projectId: 'p_test',
+    name: 'Short env',
+    order: 1,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    rev: 1,
+    variables: [
+      { key: 'shortSecret', value: 'a/b', secret: true, enabled: true },
+    ],
   }]
   const result = await send({
     url: base + '/json?host={{host}}',
@@ -493,6 +504,21 @@ test('results carry an environment trace without secret values', async () => {
     assert.equal(text.includes('abc+def'), false)
     assert.equal(text.includes('abc%2Bdef'), false)
     assert.equal(text.includes('%2Fghi'), false)
+    assert.match(text, /\*\*\*/)
+  }
+
+  // A secret shorter than four characters still has a percent-encoded spelling
+  // that is long enough to leak; the encoding variants must not be skipped.
+  const shortBody = { type: 'urlencoded', urlencoded: [{ key: 'token', value: '{{shortSecret}}' }] }
+  for (const entry of [
+    { url: base + '/echo', options: {} },
+    { url: base + '/error', options: {} },
+    { url: base + '/echo', options: { dryRun: true } },
+  ]) {
+    const preview = await send({ method: 'POST', url: entry.url, body: shortBody }, { store: traced, environmentId: 'e_short', ...entry.options })
+    const text = preview.request.bodyPreview
+    assert.equal(text.includes('a%2Fb'), false)
+    assert.equal(text.includes('a/b'), false)
     assert.match(text, /\*\*\*/)
   }
 })

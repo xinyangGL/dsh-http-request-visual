@@ -655,12 +655,23 @@ export function publicAssertionFailures(value, contexts = [], extraSensitive = [
 export function restoreMaskedAssertions(incoming, existing, extraSensitive = []) {
   if (!Array.isArray(incoming)) return incoming
   const pool = Array.isArray(existing) ? existing : []
-  return incoming.map((raw) => {
+  return incoming.map((raw, index) => {
     if (!isObject(raw)) return raw
-    const previous = pool.find((candidate) => isObject(candidate)
+    const sameTarget = (candidate) => isObject(candidate)
       && str(candidate.type, '') === str(raw.type, '')
+      && str(candidate.op, '') === str(raw.op, '')
       && str(candidate.path, '') === str(raw.path, '')
-      && String(candidate.header || '').toLowerCase() === String(raw.header || '').toLowerCase())
+      && String(candidate.header || '').toLowerCase() === String(raw.header || '').toLowerCase()
+    // Duplicate targets (two probes of the same header, for example) cannot be
+    // matched by target alone, or both entries would inherit the first stored
+    // value. Prefer the same array position; fall back to a target only when it
+    // is unique in the stored list.
+    const indexed = pool[index]
+    let previous = sameTarget(indexed) ? indexed : undefined
+    if (previous === undefined) {
+      const matches = pool.filter(sameTarget)
+      if (matches.length === 1) previous = matches[0]
+    }
     if (previous === undefined) return raw
     const out = { ...raw }
     for (const field of ['expected', 'actual']) {

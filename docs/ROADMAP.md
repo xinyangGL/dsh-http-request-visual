@@ -1,5 +1,13 @@
 # 路线图
 
+## 0.14.10（已发布）
+
+- [x] 掩码断言回写按数组位置与 `type/op/path/header` 还原，同目标多条断言不再交叉覆盖
+- [x] 短 secret 的编码形式（如 `a/b` → `a%2Fb`）在 `dryRun`/成功/失败预览中一并打码
+- [x] `paginationToken` 与既有分页游标一样保持可读，显式 `sensitiveHeaders` 仍优先
+- [x] 无法唯一匹配的掩码断言继续返回 409 `masked_value_unresolved`
+- [x] 154 用例（自动发现 155）；`docs/e2e/0.14.10.json`
+
 ## 0.14.9（已发布）
 
 - [x] `send` 与资产/运行/流程投影的断言 expected/actual 按项目敏感名打码，`failedAssertions` 与 `historyRequest` 不再泄漏

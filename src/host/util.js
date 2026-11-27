@@ -206,6 +206,7 @@ const SENSITIVE_NAME_SUFFIXES = [
 const PAGINATION_NAME_SUFFIXES = [
   'pagetoken',
   'pagingtoken',
+  'paginationtoken',
   'continuationtoken',
   'synctoken',
 ]

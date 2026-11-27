@@ -259,6 +259,8 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 
 0.14.9 起 `send` 的 `result.assertions`、`failure.assertionFailures`、`details.failedAssertions` 与 `error.details.failedAssertions` 都按项目敏感名打码 expected/actual，内部 `historyRequest` 不进入返回；urlencoded 预览同时覆盖原始值与 `encodeURIComponent`/`URLSearchParams` 编码；`/state`、case/suite 列表与 flow list/run/save 投影都带项目敏感头。`pageToken`/`nextPageToken`/`continuationToken`/`syncToken` 作为分页游标保留，显式 `sensitiveHeaders` 仍优先。掩码断言在 request/case/suite/flow 更新时按索引还原原值，无法匹配返回 409 `masked_value_unresolved`。
 
+0.14.10 起掩码断言回写同时匹配数组位置与 `type`/`op`/`path`/`header`，重复目标的多条断言各自还原，不再交叉覆盖；短 secret（如 `a/b`）的 `a%2Fb` 编码变体在三条请求体预览中一并打码；`paginationToken` 与既有分页游标一样保留，显式 `sensitiveHeaders` 仍优先。
+
 ## CLI：dsh-http-visual-run-suite
 
 headless 运行套件，读取同一个 store（可用 `DSH_HTTP_VISUAL_DIR` / `DSH_HOME` 指向其他数据目录）：

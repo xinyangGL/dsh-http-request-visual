@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.10 - 2026-11-26
+
+- 掩码断言回写先按数组位置匹配，并要求 `type`/`op`/`path`/`header` 一致；同一目标的多条断言不再把后一条恢复成第一条，无法唯一匹配仍返回 409 `masked_value_unresolved`。
+- 编码表单预览不再跳过短 secret：`a/b` 这类 3 字符变量也会同时替换原值与 `a%2Fb`，`dryRun`、成功与网络失败三条路径一致。
+- `paginationToken` 与 `pageToken`/`nextPageToken`/`continuationToken`/`syncToken` 一样视为分页游标，URL、历史与导出保持可读；显式 `sensitiveHeaders` 仍优先。
+- 回归与证据：154 个测试（自动发现 155）、真实 E2E 27 项；bundle 269861 bytes / sha256 `879378ce68800794851d44524562612c8c0bea3e43d4ff7802f6a8c75d91f244`；`docs/e2e/0.14.10.json`。
+
 ## 0.14.9 - 2026-11-26
 
 - `http_visual_send` 的 `result.assertions`、`failure.assertionFailures`、`details.failedAssertions` 与 `error.details.failedAssertions` 统一按项目敏感名打码 expected/actual；内部 `historyRequest` 不再进入工具返回或客户端结果。

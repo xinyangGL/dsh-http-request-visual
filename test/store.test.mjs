@@ -382,6 +382,31 @@ test('masked header templates survive a request update round-trip', async () => 
   assert.equal(raw.headers.find((item) => item.key.toLowerCase() === 'x-token').value, 'prefix-{{token}}')
 })
 
+test('duplicate assertion targets restore by position and never cross-write', async () => {
+  const current = store.loadStore({ reload: true })
+  const project = current.projects[0]
+  const created = await service.createRequest({
+    projectRef: project.id,
+    input: {
+      name: '重复断言回写',
+      url: 'https://example.com/secure',
+      assertions: [
+        { type: 'header', header: 'X-Api-Key', op: 'eq', expected: 'key-one' },
+        { type: 'header', header: 'X-Api-Key', op: 'contains', expected: 'key-two' },
+      ],
+    },
+  })
+  assert.deepEqual(created.request.assertions.map((item) => item.expected), ['***', '***'])
+  const updated = await service.updateRequest(created.request.id, {
+    assertions: created.request.assertions,
+    baseRev: created.request.rev,
+  })
+  assert.deepEqual(updated.request.assertions.map((item) => item.expected), ['***', '***'])
+  const raw = store.loadStore({ reload: true }).requests.find((item) => item.id === created.request.id)
+  assert.deepEqual(raw.assertions.map((item) => item.expected), ['key-one', 'key-two'])
+  assert.deepEqual(raw.assertions.map((item) => item.op), ['eq', 'contains'])
+})
+
 test('masked URL round-trip restores the stored credential', async () => {
   const current = store.loadStore({ reload: true })
   const project = current.projects[0]

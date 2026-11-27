@@ -1,0 +1,195 @@
+{
+  "version": "0.14.10",
+  "generatedAt": "2026-11-26T21:22:00.000Z",
+  "bundle": {
+    "path": "client.js",
+    "bytes": 269861,
+    "sha256": "879378ce68800794851d44524562612c8c0bea3e43d4ff7802f6a8c75d91f244"
+  },
+  "tests": {
+    "files": 12,
+    "cases": 154,
+    "passed": 154,
+    "failed": 0,
+    "durationMs": 7038.6698,
+    "autoDiscoveryCases": 155,
+    "command": "node --test test/*.test.mjs"
+  },
+  "smoke": {
+    "tools": 8,
+    "routes": 1,
+    "command": "node test/smoke.mjs"
+  },
+  "host": {
+    "version": "0.14.10",
+    "baseUrl": "http://127.0.0.1:60994",
+    "profile": "http-visual-e2e",
+    "revision": 588,
+    "storeBytes": 681019,
+    "projects": 13,
+    "history": 96,
+    "finalRevision": 598
+  },
+  "demo": {
+    "projectId": "p_84b91a30e7d8598b",
+    "environmentId": null,
+    "targetBaseUrl": "http://127.0.0.1:28313"
+  },
+  "evidence": {
+    "duplicateRequestId": "r_7125b95db2b2284a",
+    "duplicateHistoryId": "h_956f74b581a9e261",
+    "pageRequestId": "r_375accab8ed6ea73",
+    "stateRevision": 598,
+    "sessionId": "session-e2e-01410",
+    "workspaceFormatVersion": 2,
+    "workspaceDigest": "d6384117248c5541bd6bfe2aead6abb0ff439f8a49fd04a21333dec3a26b8645",
+    "workspaceBytes": 3097,
+    "workspaceRequests": 2,
+    "reportMarkdownBytes": 1157,
+    "reportHtmlBytes": 2301,
+    "storeBytes": 697510
+  },
+  "screenshots": [
+    {
+      "path": "docs/marketplace-live-0140.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 101810,
+      "sha256": "eb903c6d48b2d6ad98dcff9a6b23b8236d8b7017ac6014fdd4b04a1830ff4702",
+      "note": "0.14.0 panel reused; 0.14.1-0.14.10 changes are backend scope and redaction, visual unchanged"
+    },
+    {
+      "path": "docs/marketplace-live-0130-active.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 25914,
+      "sha256": "216271558674a7d67f85a2c663a54a700df039c3e76f5cab2b090db85e34c9fd",
+      "note": "live run panel reused"
+    }
+  ],
+  "checkCount": 27,
+  "checksPassed": 27,
+  "checks": [
+    {
+      "id": "targetReady",
+      "pass": true
+    },
+    {
+      "id": "hostToken",
+      "pass": true
+    },
+    {
+      "id": "hostReady",
+      "pass": true
+    },
+    {
+      "id": "healthVersion",
+      "pass": true
+    },
+    {
+      "id": "projectCreated",
+      "pass": true
+    },
+    {
+      "id": "projectSettings",
+      "pass": true
+    },
+    {
+      "id": "shortSecretDryPreviewMasked",
+      "pass": true
+    },
+    {
+      "id": "shortSecretLivePreviewMasked",
+      "pass": true
+    },
+    {
+      "id": "shortSecretFailurePreviewMasked",
+      "pass": true
+    },
+    {
+      "id": "duplicateRequestCreated",
+      "pass": true
+    },
+    {
+      "id": "duplicateAssertionPreviewMasked",
+      "pass": true
+    },
+    {
+      "id": "duplicateAssertionDistinctRestore",
+      "pass": true
+    },
+    {
+      "id": "duplicateAssertionNoRawValues",
+      "pass": true
+    },
+    {
+      "id": "paginationTokenPreserved",
+      "pass": true
+    },
+    {
+      "id": "paginationAccessTokenMasked",
+      "pass": true
+    },
+    {
+      "id": "stateDuplicateAssertionsMasked",
+      "pass": true
+    },
+    {
+      "id": "stateDuplicateHistoryMasked",
+      "pass": true
+    },
+    {
+      "id": "statePaginationPreserved",
+      "pass": true
+    },
+    {
+      "id": "rawDuplicateAssertionsRestored",
+      "pass": true
+    },
+    {
+      "id": "rawPaginationPreserved",
+      "pass": true
+    },
+    {
+      "id": "exportStable",
+      "pass": true
+    },
+    {
+      "id": "exportDuplicateAssertionsMasked",
+      "pass": true
+    },
+    {
+      "id": "exportPaginationPreserved",
+      "pass": true
+    },
+    {
+      "id": "reportRedacted",
+      "pass": true
+    },
+    {
+      "id": "reportHtml",
+      "pass": true
+    },
+    {
+      "id": "cliParity",
+      "pass": true
+    },
+    {
+      "id": "cliHelp",
+      "pass": true
+    }
+  ],
+  "unitChecks": [
+    "short encoded secrets are masked in urlencoded previews for dryRun, success and failure paths",
+    "duplicate assertion targets restore by array position instead of cross-writing the first value",
+    "paginationToken joins pageToken/nextPageToken/continuationToken/syncToken as a readable cursor",
+    "publicRequest and export mask assertion values while retaining URL templates and cursor names",
+    "CLI export stays byte-identical to the HTTP workspace export"
+  ],
+  "reproduction": [
+    "npm test",
+    "node build.mjs",
+    "node test/smoke.mjs",
+    "node bin/export-workspace.mjs --project p_84b91a30e7d8598b --out -"
+  ]
+}

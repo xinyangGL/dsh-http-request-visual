@@ -500,7 +500,7 @@ function encodedSecretVariants(usedSecrets) {
   const out = []
   for (const secret of Array.isArray(usedSecrets) ? usedSecrets : []) {
     const value = str(secret, '')
-    if (value.length < 4) continue
+    if (value === '') continue
     const candidates = [
       encodeURIComponent(value),
       new URLSearchParams([['v', value]]).toString().slice(2),
