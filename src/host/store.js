@@ -12,6 +12,7 @@ import {
   existsSync,
   fsyncSync,
   ftruncateSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -1478,6 +1479,8 @@ const listeners = new Set()
 let writeChain = Promise.resolve()
 let activeLock = null
 let lockLstat = lstatSync
+let beforeTakeoverHook = null
+let beforeReleaseRenameHook = null
 const LOCK_RETRY_MS = 50
 const LOCK_TIMEOUT_MS = 5000
 const LOCK_STALE_MS = 30000
@@ -1530,6 +1533,97 @@ function ownsLock(file, token) {
   return parsed !== null && parsed.token === token
 }
 
+function isProcessAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return Boolean(error && error.code === 'EPERM')
+  }
+}
+
+function lockSnapshot(file) {
+  let stat = null
+  try {
+    stat = lockLstat(file)
+  } catch {
+    /* an unreadable lock has no trustworthy inode or age */
+  }
+  const parsed = readLock(file)
+  const pid = Number(parsed && parsed.pid)
+  const age = stat ? Date.now() - stat.mtimeMs : Number.POSITIVE_INFINITY
+  const liveOwner = parsed !== null && Number.isInteger(pid) && pid > 0 && isProcessAlive(pid)
+  const directory = Boolean(stat && stat.isDirectory())
+  return {
+    token: parsed && typeof parsed.token === 'string' ? parsed.token : null,
+    ino: stat ? stat.ino : null,
+    dev: stat ? stat.dev : null,
+    stale: !directory && !liveOwner && Number.isFinite(age) && age > LOCK_STALE_MS,
+    removable: Boolean(stat) && !directory,
+  }
+}
+
+function restoreQuarantine(file, quarantine) {
+  if (existsSync(file)) return
+  try {
+    linkSync(quarantine, file)
+  } catch {
+    try {
+      if (!existsSync(file)) renameSync(quarantine, file)
+      else return
+    } catch {
+      return
+    }
+  }
+  try {
+    unlinkSync(quarantine)
+  } catch {
+    /* the restored path is authoritative; an extra quarantine is harmless */
+  }
+}
+
+function sameLockSnapshot(snapshot, file) {
+  let stat = null
+  try {
+    stat = lockLstat(file)
+  } catch {
+    return false
+  }
+  if (snapshot.ino !== null && stat.ino !== null && String(snapshot.ino) !== String(stat.ino)) return false
+  if (snapshot.dev !== null && stat.dev !== null && String(snapshot.dev) !== String(stat.dev)) return false
+  if (snapshot.token !== null) {
+    const parsed = readLock(file)
+    return parsed !== null && parsed.token === snapshot.token
+  }
+  return true
+}
+
+// A stale lock is moved atomically before it is inspected again. If another
+// process replaced it between the snapshot and the rename, the moved file no
+// longer matches and is put back; this process then waits instead of deleting
+// a lock that another writer now owns.
+function takeOverStaleLock(file, snapshot) {
+  if (!snapshot.removable) return false
+  const quarantine = file + '.stale.' + randomUUID()
+  try {
+    renameSync(file, quarantine)
+  } catch {
+    return false
+  }
+  if (!sameLockSnapshot(snapshot, quarantine)) {
+    restoreQuarantine(file, quarantine)
+    return false
+  }
+  try {
+    unlinkSync(quarantine)
+    return true
+  } catch {
+    restoreQuarantine(file, quarantine)
+    return false
+  }
+}
+
 async function acquireStoreLock(options = {}) {
   const file = lockFile()
   const token = randomUUID()
@@ -1549,33 +1643,10 @@ async function acquireStoreLock(options = {}) {
       return { file, token }
     } catch (error) {
       if (!error || (error.code !== 'EEXIST' && error.code !== 'EISDIR')) throw error
-      let stale = false
-      try {
-        const parsed = JSON.parse(readFileSync(file, 'utf8'))
-        const at = Number(parsed && parsed.at)
-        stale = Number.isFinite(at) && Date.now() - at > LOCK_STALE_MS
-      } catch {
-        // A writer creates the lock with wx and then writes its JSON in a second
-        // syscall, so a zero-byte file is briefly observable. Only an old,
-        // unreadable lock is stale; a fresh one is still being initialized.
-        let age = Number.POSITIVE_INFINITY
-        try {
-          // lstat rather than stat: a dangling symlink/junction is still a lock
-          // entry that must age out instead of making this loop spin forever.
-          age = Date.now() - lockLstat(file).mtimeMs
-        } catch {
-          // An unreadable lock has no trustworthy age. Fall through to the
-          // deadline below; never bypass the timeout from this catch.
-        }
-        stale = Number.isFinite(age) && age > LOCK_STALE_MS
-      }
-      if (stale) {
-        try {
-          unlinkSync(file)
-          continue
-        } catch {
-          /* another process may have removed it first, or the lock cannot be removed */
-        }
+      const snapshot = lockSnapshot(file)
+      if (snapshot.stale) {
+        if (beforeTakeoverHook) await beforeTakeoverHook(file, snapshot, 'async')
+        if (takeOverStaleLock(file, snapshot)) continue
       }
       if (Date.now() - started >= timeoutMs) {
         throw new StoreError('store_busy', 'store 正被另一个进程写入，请稍后重试', 409, { retryAfterMs: LOCK_RETRY_MS })
@@ -1609,10 +1680,22 @@ function touchStoreLock(lock) {
 function releaseStoreLock(lock) {
   if (lock === null || lock === undefined) return
   if (!ownsLock(lock.file, lock.token)) return
+  if (beforeReleaseRenameHook) beforeReleaseRenameHook(lock.file, lock.token)
+  const quarantine = lock.file + '.release.' + randomUUID()
   try {
-    unlinkSync(lock.file)
+    renameSync(lock.file, quarantine)
   } catch {
-    /* best effort */
+    return
+  }
+  const parsed = readLock(quarantine)
+  if (parsed === null || parsed.token !== lock.token) {
+    restoreQuarantine(lock.file, quarantine)
+    return
+  }
+  try {
+    unlinkSync(quarantine)
+  } catch {
+    restoreQuarantine(lock.file, quarantine)
   }
 }
 
@@ -1645,31 +1728,8 @@ function acquireStoreLockSync(options = {}) {
       return { file, token }
     } catch (error) {
       if (!error || (error.code !== 'EEXIST' && error.code !== 'EISDIR')) throw error
-      let stale = false
-      try {
-        const parsed = JSON.parse(readFileSync(file, 'utf8'))
-        const at = Number(parsed && parsed.at)
-        stale = Number.isFinite(at) && Date.now() - at > LOCK_STALE_MS
-      } catch {
-        let age = Number.POSITIVE_INFINITY
-        try {
-          // lstat rather than stat: a dangling symlink/junction is still a lock
-          // entry that must age out instead of making this loop spin forever.
-          age = Date.now() - lockLstat(file).mtimeMs
-        } catch {
-          // An unreadable lock has no trustworthy age. Fall through to the
-          // deadline below; never bypass the timeout from this catch.
-        }
-        stale = Number.isFinite(age) && age > LOCK_STALE_MS
-      }
-      if (stale) {
-        try {
-          unlinkSync(file)
-          continue
-        } catch {
-          /* another process may have removed it first, or the lock cannot be removed */
-        }
-      }
+      const snapshot = lockSnapshot(file)
+      if (snapshot.stale && takeOverStaleLock(file, snapshot)) continue
       if (Date.now() - started >= timeoutMs) {
         throw new StoreError('store_busy', 'store 正被另一个进程写入，请稍后重试', 409, { retryAfterMs: LOCK_RETRY_MS })
       }
@@ -2004,6 +2064,14 @@ export function appendHistory(store, entry) {
 
 export function setLockLstatForTests(probe) {
   lockLstat = typeof probe === 'function' ? probe : lstatSync
+}
+
+export function setLockBeforeTakeoverForTests(hook) {
+  beforeTakeoverHook = typeof hook === 'function' ? hook : null
+}
+
+export function setLockBeforeReleaseForTests(hook) {
+  beforeReleaseRenameHook = typeof hook === 'function' ? hook : null
 }
 
 export function resetStoreForTests(nextStore) {

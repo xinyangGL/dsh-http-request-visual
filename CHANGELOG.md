@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.20 - 2026-11-27
+
+- stale lock 接管改为原子 rename + inode/token 复核：只接管 owner 进程已不存活（或没有 pid）且年龄超过阈值的锁；rename 到隔离路径后再次核对 inode/dev/token，发现已被其他进程替换就放回并继续等待，不再按路径 unlink 别人的新锁。
+- `releaseStoreLock` 同样先 rename 再核对 token，只有确实是自己的锁才删除；`touchStoreLock` 通过已打开的 fd 复核 token，避免心跳把旧 token 写进新锁。
+- 新增 4 个 store 回归：活但老的锁不被抢占、无主 stale 锁可接管、takeover 期间被替换的锁会恢复、release 的 ownership 检查后替换不会删除新锁；176 用例（自动发现 177）、真实 E2E 22 项；bundle 269861 / sha256 `4ac0a79018280e84e76914fa71d7e144683dfd2bda44380afd86907afc32a115`；`docs/e2e/0.14.20.json`。
+
 ## 0.14.19 - 2026-11-27
 
 - 未知年龄的锁不再按 stale 删除：`lstatSync` 失败时 `age` 保持非有限值，`stale` 只在 `Number.isFinite(age) && age > LOCK_STALE_MS` 时为 true；此时不会 `unlinkSync` 一个可能仍被其他进程持有的锁，而是等待到 deadline 返回 409 `store_busy`。

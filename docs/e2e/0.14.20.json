@@ -1,0 +1,103 @@
+{
+  "version": "0.14.20",
+  "generatedAt": "2026-11-27T04:15:02.655Z",
+  "bundle": {
+    "bytes": 269861,
+    "sha256": "4ac0a79018280e84e76914fa71d7e144683dfd2bda44380afd86907afc32a115"
+  },
+  "tests": {
+    "files": 12,
+    "total": 176,
+    "passed": 176,
+    "failed": 0,
+    "durationMs": 7182.8869,
+    "autoDiscovered": 177
+  },
+  "smoke": {
+    "tools": 8,
+    "webRoutes": 1
+  },
+  "host": {
+    "version": "0.14.20",
+    "baseUrl": "http://127.0.0.1:61003",
+    "profile": "http-visual-e2e",
+    "revision": 0,
+    "finalRevision": 4,
+    "storeBytes": 4130,
+    "projects": 1,
+    "history": 0
+  },
+  "demo": {
+    "projectId": "p_df67b04211039ca2",
+    "targetBaseUrl": null,
+    "workspace": "C:/workspace/.tmp-e2e-01420-data-mwygtr8h"
+  },
+  "evidence": {
+    "projectId": "p_df67b04211039ca2",
+    "requestId": "r_da99bcedc9833d35",
+    "asyncLockMs": 5049,
+    "syncLockMs": 5139,
+    "deadLockMs": 31,
+    "liveLockMs": 5041,
+    "syncTakeoverMs": 140,
+    "cliDigest": "b545fff677d98d5fc099bf9bdfcacebbd2b4ef6dee1eb10529ff5f14cff72b0a",
+    "cliBytes": 1732,
+    "legacyStoreBytes": 2606,
+    "dataWorkspace": "C:/workspace/.tmp-e2e-01420-data-mwygtr8h",
+    "legacyWorkspace": "C:/workspace/.tmp-e2e-01420-legacy-mwygtr8h"
+  },
+  "screenshots": [
+    {
+      "name": "marketplace-live-0140.png",
+      "bytes": 101810,
+      "sha256": "eb903c6d"
+    },
+    {
+      "name": "marketplace-live-0130-active.png",
+      "bytes": 25914,
+      "sha256": "21627155"
+    }
+  ],
+  "checks": {
+    "tokenParsed": true,
+    "healthVersion": true,
+    "clientBuilt": true,
+    "projectCreated": true,
+    "storeLoaded": true,
+    "asyncDeadLockTakenOver": true,
+    "asyncLiveOldLockNotStolen": true,
+    "asyncLiveLockKept": true,
+    "asyncRecoveredAfterLive": true,
+    "asyncLockFailsClosed": true,
+    "asyncLockFailsFast": true,
+    "asyncLockKeptPath": true,
+    "asyncRecovered": true,
+    "syncLockFailsClosed": true,
+    "syncLockStillPresent": true,
+    "syncRecovered": true,
+    "legacyMigrated": true,
+    "legacyExportShape": true,
+    "legacyLockCleared": true,
+    "assertionIdsPersisted": true,
+    "syncDeadLockTakenOver": true,
+    "syncAssertionIdsRestored": true
+  },
+  "checkCount": 22,
+  "unitChecks": [
+    "a live but old lock is not stolen",
+    "an ownerless stale lock is taken over",
+    "a lock replaced during stale takeover is restored, not deleted",
+    "release does not delete a lock replaced after the ownership check",
+    "a held store lock reports store_busy with a retry hint",
+    "an uninspectable lock is not treated as stale"
+  ],
+  "reproduction": [
+    "Seed an empty schema-6 store at $DSH_HTTP_VISUAL_DIR/store.json.",
+    "Write store.json.lock with no pid and an old mtime; POST /requests must succeed and remove the lock.",
+    "Write store.json.lock with the host pid and an old mtime; POST /requests must return 409 store_busy and keep the token.",
+    "Replace the lock with a dangling junction; POST must return 409 within ~6s and keep the path.",
+    "Run two concurrent CLI exports against a v1 legacy store; both must be byte-identical and migrate in the lock.",
+    "Seed a real assertion, delete its id, add a dead lock, and run export-workspace; it must exit 0, remove the lock, and restore a_ ids.",
+    "Health must report 0.14.20 with clientBuilt true."
+  ]
+}

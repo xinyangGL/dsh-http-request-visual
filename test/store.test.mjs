@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -1248,6 +1248,92 @@ test('an uninspectable lock is not treated as stale', async () => {
   } finally {
     store.setLockLstatForTests(null)
     rmSync(lock, { recursive: true, force: true })
+  }
+})
+
+test('a live but old lock is not stolen', async () => {
+  const lock = store.storeFile() + '.lock'
+  rmSync(lock, { recursive: true, force: true })
+  writeFileSync(lock, JSON.stringify({ pid: process.pid, at: Date.now() - 120000, token: 'live-owner' }))
+  try {
+    await assert.rejects(store.mutate(() => ({}), { lockTimeoutMs: 0 }), (error) => {
+      assert.equal(error.code, 'store_busy')
+      assert.equal(error.status, 409)
+      return true
+    })
+    assert.equal(JSON.parse(readFileSync(lock, 'utf8')).token, 'live-owner')
+  } finally {
+    rmSync(lock, { force: true })
+  }
+})
+
+test('an ownerless stale lock is taken over', async () => {
+  const lock = store.storeFile() + '.lock'
+  rmSync(lock, { recursive: true, force: true })
+  writeFileSync(lock, JSON.stringify({ at: Date.now() - 120000, token: 'dead-owner' }))
+  const past = new Date(Date.now() - 120000)
+  utimesSync(lock, past, past)
+  try {
+    const result = await store.mutate((draft) => draft, { lockTimeoutMs: 0 })
+    assert.equal(typeof result.revision, 'number')
+    assert.equal(existsSync(lock), false)
+  } finally {
+    rmSync(lock, { force: true })
+  }
+})
+
+test('a lock replaced during stale takeover is restored, not deleted', async () => {
+  const lock = store.storeFile() + '.lock'
+  rmSync(lock, { recursive: true, force: true })
+  writeFileSync(lock, JSON.stringify({ at: Date.now() - 120000, token: 'old-owner' }))
+  const past = new Date(Date.now() - 120000)
+  utimesSync(lock, past, past)
+  let releaseTakeover
+  let sawTakeover
+  const gate = new Promise((resolve) => { releaseTakeover = resolve })
+  const entered = new Promise((resolve) => { sawTakeover = resolve })
+  store.setLockBeforeTakeoverForTests(async () => {
+    sawTakeover()
+    await gate
+  })
+  try {
+    const pending = store.mutate((draft) => draft, { lockTimeoutMs: 0 })
+    await entered
+    const replacement = lock + '.replacement'
+    writeFileSync(replacement, JSON.stringify({ pid: process.pid, at: Date.now(), token: 'fresh-owner' }))
+    rmSync(lock, { force: true })
+    renameSync(replacement, lock)
+    releaseTakeover()
+    await assert.rejects(pending, (error) => {
+      assert.equal(error.code, 'store_busy')
+      assert.equal(error.status, 409)
+      return true
+    })
+    assert.equal(JSON.parse(readFileSync(lock, 'utf8')).token, 'fresh-owner')
+  } finally {
+    store.setLockBeforeTakeoverForTests(null)
+    rmSync(lock, { force: true })
+  }
+})
+
+test('release does not delete a lock replaced after the ownership check', async () => {
+  const lock = store.storeFile() + '.lock'
+  rmSync(lock, { recursive: true, force: true })
+  let replaced = false
+  store.setLockBeforeReleaseForTests(() => {
+    const replacement = lock + '.replacement'
+    writeFileSync(replacement, JSON.stringify({ pid: process.pid, at: Date.now(), token: 'release-owner' }))
+    rmSync(lock, { force: true })
+    renameSync(replacement, lock)
+    replaced = true
+  })
+  try {
+    await store.mutate((draft) => draft, { lockTimeoutMs: 0 })
+    assert.equal(replaced, true)
+    assert.equal(JSON.parse(readFileSync(lock, 'utf8')).token, 'release-owner')
+  } finally {
+    store.setLockBeforeReleaseForTests(null)
+    rmSync(lock, { force: true })
   }
 })
 

@@ -1,5 +1,13 @@
 # 路线图
 
+## 0.14.20（已发布）
+
+- [x] 锁 owner pid 存活时即使年龄老也不抢占
+- [x] stale takeover 使用 rename + inode/dev/token 复核
+- [x] release 使用 rename + token 复核，不按路径删别人的锁
+- [x] heartbeat 通过 fd 复核 token
+- [x] 176 用例（自动发现 177）、真实 E2E 22 项；`docs/e2e/0.14.20.json`
+
 ## 0.14.19（已发布）
 
 - [x] `lstatSync` 失败时锁年龄保持未知，不再被当成 stale

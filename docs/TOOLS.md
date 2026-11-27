@@ -275,6 +275,8 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 
 0.14.19 起 `lstatSync` 失败视为锁年龄未知：只有 `Number.isFinite(age) && age > LOCK_STALE_MS` 才允许 unlink，未知年龄不会删除可能仍被持有的锁，而是等待 deadline 返回 409 `store_busy`；`setLockLstatForTests` 提供测试注入。
 
+0.14.20 起 stale takeover 不再按路径 unlink：先确认 owner pid 不存活（或无 pid）且年龄超阈值，再把锁 `renameSync` 到隔离路径，复核 inode/dev/token 后才删除；若期间被替换，恢复新锁并继续等待。`releaseStoreLock` 同样 rename+token 复核；`touchStoreLock` 用已打开的 fd 复核 token。`setLockBeforeTakeoverForTests`/`setLockBeforeReleaseForTests` 仅用于测试注入。
+
 ## CLI：dsh-http-visual-run-suite
 
 headless 运行套件，读取同一个 store（可用 `DSH_HTTP_VISUAL_DIR` / `DSH_HOME` 指向其他数据目录）：
