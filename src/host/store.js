@@ -148,21 +148,8 @@ export function normalizeAuth(input) {
 
 // Assertions need an identity that survives masking: two probes of the same
 // header are legal, so position alone cannot tell a deletion from an edit.
-// The fingerprint is deterministic for stored rows without an id, which keeps
-// ids stable across reloads until the next mutation persists them.
-function assertionFingerprint(assertion) {
-  return 'a_' + createHash('sha256')
-    .update(JSON.stringify([
-      assertion.type,
-      assertion.op,
-      assertion.expected,
-      assertion.path,
-      assertion.header,
-      assertion.enabled,
-    ]))
-    .digest('hex')
-    .slice(0, 16)
-}
+// Fresh ids are random and never derived from the expected value, so a masked
+// projection cannot be used as an offline verifier for a low-entropy secret.
 
 export function normalizeAssertions(input) {
   if (!Array.isArray(input)) return []
@@ -183,7 +170,7 @@ export function normalizeAssertions(input) {
       header: str(item.header, ''),
       enabled: item.enabled !== false,
     }
-    if (assertion.id === '') assertion.id = assertionFingerprint(assertion)
+    if (assertion.id === '') assertion.id = newId('a')
     out.push(assertion)
   }
   return out
@@ -683,14 +670,18 @@ export function restoreMaskedAssertions(incoming, existing, extraSensitive = [])
   // Assertion ids are the only reliable identity once duplicates exist. A
   // deleted row and a new row with the same target are different assertions;
   // matching by position or target would copy the removed secret into the new
-  // row. Legacy stores (no ids at all) keep the old positional fallback.
+  // row. Matching by id still requires the target to be unchanged, otherwise a
+  // re-targeted row could inherit the old secret under a non-sensitive header.
+  // Legacy stores (no ids at all) keep the old positional fallback.
   const positional = pool.length > 0 && pool.every((item) => str(item.id, '') === '')
     && incoming.length === pool.length
     && incoming.every((item, index) => sameTarget(item, pool[index]))
   return incoming.map((raw, index) => {
     if (!isObject(raw)) return raw
     const rawId = str(raw.id, '')
-    let previous = rawId === '' ? undefined : pool.find((candidate) => isObject(candidate) && str(candidate.id, '') === rawId)
+    let previous = rawId === '' ? undefined : pool.find((candidate) => isObject(candidate)
+      && str(candidate.id, '') === rawId
+      && sameTarget(candidate, raw))
     if (previous === undefined && positional) {
       const indexed = pool[index]
       if (sameTarget(indexed, raw)) previous = indexed
@@ -706,8 +697,11 @@ export function restoreMaskedAssertions(incoming, existing, extraSensitive = [])
 
 export function findMaskedAssertion(assertions, extraSensitive = []) {
   if (!Array.isArray(assertions)) return -1
+  // Any unresolved *** on a row that already has an identity (including a
+  // re-targeted row whose id no longer matches its old target) is ambiguous;
+  // fail closed instead of storing the mask as a literal value.
   return assertions.findIndex((item) => isObject(item)
-    && assertionSensitive(item, extraSensitive)
+    && (assertionSensitive(item, extraSensitive) || str(item.id, '') !== '')
     && (item.expected === '***' || item.actual === '***'))
 }
 

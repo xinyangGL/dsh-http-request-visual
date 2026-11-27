@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.14 - 2026-11-27
+
+- 断言 `id` 改为随机生成（`a_` + 16 位随机 hex），不再由 `expected` 派生；公开投影中的 `id` 不能用于离线校验低熵 secret，内容相同的请求也不会再碰撞同一 `id`。
+- 按 `id` 还原时同时要求 `type`/`op`/`path`/`header` 未变化；修改断言 target 后仍提交 `***` 返回 409 `masked_value_unresolved`，不会把旧 secret 还原到 `X-Public`/status 等非敏感断言，也不会进入 `/state`、报告或导出。
+- 带非空 `id` 的任何未还原 `***` 都 fail closed（包括 create 路径的 status 断言）；工作区导出保留断言 `id`，与 `docs/DATA-MODEL.md` 的实现说明一致。
+- 回归与证据：163 个测试（自动发现 164）、真实 E2E 31 项；bundle 269861 bytes / sha256 `eaeaf16efb8cf3e32a41831529629a0d46e5e59e01625388f1c2d33fb63d3857`；`docs/e2e/0.14.14.json`。
+
 ## 0.14.13 - 2026-11-27
 
 - 每条断言在归一化时获得稳定 `id`（由 `type`/`op`/`expected`/`path`/`header`/`enabled` 的存储原值生成 16 位指纹，不含 secret）；掩码回写优先按 `id` 匹配，其次才回退到旧库的“完整目标序列 + 位置”，删除同目标一条再新增同目标一条、或重排同目标断言时不会再把被删条目的 secret 写进剩余断言。

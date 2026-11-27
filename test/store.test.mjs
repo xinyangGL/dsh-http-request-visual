@@ -770,6 +770,69 @@ test('history is pruned to 200 entries per store', async () => {
   assert.equal(reloaded.history.some((entry) => entry.id === firstId), false)
 })
 
+test('a re-targeted assertion id cannot restore a stored secret', async () => {
+  const current = store.loadStore({ reload: true })
+  const project = current.projects[0]
+  const created = await service.createRequest({
+    projectRef: project.id,
+    input: {
+      name: '断言目标改写',
+      url: 'https://example.com/secure',
+      assertions: [{ type: 'header', header: 'Authorization', op: 'eq', expected: 'Bearer retarget-secret' }],
+    },
+  })
+  assert.equal(created.request.assertions[0].expected, '***')
+  const moved = { ...created.request.assertions[0], header: 'X-Debug', expected: '***' }
+  await assert.rejects(
+    service.updateRequest(created.request.id, { baseRev: created.request.rev, assertions: [moved] }),
+    (err) => err.code === 'masked_value_unresolved' && err.status === 409 && err.details.field === 'assertions',
+  )
+  const raw = store.loadStore({ reload: true }).requests.find((item) => item.id === created.request.id)
+  assert.equal(raw.assertions[0].header, 'Authorization')
+  assert.equal(raw.assertions[0].expected, 'Bearer retarget-secret')
+})
+
+test('assertion ids are random and never collide after an expected edit', async () => {
+  const current = store.loadStore({ reload: true })
+  const project = current.projects[0]
+  const one = await service.createRequest({
+    projectRef: project.id,
+    input: {
+      name: '随机 id 一',
+      url: 'https://example.com/secure',
+      assertions: [{ type: 'header', header: 'Authorization', op: 'eq', expected: 'Bearer one' }],
+    },
+  })
+  const two = await service.createRequest({
+    projectRef: project.id,
+    input: {
+      name: '随机 id 二',
+      url: 'https://example.com/secure',
+      assertions: [{ type: 'header', header: 'Authorization', op: 'eq', expected: 'Bearer one' }],
+    },
+  })
+  assert.notEqual(one.request.assertions[0].id, two.request.assertions[0].id)
+
+  const expanded = await service.updateRequest(one.request.id, {
+    baseRev: one.request.rev,
+    assertions: [
+      { ...one.request.assertions[0], expected: 'Bearer three' },
+      { type: 'header', header: 'Authorization', op: 'eq', expected: 'Bearer one' },
+    ],
+  })
+  assert.equal(new Set(expanded.request.assertions.map((item) => item.id)).size, 2)
+  const beforeRoundTrip = store.loadStore({ reload: true }).requests.find((item) => item.id === one.request.id)
+  assert.deepEqual(beforeRoundTrip.assertions.map((item) => item.expected), ['Bearer three', 'Bearer one'])
+
+  await service.updateRequest(one.request.id, {
+    baseRev: expanded.request.rev,
+    assertions: expanded.request.assertions,
+  })
+  const afterRoundTrip = store.loadStore({ reload: true }).requests.find((item) => item.id === one.request.id)
+  assert.deepEqual(afterRoundTrip.assertions.map((item) => item.expected), ['Bearer three', 'Bearer one'])
+  assert.equal(new Set(afterRoundTrip.assertions.map((item) => item.id)).size, 2)
+})
+
 test('legacy v1 store migrates into an unpinned project with backup', () => {
   const legacyRoot = mkdtempSync(join(tmpdir(), 'hrv-legacy-'))
   process.env.DSH_HOME = join(legacyRoot, 'dsh')

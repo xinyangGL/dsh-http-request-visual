@@ -1,0 +1,211 @@
+{
+  "version": "0.14.14",
+  "generatedAt": "2026-11-27T02:16:07.585Z",
+  "bundle": {
+    "path": "client.js",
+    "bytes": 269861,
+    "sha256": "eaeaf16efb8cf3e32a41831529629a0d46e5e59e01625388f1c2d33fb63d3857"
+  },
+  "tests": {
+    "files": 12,
+    "cases": 163,
+    "passed": 163,
+    "failed": 0,
+    "durationMs": 10170.8982,
+    "autoDiscoveryCases": 164,
+    "command": "node --test test/*.test.mjs"
+  },
+  "smoke": {
+    "tools": 8,
+    "routes": 1,
+    "command": "node test/smoke.mjs"
+  },
+  "host": {
+    "version": "0.14.14",
+    "baseUrl": "http://127.0.0.1:60998",
+    "profile": "http-visual-e2e",
+    "revision": 638,
+    "finalRevision": 651,
+    "storeBytes": 745704,
+    "projects": 21,
+    "history": 102
+  },
+  "demo": {
+    "projectId": "p_b205f6f5a9b41bb7",
+    "environmentId": null,
+    "targetBaseUrl": "http://127.0.0.1:28317"
+  },
+  "evidence": {
+    "deleteRequestId": "r_a660304f8aab713e",
+    "appendRequestId": "r_97d6ab8280830db8",
+    "retargetRequestId": "r_6c91d55ad1065ba5",
+    "caseId": "c_f283f3e5525b6725",
+    "workspaceFormatVersion": 2,
+    "workspaceDigest": "5f6e3fe8f9fd6f9c9d295300586f78935e98fe57b5fb79da4f0eb3b661bd4b72",
+    "workspaceBytes": 7608,
+    "storeBytes": 745704
+  },
+  "screenshots": [
+    {
+      "path": "docs/marketplace-live-0140.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 101810,
+      "sha256": "eb903c6d48b2d6ad98dcff9a6b23b8236d8b7017ac6014fdd4b04a1830ff4702",
+      "note": "0.14.0 panel reused; 0.14.14 changes assertion identity and restoration only, visual unchanged"
+    },
+    {
+      "path": "docs/marketplace-live-0130-active.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 25914,
+      "sha256": "216271558674a7d67f85a2c663a54a700df039c3e76f5cab2b090db85e34c9fd",
+      "note": "live run panel reused"
+    }
+  ],
+  "checkCount": 31,
+  "checksPassed": 31,
+  "checks": [
+    {
+      "id": "tokenParsed",
+      "pass": true
+    },
+    {
+      "id": "health",
+      "pass": true
+    },
+    {
+      "id": "projectCreated",
+      "pass": true
+    },
+    {
+      "id": "deleteRequestCreated",
+      "pass": true
+    },
+    {
+      "id": "deleteOneAccepted",
+      "pass": true
+    },
+    {
+      "id": "appendRequestCreated",
+      "pass": true
+    },
+    {
+      "id": "sameTargetAppendAccepted",
+      "pass": true
+    },
+    {
+      "id": "sameTargetAppendNoDeletedSecret",
+      "pass": true
+    },
+    {
+      "id": "sameTargetAppendIdsStable",
+      "pass": true
+    },
+    {
+      "id": "publicMasked",
+      "pass": true
+    },
+    {
+      "id": "publicNoSecrets",
+      "pass": true
+    },
+    {
+      "id": "sameTargetMaskedAppendRejected",
+      "pass": true
+    },
+    {
+      "id": "maskedAppendKeptRaw",
+      "pass": true
+    },
+    {
+      "id": "idsStableAcrossReload",
+      "pass": true
+    },
+    {
+      "id": "reorderAccepted",
+      "pass": true
+    },
+    {
+      "id": "retargetRequestCreated",
+      "pass": true
+    },
+    {
+      "id": "retargetRejected",
+      "pass": true
+    },
+    {
+      "id": "retargetKeptRaw",
+      "pass": true
+    },
+    {
+      "id": "retargetNoSecretLeak",
+      "pass": true
+    },
+    {
+      "id": "literalMaskRejected",
+      "pass": true
+    },
+    {
+      "id": "randomIdsDiffer",
+      "pass": true
+    },
+    {
+      "id": "randomIdNotFingerprint",
+      "pass": true
+    },
+    {
+      "id": "editedExpectedKeepsDistinctIds",
+      "pass": true
+    },
+    {
+      "id": "editedExpectedRoundTrip",
+      "pass": true
+    },
+    {
+      "id": "caseCreated",
+      "pass": true
+    },
+    {
+      "id": "caseSameTargetAppendAccepted",
+      "pass": true
+    },
+    {
+      "id": "caseRetargetRejected",
+      "pass": true
+    },
+    {
+      "id": "caseListNoSecrets",
+      "pass": true
+    },
+    {
+      "id": "exportOk",
+      "pass": true
+    },
+    {
+      "id": "exportDigest",
+      "pass": true
+    },
+    {
+      "id": "exportPreservesAssertionIds",
+      "pass": true
+    }
+  ],
+  "unitChecks": [
+    "assertion ids are random, differ for identical content, and are not derived from expected",
+    "a re-targeted assertion id cannot restore a stored secret and leaves the raw target/value unchanged",
+    "any unresolved *** on a row with an id fails closed with 409 masked_value_unresolved, including create paths",
+    "editing an expected value and appending a same-target assertion keeps distinct ids and round-trips both values",
+    "deleting one duplicate, appending a same-target assertion, and reordering still restore by id",
+    "case re-target and literal-mask create attempts are rejected",
+    "workspace export preserves assertion ids while remaining secret-free"
+  ],
+  "reproduction": [
+    "npm test",
+    "node build.mjs",
+    "node test/smoke.mjs",
+    "start a host with profile http-visual-e2e and a disposable DSH_HTTP_VISUAL_DIR; POST /projects with a disposable cwd; POST /requests with two Authorization eq assertions; PATCH [second masked assertion, Authorization eq Bearer three] and expect 200 with raw [Bearer two, Bearer three]",
+    "PATCH the same assertion id with header X-Public and expected *** and expect 409 masked_value_unresolved; POST an assertion with expected *** and expect 409; create two requests with identical assertions and confirm their ids differ",
+    "GET /workspace/export?projectId=... and confirm assertion ids match the stored request and the digest is 5f6e3fe8f9fd6f9c9d295300586f78935e98fe57b5fb79da4f0eb3b661bd4b72"
+  ]
+}

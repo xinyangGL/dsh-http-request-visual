@@ -73,6 +73,7 @@ function notesForExport(notes) {
 function assertionsForExport(assertions, extraSensitive = []) {
   const list = Array.isArray(assertions) ? assertions : []
   return list.map((item) => ({
+    id: String(item.id || ''),
     type: String(item.type || ''),
     op: String(item.op || ''),
     expected: assertionSensitive(item, extraSensitive) ? '***' : String(item.expected === undefined || item.expected === null ? '' : item.expected),
