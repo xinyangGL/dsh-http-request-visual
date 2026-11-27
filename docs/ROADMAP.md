@@ -1,5 +1,13 @@
 # 路线图
 
+## 0.14.19（已发布）
+
+- [x] `lstatSync` 失败时锁年龄保持未知，不再被当成 stale
+- [x] 只有有限年龄超过阈值才允许 unlink 锁
+- [x] 未知年龄等待到 deadline 并返回 409 `store_busy`
+- [x] 测试钩子覆盖元数据不可读，锁文件保留
+- [x] 172 用例（自动发现 173）、真实 E2E 16 项；`docs/e2e/0.14.19.json`
+
 ## 0.14.18（已发布）
 
 - [x] stale lock 的 `stat` 异常不再 `continue`，按 `age=Infinity` 走 stale 或 deadline

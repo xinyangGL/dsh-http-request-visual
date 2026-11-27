@@ -1229,6 +1229,28 @@ test('a dangling lock link fails closed instead of spinning', async (t) => {
   }
 })
 
+test('an uninspectable lock is not treated as stale', async () => {
+  const lock = store.storeFile() + '.lock'
+  rmSync(lock, { recursive: true, force: true })
+  mkdirSync(lock, { recursive: true })
+  store.setLockLstatForTests(() => {
+    const error = new Error('lock metadata denied')
+    error.code = 'EACCES'
+    throw error
+  })
+  try {
+    await assert.rejects(store.mutate(() => ({}), { lockTimeoutMs: 0 }), (error) => {
+      assert.equal(error.code, 'store_busy')
+      assert.equal(error.status, 409)
+      return true
+    })
+    assert.equal(existsSync(lock), true)
+  } finally {
+    store.setLockLstatForTests(null)
+    rmSync(lock, { recursive: true, force: true })
+  }
+})
+
 test('a held store lock reports store_busy with a retry hint', async () => {
   const lock = store.storeFile() + '.lock'
   writeFileSync(lock, JSON.stringify({ pid: process.pid, at: new Date().toISOString(), token: 'other' }))

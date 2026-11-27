@@ -273,6 +273,8 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 
 0.14.18 起 stale lock 的探测改用 `lstatSync`，悬空 symlink/junction 不再让 `statSync` 抛错后 `continue` 自旋：异步与同步两条路径都按 `age=Infinity` 走 stale unlink 或 deadline，最终 fail closed 为 409 `store_busy`；`openSync` 的 `EISDIR` 视同 `EEXIST`。锁路径保持原样供排查，删除后恢复。
 
+0.14.19 起 `lstatSync` 失败视为锁年龄未知：只有 `Number.isFinite(age) && age > LOCK_STALE_MS` 才允许 unlink，未知年龄不会删除可能仍被持有的锁，而是等待 deadline 返回 409 `store_busy`；`setLockLstatForTests` 提供测试注入。
+
 ## CLI：dsh-http-visual-run-suite
 
 headless 运行套件，读取同一个 store（可用 `DSH_HTTP_VISUAL_DIR` / `DSH_HOME` 指向其他数据目录）：

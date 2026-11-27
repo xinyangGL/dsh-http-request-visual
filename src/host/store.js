@@ -1477,6 +1477,7 @@ let lastLoadError = null
 const listeners = new Set()
 let writeChain = Promise.resolve()
 let activeLock = null
+let lockLstat = lstatSync
 const LOCK_RETRY_MS = 50
 const LOCK_TIMEOUT_MS = 5000
 const LOCK_STALE_MS = 30000
@@ -1561,12 +1562,12 @@ async function acquireStoreLock(options = {}) {
         try {
           // lstat rather than stat: a dangling symlink/junction is still a lock
           // entry that must age out instead of making this loop spin forever.
-          age = Date.now() - lstatSync(file).mtimeMs
+          age = Date.now() - lockLstat(file).mtimeMs
         } catch {
           // An unreadable lock has no trustworthy age. Fall through to the
           // deadline below; never bypass the timeout from this catch.
         }
-        stale = age > LOCK_STALE_MS
+        stale = Number.isFinite(age) && age > LOCK_STALE_MS
       }
       if (stale) {
         try {
@@ -1654,12 +1655,12 @@ function acquireStoreLockSync(options = {}) {
         try {
           // lstat rather than stat: a dangling symlink/junction is still a lock
           // entry that must age out instead of making this loop spin forever.
-          age = Date.now() - lstatSync(file).mtimeMs
+          age = Date.now() - lockLstat(file).mtimeMs
         } catch {
           // An unreadable lock has no trustworthy age. Fall through to the
           // deadline below; never bypass the timeout from this catch.
         }
-        stale = age > LOCK_STALE_MS
+        stale = Number.isFinite(age) && age > LOCK_STALE_MS
       }
       if (stale) {
         try {
@@ -1999,6 +2000,10 @@ export function appendHistory(store, entry) {
   store.history.push(record)
   pruneHistory(store)
   return record
+}
+
+export function setLockLstatForTests(probe) {
+  lockLstat = typeof probe === 'function' ? probe : lstatSync
 }
 
 export function resetStoreForTests(nextStore) {

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.19 - 2026-11-27
+
+- 未知年龄的锁不再按 stale 删除：`lstatSync` 失败时 `age` 保持非有限值，`stale` 只在 `Number.isFinite(age) && age > LOCK_STALE_MS` 时为 true；此时不会 `unlinkSync` 一个可能仍被其他进程持有的锁，而是等待到 deadline 返回 409 `store_busy`。
+- 新增测试钩子 `setLockLstatForTests` 模拟锁元数据不可读，断言 async mutation 保持锁文件并快速 409；悬空 symlink/junction 与 `EISDIR`/`EEXIST` 占用的 0.14.18 行为保留。
+- 回归与证据：172 个测试（自动发现 173）、真实 E2E 16 项；bundle 269861 bytes / sha256 `a234be6d19d4c14df109f03c272b1d886629c8c9ce024ebed6c2209f18211212`；`docs/e2e/0.14.19.json`。
+
 ## 0.14.18 - 2026-11-27
 
 - stale lock 的探测改用 `lstatSync`，悬空 symlink/junction 现在被视为锁占用而不是读取失败：异步与同步两条获取锁路径都不再在 `stat` 异常时 `continue`，而是按 `age=Infinity` 继续走 stale unlink 或 deadline，最终返回 409 `store_busy`，不再永久自旋或冻结事件循环。

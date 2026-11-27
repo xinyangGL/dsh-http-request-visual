@@ -1,0 +1,94 @@
+{
+  "version": "0.14.19",
+  "generatedAt": "2026-11-27T11:52:00.000Z",
+  "bundle": {
+    "bytes": 269861,
+    "sha256": "a234be6d19d4c14df109f03c272b1d886629c8c9ce024ebed6c2209f18211212"
+  },
+  "tests": {
+    "files": 12,
+    "total": 172,
+    "passed": 172,
+    "failed": 0,
+    "durationMs": 6956.1686,
+    "autoDiscovered": 173
+  },
+  "smoke": {
+    "tools": 8,
+    "webRoutes": 1
+  },
+  "host": {
+    "version": "0.14.19",
+    "baseUrl": "http://127.0.0.1:61002",
+    "profile": "http-visual-e2e",
+    "revision": 0,
+    "finalRevision": 2,
+    "storeBytes": 2049,
+    "projects": 1,
+    "history": 0
+  },
+  "demo": {
+    "projectId": "p_7f6209420c919c50",
+    "targetBaseUrl": null,
+    "workspace": "C:/workspace/.tmp-e2e-01419-legacy-mwyfzp78"
+  },
+  "evidence": {
+    "projectId": "p_7f6209420c919c50",
+    "requestId": "r_9bef4e9513d0bbd9",
+    "asyncLockMs": 5053,
+    "syncLockMs": 5143,
+    "cliDigest": "27ac1fbf2b81bd51b0dc9128af2c7558e3e395f9e7eec7b92a1e3a8bdd90e058",
+    "cliBytes": 1732,
+    "legacyStoreBytes": 2390,
+    "dataWorkspace": "C:/workspace/.tmp-e2e-01419-data-mwyfzp78",
+    "legacyWorkspace": "C:/workspace/.tmp-e2e-01419-legacy-mwyfzp78"
+  },
+  "screenshots": [
+    {
+      "name": "marketplace-live-0140.png",
+      "bytes": 101810,
+      "sha256": "eb903c6d"
+    },
+    {
+      "name": "marketplace-live-0130-active.png",
+      "bytes": 25914,
+      "sha256": "21627155"
+    }
+  ],
+  "checks": {
+    "tokenParsed": true,
+    "healthVersion": true,
+    "clientBuilt": true,
+    "projectCreated": true,
+    "storeLoaded": true,
+    "asyncLockFailsClosed": true,
+    "asyncLockFailsFast": true,
+    "asyncLockKeptPath": true,
+    "asyncRecovered": true,
+    "syncLockFailsClosed": true,
+    "syncLockStillPresent": true,
+    "syncRecovered": true,
+    "legacyMigrated": true,
+    "legacyExportShape": true,
+    "legacyLockCleared": true,
+    "assertionIdsPersisted": true
+  },
+  "checkCount": 16,
+  "unitChecks": [
+    "a dangling lock link fails closed with 409 store_busy instead of spinning",
+    "both async and sync lock acquisition treat a dangling junction as contention",
+    "an uninspectable lock is not treated as stale and is left in place",
+    "the store remains locked until the deadline when lock age is unknown",
+    "export-workspace serializes concurrent v1 legacy migration",
+    "legacy assertion ids are persisted and remain stable across reload"
+  ],
+  "reproduction": [
+    "Seed an empty schema-6 store at $DSH_HTTP_VISUAL_DIR/store.json so no legacy v1 store is imported.",
+    "Replace data/store.json.lock with a junction/symlink to a missing target; POST /mutate must return 409 store_busy within ~6s.",
+    "Run bin/export-workspace.mjs --out - against the same lock; it must exit 2 within ~6s with store_error.",
+    "Deny metadata access to a held lock while still allowing DELETE; the process must not unlink it and must return 409 at the deadline.",
+    "Remove the dangling lock; host and CLI calls must recover without rewriting the lock.",
+    "Place a v1 legacy store at a temporary $DSH_HOME/postman-desktop/store.json; two concurrent CLI exports must be byte-identical.",
+    "Host health must report 0.14.19 with clientBuilt true."
+  ]
+}
