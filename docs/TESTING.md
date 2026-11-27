@@ -3,7 +3,7 @@
 ## 运行
 
 ```bash
-npm test          # node --test，12 个文件 154 个用例（`node --test` 自动发现时还会把 test/smoke.mjs 算作 1 个，共 155）
+npm test          # node --test，12 个文件 155 个用例（`node --test` 自动发现时还会把 test/smoke.mjs 算作 1 个，共 156）
 npm run smoke     # 用 fake ctx 验证插件契约（8 工具 + 1 条 prefix 路由）
 npm run build     # esbuild 打包 src/client/index.jsx -> client.js
 ```
@@ -14,7 +14,7 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 
 | 文件 | 用例 | 重点 |
 | --- | --- | --- |
-| test/store.test.mjs | 29 | 空库 revision/schema v6；项目+请求 CRUD；重名 409 带 id；baseRev 冲突 409；公开投影打码而原始存储保留明文；掩码模板回写恢复原值；`publicRun` 对 `x-auth`/`x-token` 的 URL、variables、extract 打码（含旧数组形）；历史裁剪到 200；v1 迁移幂等 + 备份；v2→v5 与 v3→v5 升级保留数据、补 cases/suites/记忆字段并落盘；v4→v5 备份 `.v4.bak`、补 `cases`/`suites`、保留旧流程与运行；用例数据行归一化、上限与 secret 打码；公开请求/历史的 URL query 敏感值打码；`trimStoreForSize` 在 8MB 软上限下先裁最旧历史到至少 50 条、再裁最旧运行到至少 20 条并报告 `overLimit`；硬上限救援可下探证据地板；store 读失败返回 503 `store_unreadable`、保留原文件且不返回空库；配额按写盘的 pretty JSON 字节计算（不再低估），超大项目触发 413 `store_too_large` 并带 `bytes`；项目 `settings` 的 captureBodyBytes/sensitiveHeaders/retention 归一化与边界钳制；请求、用例与套件 `rev` 持久化（reload 后仍可带原 baseRev 更新）；公开投影保留 URL 模板、params/variables 打码且重定向打码；提交无法还原的掩码 URL/参数分别返回 409 `masked_url_unresolved`/`masked_value_unresolved` |
+| test/store.test.mjs | 30 | 空库 revision/schema v6；项目+请求 CRUD；重名 409 带 id；baseRev 冲突 409；公开投影打码而原始存储保留明文；掩码模板回写恢复原值；`publicRun` 对 `x-auth`/`x-token` 的 URL、variables、extract 打码（含旧数组形）；历史裁剪到 200；v1 迁移幂等 + 备份；v2→v5 与 v3→v5 升级保留数据、补 cases/suites/记忆字段并落盘；v4→v5 备份 `.v4.bak`、补 `cases`/`suites`、保留旧流程与运行；用例数据行归一化、上限与 secret 打码；公开请求/历史的 URL query 敏感值打码；`trimStoreForSize` 在 8MB 软上限下先裁最旧历史到至少 50 条、再裁最旧运行到至少 20 条并报告 `overLimit`；硬上限救援可下探证据地板；store 读失败返回 503 `store_unreadable`、保留原文件且不返回空库；配额按写盘的 pretty JSON 字节计算（不再低估），超大项目触发 413 `store_too_large` 并带 `bytes`；项目 `settings` 的 captureBodyBytes/sensitiveHeaders/retention 归一化与边界钳制；请求、用例与套件 `rev` 持久化（reload 后仍可带原 baseRev 更新）；公开投影保留 URL 模板、params/variables 打码且重定向打码；提交无法还原的掩码 URL/参数分别返回 409 `masked_url_unresolved`/`masked_value_unresolved` |
 | test/engine.test.mjs | 23 | 真实 127.0.0.1 HTTP 服务：GET + 断言；断言失败 actual/expected；缺变量不发网络；303 POST→GET；307 保方法保 body；超时；显式内网拒绝；默认策略放行回环并拒绝 RFC1918/元数据字面量；404 保留 body；Authorization 打码；重定向跳转重新校验内网策略；断言失败使 `ok=false`/`code=assertion_failed`；跨源重定向剥离 Authorization；agent 参数不能自行放宽内网策略；策略解析地址固定用于连接；`httpOk`/`verdict`/`expectedHttpFailure` 区分预期 4xx 与断言失败；未知断言操作符返回失败结果并带清晰错误；省略操作符时仍默认 `eq`；status 的 `neq`/`in`/非法 op、time 的 `gt`/`eq`/非法 op；5xx 上只有 body 断言时仍为 failed/`http_error`，不会被当成预期失败；成功/失败/重定向的最终 URL、`Location` 响应头与 `dryRun` 请求 URL 都打码，响应头按项目敏感名打码 |
 | test/routes.test.mjs | 27 | health、跨源 403、bootstrap 提议项目、同路径幂等、请求 CRUD + 409、send + 历史、/state 304、promote、curl 互转、Postman 导入、SSE 首帧、删除空间级联流程/运行/历史、清空历史 + 未知路由 404；用例/套件 CRUD 与 duplicate_key、套件/用例运行共用运行引擎、`select=failed`、`select=case` 的 `caseId` 与旧 `case` 别名、真正的禁用步骤前缀后的 failed-only、部分 case 通过后 failed-only 仍重跑失败步骤、部分运行不写套件级 `lastVerifiedAt`、`GET /runs` 的 flowId 过滤、JSON 报告 schema v1、`GET /context` 计数与 text、成功运行写 `lastVerifiedAt`/`lastRun`/请求 stats；数据行展开为稳定步骤、行级报告 baseline/flake 与 secret 保留；GET /suggestions 的 key/tag 提议、单条应用与 projectId 校验；`GET /environments` 对 secret 变量返回空值与 `masked:true`；写请求缺 `x-dsh-http-visual: 1` 403、非回环 Host 403、`/health` 不返回 store 路径；并发 send 的 `callId` 在 live start/end 与历史中一致，end 带 `historyId`/`persisted`；不同范围的 `POST /live/undo` 返回 `scopeMismatch`；`GET /history` 按 session/callId/ok/since 过滤并返回 total/hasMore，非法 ok/since 返回 400；`GET /evidence` 按项目/会话导出、顶层 URL 与头打码、`cache-control: no-store`；`GET /bootstrap?ensure=1` 首次创建、再次复用同一项目；`GET /history?q=` 搜索 URL/名称；`POST /history/:id/replay` 复用已保存请求、缺请求时回退快照并返回 `snapshot:true`，含 `***` 的掩码快照返回 409 `replay_needs_saved_request` 且不发送，未知历史 404；`PUT /projects` 返回 405 且 `Allow` 含 GET |
 | test/client.test.mjs | 2 | 用 vm + fake `window.__ModuleLoader__` 加载 client.js：模块 id、`inject=['slots','locale']`、2 个插槽注册、order 52、main key；`preferredProject` 优先实时项目、再回退记住/最近项目 |
@@ -58,6 +58,8 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 0.14.9 新增覆盖：`send` 结果、失败断言、`details.failedAssertions` 与 `error.details.failedAssertions` 的 expected/actual 打码，`historyRequest` 不进入返回值；urlencoded 预览覆盖 `+`/`/`/`=` 的原始与百分号编码形式；`/state`、case/suite 列表、flow list/run/save 与幂等复用都带项目敏感头；`pageToken`/`syncToken` 等分页游标保持可读；掩码断言回写按索引还原，无法匹配返回 409 `masked_value_unresolved`。0.14.9 E2E 证据：`docs/e2e/0.14.9.json` 钉住 67 项发送/投影/状态/导出/CLI 检查。
 
 0.14.10 新增覆盖：掩码断言回写先按数组位置匹配，并要求 `type`/`op`/`path`/`header` 一致，重复 `Authorization` 目标分别恢复原值；短 secret `a/b` 在成功、失败与 `dryRun` 的 urlencoded 预览中同时替换原值与 `a%2Fb`；`paginationToken` 与既有游标名一样保持可读；无法唯一匹配的 `***` 继续返回 409 `masked_value_unresolved`。0.14.10 E2E 证据：`docs/e2e/0.14.10.json` 钉住 27 项预览、投影、状态、raw store、导出、报告与 CLI 检查。
+
+0.14.11 新增覆盖：同目标两条 `Authorization` 断言在数组长度变化（删除一条）时不再按旧位置还原，`updateRequest` 返回 409 `masked_value_unresolved` 且 raw store 保留两条原值；长度不变时仍按位置与 `type`/`op`/`path`/`header` 还原。发布前的 blob 核对补齐 `/events` 在写 SSE 头前加载 store 的修复，避免 HEAD 与 tarball 的 `routes.js` 不一致。0.14.11 E2E 证据：`docs/e2e/0.14.11.json` 钉住 29 项短 secret、重复断言、删除 409、投影、状态、导出、报告与 CLI 检查。
 
 ## 约定
 
@@ -187,3 +189,6 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 
 114. 0.14.10 重复断言回写：同一 `Authorization` 目标保存两条断言（`eq` / `contains`），公开投影 expected 均为 `***`；PATCH 回写后 raw store 分别恢复 `Bearer one`/`Bearer two`，`op` 也保持不变，不再把第二条写成第一条。
 115. 0.14.10 短 secret 与游标：urlencoded 字段 `password={{shortSecret}}`（值 `a/b`）在成功、失败与 `dryRun` 预览中均为 `***`，不含 `a%2Fb`；`paginationToken` 与 `pageToken` 等一样在 URL、`/state` 与导出中保持原样；`docs/e2e/0.14.10.json` 可解析且截图/哈希与当前构建一致。
+
+116. 0.14.11 删除重复断言：同一 `Authorization` 目标保存两条 `eq` 断言，公开投影均为 `***`；只提交第二条更新时返回 409 `masked_value_unresolved`，raw store 仍保留 `Bearer one`/`Bearer two`，不会把第二条写成第一条。
+117. 0.14.11 发布一致性：`git hash-object src/host/routes.js` 与 `git rev-parse HEAD:src/host/routes.js` 相同；`/events` 在 `res.writeHead` 前加载 store，store 不可读时返回 503 而不是先写 200；`docs/e2e/0.14.11.json` 可解析且截图/哈希与当前构建一致。

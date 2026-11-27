@@ -261,6 +261,8 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 
 0.14.10 起掩码断言回写同时匹配数组位置与 `type`/`op`/`path`/`header`，重复目标的多条断言各自还原，不再交叉覆盖；短 secret（如 `a/b`）的 `a%2Fb` 编码变体在三条请求体预览中一并打码；`paginationToken` 与既有分页游标一样保留，显式 `sensitiveHeaders` 仍优先。
 
+0.14.11 起 request/case/suite/flow 的掩码断言回写在数组长度变化时不再按旧位置匹配：删除同目标两条断言中的一条会保留 `***` 并返回 409 `masked_value_unresolved`，不会把剩余断言恢复成被删条目的值；长度不变时仍按位置与 `type`/`op`/`path`/`header` 还原。发布包补齐 `/events` 在写 SSE 头前加载 store 的修复，git HEAD 与 tarball 的 `routes.js` 一致。
+
 ## CLI：dsh-http-visual-run-suite
 
 headless 运行套件，读取同一个 store（可用 `DSH_HTTP_VISUAL_DIR` / `DSH_HOME` 指向其他数据目录）：

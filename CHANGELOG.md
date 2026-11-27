@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.11 - 2026-11-26
+
+- 掩码断言回写的数组长度变化时不再按旧位置匹配：删除同目标两条断言中的一条会保留 `***` 并返回 409 `masked_value_unresolved`，不再把剩余断言恢复成被删条目的值；同长度仍按位置与 `type`/`op`/`path`/`header` 精确还原。
+- 发布一致性：补齐此前只在工作区存在的 `/events` 修复（在写 SSE 头前加载 store），确保 git HEAD、工作树与 tarball 的 `src/host/routes.js` 一致。
+- 回归与证据：155 个测试（自动发现 156）、真实 E2E 29 项；bundle 269861 bytes / sha256 `41475356bfa1dedca09dc01d817446993ecf4845b7a04728b84b989a489b4964`；`docs/e2e/0.14.11.json`。
+
 ## 0.14.10 - 2026-11-26
 
 - 掩码断言回写先按数组位置匹配，并要求 `type`/`op`/`path`/`header` 一致；同一目标的多条断言不再把后一条恢复成第一条，无法唯一匹配仍返回 409 `masked_value_unresolved`。

@@ -655,6 +655,10 @@ export function publicAssertionFailures(value, contexts = [], extraSensitive = [
 export function restoreMaskedAssertions(incoming, existing, extraSensitive = []) {
   if (!Array.isArray(incoming)) return incoming
   const pool = Array.isArray(existing) ? existing : []
+  // Positions only identify the same assertion while both lists have the same length.
+  // After a deletion/insertion the old index would point at a different entry and could
+  // silently restore the removed secret; in that case fall back to a unique target.
+  const sameLength = incoming.length === pool.length
   return incoming.map((raw, index) => {
     if (!isObject(raw)) return raw
     const sameTarget = (candidate) => isObject(candidate)
@@ -666,7 +670,7 @@ export function restoreMaskedAssertions(incoming, existing, extraSensitive = [])
     // matched by target alone, or both entries would inherit the first stored
     // value. Prefer the same array position; fall back to a target only when it
     // is unique in the stored list.
-    const indexed = pool[index]
+    const indexed = sameLength ? pool[index] : undefined
     let previous = sameTarget(indexed) ? indexed : undefined
     if (previous === undefined) {
       const matches = pool.filter(sameTarget)

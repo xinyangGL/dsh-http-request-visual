@@ -230,6 +230,7 @@ function handleEvents(req, res, clients) {
     writeJson(res, 503, { ok: false, error: 'too many event streams', code: 'too_many_streams' })
     return
   }
+  const store = loadStore()
   res.writeHead(200, {
     'content-type': 'text/event-stream; charset=utf-8',
     'cache-control': 'no-cache, no-transform',
@@ -272,7 +273,6 @@ function handleEvents(req, res, clients) {
       seq: eventSeq,
     })
   }
-  const store = loadStore()
   writer.send('state', { revision: store.revision, domains: [], projectId: null, at: store.updatedAt })
   writer.send('runs', { runs: listActiveRuns(projectId) })
   writer.send('live', liveSnapshot(projectId))
