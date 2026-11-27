@@ -655,25 +655,26 @@ export function publicAssertionFailures(value, contexts = [], extraSensitive = [
 export function restoreMaskedAssertions(incoming, existing, extraSensitive = []) {
   if (!Array.isArray(incoming)) return incoming
   const pool = Array.isArray(existing) ? existing : []
-  // Positions only identify the same assertion while both lists have the same length.
-  // After a deletion/insertion the old index would point at a different entry and could
-  // silently restore the removed secret; in that case fall back to a unique target.
-  const sameLength = incoming.length === pool.length
+  const sameTarget = (left, right) => isObject(left) && isObject(right)
+    && str(left.type, '') === str(right.type, '')
+    && str(left.op, '') === str(right.op, '')
+    && str(left.path, '') === str(right.path, '')
+    && String(left.header || '').toLowerCase() === String(right.header || '').toLowerCase()
+  // Position can identify an assertion only when the whole target sequence still
+  // matches. A same-length delete+append changes that sequence; restoring by the
+  // old index would move the removed secret into a different assertion.
+  const positional = incoming.length === pool.length
+    && incoming.every((item, index) => sameTarget(item, pool[index]))
   return incoming.map((raw, index) => {
     if (!isObject(raw)) return raw
-    const sameTarget = (candidate) => isObject(candidate)
-      && str(candidate.type, '') === str(raw.type, '')
-      && str(candidate.op, '') === str(raw.op, '')
-      && str(candidate.path, '') === str(raw.path, '')
-      && String(candidate.header || '').toLowerCase() === String(raw.header || '').toLowerCase()
     // Duplicate targets (two probes of the same header, for example) cannot be
     // matched by target alone, or both entries would inherit the first stored
     // value. Prefer the same array position; fall back to a target only when it
     // is unique in the stored list.
-    const indexed = sameLength ? pool[index] : undefined
-    let previous = sameTarget(indexed) ? indexed : undefined
+    const indexed = positional ? pool[index] : undefined
+    let previous = sameTarget(indexed, raw) ? indexed : undefined
     if (previous === undefined) {
-      const matches = pool.filter(sameTarget)
+      const matches = pool.filter((candidate) => sameTarget(candidate, raw))
       if (matches.length === 1) previous = matches[0]
     }
     if (previous === undefined) return raw

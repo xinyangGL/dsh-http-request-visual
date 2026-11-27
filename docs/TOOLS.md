@@ -263,6 +263,8 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 
 0.14.11 起 request/case/suite/flow 的掩码断言回写在数组长度变化时不再按旧位置匹配：删除同目标两条断言中的一条会保留 `***` 并返回 409 `masked_value_unresolved`，不会把剩余断言恢复成被删条目的值；长度不变时仍按位置与 `type`/`op`/`path`/`header` 还原。发布包补齐 `/events` 在写 SSE 头前加载 store 的修复，git HEAD 与 tarball 的 `routes.js` 一致。
 
+0.14.12 起 request/case/suite/flow 的掩码断言回写不再只比较数组长度：只有整段 `type`/`op`/`path`/`header` 目标序列逐项一致时才按位置还原。等长的“删除一条 + 新增一条”会因目标序列变化而改走唯一 target 匹配；重复 target 保留 `***` 并返回 409 `masked_value_unresolved`。纯删除、重排与仅追加同目标断言也无法唯一匹配，需要重新填写该值。
+
 ## CLI：dsh-http-visual-run-suite
 
 headless 运行套件，读取同一个 store（可用 `DSH_HTTP_VISUAL_DIR` / `DSH_HOME` 指向其他数据目录）：

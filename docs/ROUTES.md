@@ -10,6 +10,7 @@
 - 请求体上限 8MB，JSON。
 - 成功：`{ ok: true, ... }`；失败：`{ ok: false, error, code, details? }`。
 - 无 CORS 头；无整包 PUT。
+- 掩码断言回写：仅当请求中的 `type`/`op`/`path`/`header` 目标序列与已存断言逐项一致时按位置还原；删除、重排或新增导致序列变化后，重复 target 无法唯一匹配，保留 `***` 并返回 409 `masked_value_unresolved`（`details.field=assertions`）。
 
 ## 端点
 

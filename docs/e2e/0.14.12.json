@@ -1,0 +1,129 @@
+{
+  "version": "0.14.12",
+  "generatedAt": "2026-11-27T01:43:32.643Z",
+  "bundle": {
+    "path": "client.js",
+    "bytes": 269861,
+    "sha256": "cc9d4c4410722addc2c18587e5b28824c1cdf2b6665831c8b7600d957c7cc716"
+  },
+  "tests": {
+    "files": 12,
+    "cases": 156,
+    "passed": 156,
+    "failed": 0,
+    "durationMs": 7271.064,
+    "autoDiscoveryCases": 157,
+    "command": "node --test test/*.test.mjs"
+  },
+  "smoke": {
+    "tools": 8,
+    "routes": 1,
+    "command": "node test/smoke.mjs"
+  },
+  "host": {
+    "version": "0.14.12",
+    "baseUrl": "http://127.0.0.1:60996",
+    "profile": "http-visual-e2e",
+    "revision": 614,
+    "finalRevision": 617,
+    "storeBytes": 720118,
+    "projects": 18,
+    "history": 102
+  },
+  "demo": {
+    "projectId": "p_754868e0adb6b325",
+    "environmentId": null,
+    "targetBaseUrl": "http://127.0.0.1:28315"
+  },
+  "evidence": {
+    "duplicateRequestId": "r_8b21ecb9915d675d",
+    "workspaceFormatVersion": 2,
+    "workspaceDigest": "dcbcf2d67c9c1068d5b5fe2767c61c62e4379a8effd5f0c0ecedae22fcc41bf5",
+    "workspaceBytes": 1980,
+    "storeBytes": 720118
+  },
+  "screenshots": [
+    {
+      "path": "docs/marketplace-live-0140.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 101810,
+      "sha256": "eb903c6d48b2d6ad98dcff9a6b23b8236d8b7017ac6014fdd4b04a1830ff4702",
+      "note": "0.14.0 panel reused; 0.14.12 changes are backend assertion restore only, visual unchanged"
+    },
+    {
+      "path": "docs/marketplace-live-0130-active.png",
+      "width": 863,
+      "height": 851,
+      "bytes": 25914,
+      "sha256": "216271558674a7d67f85a2c663a54a700df039c3e76f5cab2b090db85e34c9fd",
+      "note": "live run panel reused"
+    }
+  ],
+  "checkCount": 12,
+  "checksPassed": 12,
+  "checks": [
+    {
+      "id": "tokenParsed",
+      "pass": true
+    },
+    {
+      "id": "health",
+      "pass": true
+    },
+    {
+      "id": "projectCreated",
+      "pass": true
+    },
+    {
+      "id": "requestCreated",
+      "pass": true
+    },
+    {
+      "id": "deleteAppendRejected",
+      "pass": true
+    },
+    {
+      "id": "publicMasked",
+      "pass": true
+    },
+    {
+      "id": "publicNoSecrets",
+      "pass": true
+    },
+    {
+      "id": "unchangedUpdateAccepted",
+      "pass": true
+    },
+    {
+      "id": "rawValuesPreserved",
+      "pass": true
+    },
+    {
+      "id": "storeNoSecretInProjectList",
+      "pass": true
+    },
+    {
+      "id": "exportOk",
+      "pass": true
+    },
+    {
+      "id": "exportDigest",
+      "pass": true
+    }
+  ],
+  "unitChecks": [
+    "replacing one duplicate assertion while appending another is rejected with 409 and keeps the stored values",
+    "deleting one of two same-target masked assertions is rejected with 409 and keeps the stored values",
+    "unchanged masked assertions still restore by target sequence and position",
+    "short encoded secrets remain masked in every preview path",
+    "paginationToken remains a readable cursor"
+  ],
+  "reproduction": [
+    "npm test",
+    "node build.mjs",
+    "node test/smoke.mjs",
+    "start a host with profile http-visual-e2e and a disposable DSH_HTTP_VISUAL_DIR; POST /projects with a disposable cwd; POST /requests with two Authorization eq assertions; PATCH [second masked assertion, status 200] and expect 409 masked_value_unresolved",
+    "GET /workspace/export?projectId=... and confirm the workspace digest"
+  ]
+}

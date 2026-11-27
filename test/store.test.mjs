@@ -433,6 +433,31 @@ test('deleting one of two same-target masked assertions is rejected', async () =
   assert.deepEqual(raw.assertions.map((item) => item.expected), ['Bearer one', 'Bearer two'])
 })
 
+test('replacing one duplicate assertion while appending another is rejected', async () => {
+  const current = store.loadStore({ reload: true })
+  const project = current.projects[0]
+  const created = await service.createRequest({
+    projectRef: project.id,
+    input: {
+      name: '重复断言删除并追加',
+      url: 'https://example.com/secure',
+      assertions: [
+        { type: 'header', header: 'Authorization', op: 'eq', expected: 'Bearer one' },
+        { type: 'header', header: 'Authorization', op: 'eq', expected: 'Bearer two' },
+      ],
+    },
+  })
+  await assert.rejects(
+    service.updateRequest(created.request.id, {
+      assertions: [created.request.assertions[1], { type: 'status', op: 'eq', expected: '200' }],
+      baseRev: created.request.rev,
+    }),
+    (err) => err.code === 'masked_value_unresolved' && err.status === 409 && err.details.field === 'assertions',
+  )
+  const raw = store.loadStore({ reload: true }).requests.find((item) => item.id === created.request.id)
+  assert.deepEqual(raw.assertions.map((item) => item.expected), ['Bearer one', 'Bearer two'])
+})
+
 test('masked URL round-trip restores the stored credential', async () => {
   const current = store.loadStore({ reload: true })
   const project = current.projects[0]
