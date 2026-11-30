@@ -1460,7 +1460,7 @@ test('saveStore does not re-acquire a lock it has already lost', async () => {
   }
 })
 
-test('a committed write is not reported as failed after the lock is moved', async () => {
+test('a lock moved before commit is rejected instead of writing a stale revision', async () => {
   const lock = store.storeFile() + '.lock'
   const moved = lock + '.stale.test'
   rmSync(lock, { force: true })
@@ -1471,13 +1471,66 @@ test('a committed write is not reported as failed after the lock is moved', asyn
     movedByWrite = true
   })
   try {
-    const result = await store.mutate((draft) => draft, { lockTimeoutMs: 0 })
+    const before = store.loadStore({ reload: true }).revision
+    await assert.rejects(store.mutate((draft) => draft, { lockTimeoutMs: 0 }), (error) => {
+      assert.equal(error.code, 'store_busy')
+      assert.equal(error.status, 409)
+      return true
+    })
     assert.equal(movedByWrite, true)
-    assert.equal(typeof result.revision, 'number')
+    assert.equal(store.loadStore({ reload: true }).revision, before)
     assert.equal(existsSync(lock), false)
     assert.equal(existsSync(moved), false)
   } finally {
     store.setLockBeforeWriteRenameForTests(null)
+    rmSync(lock, { force: true })
+    rmSync(moved, { force: true })
+  }
+})
+
+test('a stale commit guard is recovered before writing', async () => {
+  const guard = store.storeFile() + '.lock.commit'
+  rmSync(guard, { force: true })
+  writeFileSync(guard, JSON.stringify({ pid: 2147483646, at: Date.now() - 120000, token: 'dead-guard', kind: 'commit' }))
+  const past = new Date(Date.now() - 120000)
+  utimesSync(guard, past, past)
+  try {
+    const result = await store.mutate((draft) => draft, { lockTimeoutMs: 0 })
+    assert.equal(typeof result.revision, 'number')
+    assert.equal(existsSync(guard), false)
+  } finally {
+    rmSync(guard, { force: true })
+  }
+})
+
+test('a lock created after a restore link survives the restore cleanup', async () => {
+  const lock = store.storeFile() + '.lock'
+  const moved = lock + '.stale.test'
+  rmSync(lock, { force: true })
+  rmSync(moved, { force: true })
+  writeFileSync(lock, JSON.stringify({ pid: 2147483646, at: Date.now() - 120000, token: 'old-stale' }))
+  const past = new Date(Date.now() - 120000)
+  utimesSync(lock, past, past)
+  store.setLockReadForTests((file, encoding) => {
+    if (file.includes('.stale.')) {
+      return JSON.stringify({ pid: process.pid, at: Date.now(), token: 'restored-owner' })
+    }
+    return readFileSync(file, encoding)
+  })
+  store.setLockAfterRestoreLinkForTests(() => {
+    rmSync(lock, { force: true })
+    writeFileSync(lock, JSON.stringify({ pid: process.pid, at: Date.now(), token: 'new-owner' }))
+  })
+  try {
+    await assert.rejects(store.mutate(() => ({}), { lockTimeoutMs: 0 }), (error) => {
+      assert.equal(error.code, 'store_busy')
+      assert.equal(error.status, 409)
+      return true
+    })
+    assert.equal(JSON.parse(readFileSync(lock, 'utf8')).token, 'new-owner')
+  } finally {
+    store.setLockReadForTests(null)
+    store.setLockAfterRestoreLinkForTests(null)
     rmSync(lock, { force: true })
     rmSync(moved, { force: true })
   }

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.24 - 2026-11-30
+
+- 修复 0.14.23 仍存在的 assert 与 rename 窗口：新增跨进程 `.lock.commit` 提交保护锁，`writeAtomic`/`writeAtomicSync` 在 guard 内完成锁归属检查与最终 rename，旧 draft 不能在被 stale takeover 后静默覆盖新 revision；guard 自身是 stale 时按锁记录回收，2 秒超时返回 409 `store_busy`。
+- `restoreQuarantine` 在 link 后记录 inode/dev，并在清理前重新 `lstat`；只有仍是自己 link 的副本才删除，另一进程在此期间新建的活锁不会被误删。
+- `releaseStoreLock` 的 rename、隔离、标记与清理都放进同一 guard；释放流程不再与 stale takeover 交错。
+- 新增 3 个 store 回归（提交前锁被移走返回 409、stale guard 回收、restore 期间新建的锁存活）；187 用例（自动发现 188）、真实 E2E 27 项；bundle 269861 / sha256 `d604ef2f41147680e8be1eb371b359c7086982ba318a46734bc0d42a170d235e`；`docs/e2e/0.14.24.json`。
+
 ## 0.14.23 - 2026-11-30
 
 - 修复 0.14.22 release 清理后 restore 仍可能复活已完成 writer 的锁：release 在锁被移走、rename 失败或误移他人锁时写 `<lock>.released.<token>` 标记；`restoreQuarantine` 在 `linkSync` 前后都检查 token 与标记，token 为空或已 released 的副本直接删除，不再留下带活 pid/token、永久 409 的锁。

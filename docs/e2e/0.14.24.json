@@ -1,0 +1,114 @@
+{
+  "version": "0.14.24",
+  "generatedAt": "2026-11-30T03:01:11.823Z",
+  "bundle": {
+    "bytes": 269861,
+    "sha256": "d604ef2f41147680e8be1eb371b359c7086982ba318a46734bc0d42a170d235e"
+  },
+  "tests": {
+    "files": 12,
+    "total": 187,
+    "passed": 187,
+    "failed": 0,
+    "durationMs": 14105.7775,
+    "autoDiscovered": 188
+  },
+  "smoke": {
+    "tools": 8,
+    "webRoutes": 1
+  },
+  "host": {
+    "version": "0.14.24",
+    "baseUrl": "http://127.0.0.1:61009",
+    "profile": "http-visual-e2e",
+    "revision": 0,
+    "finalRevision": 7,
+    "storeBytes": 2429,
+    "projects": 1,
+    "history": 0
+  },
+  "demo": {
+    "projectId": "p_b0ddf9a61b7fd869",
+    "targetBaseUrl": null,
+    "workspace": "C:/workspace/.tmp-e2e-01424-data-mwy3e2e24"
+  },
+  "evidence": {
+    "projectId": "p_b0ddf9a61b7fd869",
+    "requestId": "r_1e25d824149bd11b",
+    "liveCommitMs": 4054,
+    "liveLockMs": 5034,
+    "exportDigest": "c70034827de8f2dfbe08a4d323a4fefe2fa25a05e91317fce906a74698540b9f",
+    "exportBytes": 1923,
+    "cliDigest": "ac6c49183732400c8392489dd8b796f81469c829b6b9fb959cd31618fa2a8918",
+    "cliBytes": 1923,
+    "revision": 7,
+    "storeBytes": 2429
+  },
+  "screenshots": [
+    {
+      "name": "marketplace-live-0140.png",
+      "bytes": 101810,
+      "sha256": "eb903c6d"
+    },
+    {
+      "name": "marketplace-live-0130-active.png",
+      "bytes": 25914,
+      "sha256": "21627155"
+    }
+  ],
+  "checks": {
+    "healthVersion": true,
+    "clientBuilt": true,
+    "projectCreated": true,
+    "requestCreated": true,
+    "publicMasked": true,
+    "liveCommitGuardRejected": true,
+    "liveCommitGuardFailsFast": true,
+    "liveCommitGuardKept": true,
+    "liveCommitRecovered": true,
+    "staleCommitGuardRecovered": true,
+    "staleLockTakenOver": true,
+    "liveLockRejected": true,
+    "liveLockFailsFast": true,
+    "liveLockStillPresent": true,
+    "liveLockRecovered": true,
+    "revisionIncreased": true,
+    "exportShape": true,
+    "exportNoSecrets": true,
+    "cliStatus": true,
+    "cliDeterministic": true,
+    "cliNoSecrets": true,
+    "lockCleared": true,
+    "commitGuardCleared": true,
+    "noLockArtifacts": true,
+    "releaseMarkerBounded": true,
+    "releaseMarkerToken": true,
+    "finalHealth": true
+  },
+  "checkCount": 27,
+  "unitChecks": [
+    "a live but old lock is not stolen",
+    "an ownerless stale lock is taken over",
+    "a lock replaced during stale takeover is restored, not deleted",
+    "a live lock written in place during stale takeover is restored",
+    "an unreadable lock is not treated as stale",
+    "release removes its own lock moved aside by a stale takeover",
+    "release removes a lock moved aside while its owner was writing",
+    "release removes a lock restored during its cleanup sweep",
+    "saveStore does not re-acquire a lock it has already lost",
+    "a lock moved before commit is rejected instead of writing a stale revision",
+    "a stale commit guard is recovered before writing",
+    "a lock created after a restore link survives the restore cleanup",
+    "release leaves a marker when its lock was moved aside",
+    "a released token is not restored by a delayed takeover",
+    "release does not delete a lock replaced after the ownership check"
+  ],
+  "reproduction": [
+    "Seed an empty schema-6 store at $DSH_HTTP_VISUAL_DIR/store.json and start the http-visual-e2e profile on port 61009.",
+    "Write store.json.lock.commit with the E2E process pid and an old mtime; PATCH must return 409 store_busy after about 4 s and keep the guard, then succeed after it is removed.",
+    "Write store.json.lock.commit with a dead pid and an old mtime; PATCH must recover it, succeed, and remove the guard.",
+    "Write store.json.lock with a dead pid and an old mtime; PATCH must take it over and succeed; with the E2E process pid it must return 409 after about 5 s and keep the lock.",
+    "Run two bin/export-workspace.mjs --out - processes concurrently; both exit 0 with identical bytes and no e2e secret.",
+    "Export the demo workspace; formatVersion 2 and digest c7003482..., with no e2e-header-secret or e2e-query-secret in the text."
+  ]
+}

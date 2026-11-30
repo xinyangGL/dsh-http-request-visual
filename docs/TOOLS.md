@@ -283,6 +283,8 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 
 0.14.23 起 release 在锁被 takeover 移走、release rename 失败或误移他人锁时写入 `<lock>.released.<token>` 标记；`restoreQuarantine` 在 `linkSync` 前后都检查 token 与标记，token 为空或已 released 的隔离副本直接删除，延迟 restore 不会把已结束 writer 的 token 放回主路径造成永久 `store_busy`。`saveStore` 在 `activeLock` 非空但已不归本进程时立即返回 409，不再重新取锁写回旧 draft；`withStoreLockSync` 同样 fail closed。`writeAtomic`/`writeAtomicSync` 撤销 rename 后的第二次归属检查，已提交的文件不再被误报为失败；提交前的归属检查与 rename 仍在同一同步 turn，rename 失败清理 `.tmp-*`。`setLockBeforeWriteRenameForTests` 仅用于测试注入。
 
+0.14.24 起锁归属检查与最终 `renameSync` 在同一把 `store.json.lock.commit` 提交保护锁内完成：`writeAtomic`/`writeAtomicSync` 先取 guard，再确认 `activeLock` 仍属于本进程并 rename，finally 释放；旧 writer 被 stale takeover 接管后不能再用旧 draft 覆盖新 revision。guard 是普通锁文件（JSON 含 `pid`/`token`/`kind:"commit"`），自身 stale 时可按锁记录回收，等待 2 秒仍被占用返回 409 `store_busy`（消息「store 提交保护锁正被占用，请稍后重试」）。`releaseStoreLock` 的 rename、隔离、标记与清理也在同一 guard 内；`restoreQuarantine` 在 link 后记录 inode/dev 并再次 `lstat`，只有仍是自己 link 的副本才删除，避免误删另一进程新建的活锁。`setLockAfterRestoreLinkForTests` 仅用于测试注入。
+
 ## CLI：dsh-http-visual-run-suite
 
 headless 运行套件，读取同一个 store（可用 `DSH_HTTP_VISUAL_DIR` / `DSH_HOME` 指向其他数据目录）：

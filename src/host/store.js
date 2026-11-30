@@ -1433,9 +1433,11 @@ function writeAtomicSync(file, text) {
   } finally {
     closeSync(fd)
   }
+  let commit = null
   try {
-    assertActiveLockOwned()
     if (beforeWriteRenameHook) beforeWriteRenameHook(file)
+    commit = acquireCommitGuardSync()
+    assertActiveLockOwned()
     renameSync(tmp, file)
   } catch (error) {
     try {
@@ -1444,6 +1446,8 @@ function writeAtomicSync(file, text) {
       /* the temporary file may already be gone */
     }
     throw error
+  } finally {
+    releaseCommitGuard(commit)
   }
   try {
     chmodBestEffort(file)
@@ -1463,12 +1467,18 @@ async function writeAtomic(file, text) {
     } finally {
       await handle.close()
     }
-    assertActiveLockOwned()
-    // Keep the ownership check and the rename in one synchronous turn: an
-    // await here lets a stale takeover move the lock before the commit.
     if (beforeWriteRenameHook) beforeWriteRenameHook(file)
-    renameSync(tmp, file)
-    chmodBestEffort(file)
+    // The commit guard serializes the ownership check and the rename with
+    // stale takeover and release. Without it, another process could move the
+    // lock after the check and this writer would still overwrite its revision.
+    const commit = acquireCommitGuardSync()
+    try {
+      assertActiveLockOwned()
+      renameSync(tmp, file)
+      chmodBestEffort(file)
+    } finally {
+      releaseCommitGuard(commit)
+    }
   } catch (error) {
     try {
       unlinkSync(tmp)
@@ -1500,6 +1510,7 @@ let lockRead = readFileSync
 let beforeTakeoverHook = null
 let beforeReleaseRenameHook = null
 let beforeWriteRenameHook = null
+let afterRestoreLinkHook = null
 const LOCK_RETRY_MS = 50
 const LOCK_TIMEOUT_MS = 5000
 const LOCK_STALE_MS = 30000
@@ -1642,23 +1653,31 @@ function restoreQuarantine(file, quarantine) {
     try { unlinkSync(quarantine) } catch { /* already gone */ }
     return
   }
+  let linked = null
   try {
     linkSync(quarantine, file)
+    linked = lstatSync(file)
   } catch {
+    return
+  }
+  if (afterRestoreLinkHook) afterRestoreLinkHook(file, quarantine)
+  let current = null
+  try { current = lstatSync(file) } catch { current = null }
+  const sameInode = linked !== null && current !== null
+    && String(linked.ino) === String(current.ino)
+    && String(linked.dev) === String(current.dev)
+  if (!sameInode) {
+    // A replacement owner created a new lock after our link. Never unlink that
+    // path; remove only the quarantine copy, whose owner can still release it.
+    try { unlinkSync(quarantine) } catch { /* already gone */ }
     return
   }
   // Re-check after linking: release may have written the marker while linkSync
   // was in flight. If so, the restored path is a finished writer, not an owner.
   if (isLockReleased(file, token)) {
     try { unlinkSync(file) } catch { /* already gone */ }
-    try { unlinkSync(quarantine) } catch { /* already gone */ }
-    return
   }
-  try {
-    unlinkSync(quarantine)
-  } catch {
-    /* the restored path is authoritative; an extra quarantine is harmless */
-  }
+  try { unlinkSync(quarantine) } catch { /* already gone */ }
 }
 
 function sameLockSnapshot(snapshot, file) {
@@ -1683,28 +1702,33 @@ function sameLockSnapshot(snapshot, file) {
 // process replaced it between the snapshot and the rename, the moved file no
 // longer matches and is put back; this process then waits instead of deleting
 // a lock that another writer now owns.
-function takeOverStaleLock(file, snapshot) {
+function takeOverStaleLock(file, snapshot, options = {}) {
   if (!snapshot.removable) return false
-  // Re-inspect immediately before the rename. Without this, a lock created by
-  // another writer after our stale snapshot would be moved aside as if it were
-  // the old stale lock, opening a window for a third writer to acquire.
-  if (!sameLockSnapshot(snapshot, file)) return false
-  const quarantine = file + '.stale.' + randomUUID()
+  const commit = options.guard === false ? null : acquireCommitGuardSync()
   try {
-    renameSync(file, quarantine)
-  } catch {
-    return false
-  }
-  if (!sameLockSnapshot(snapshot, quarantine)) {
-    restoreQuarantine(file, quarantine)
-    return false
-  }
-  try {
-    unlinkSync(quarantine)
-    return true
-  } catch {
-    restoreQuarantine(file, quarantine)
-    return false
+    // Re-inspect immediately before the rename. Without this, a lock created by
+    // another writer after our stale snapshot would be moved aside as if it were
+    // the old stale lock, opening a window for a third writer to acquire.
+    if (!sameLockSnapshot(snapshot, file)) return false
+    const quarantine = file + '.stale.' + randomUUID()
+    try {
+      renameSync(file, quarantine)
+    } catch {
+      return false
+    }
+    if (!sameLockSnapshot(snapshot, quarantine)) {
+      restoreQuarantine(file, quarantine)
+      return false
+    }
+    try {
+      unlinkSync(quarantine)
+      return true
+    } catch {
+      restoreQuarantine(file, quarantine)
+      return false
+    }
+  } finally {
+    releaseCommitGuard(commit)
   }
 }
 
@@ -1736,6 +1760,50 @@ async function acquireStoreLock(options = {}) {
         throw new StoreError('store_busy', 'store 正被另一个进程写入，请稍后重试', 409, { retryAfterMs: LOCK_RETRY_MS })
       }
       await sleep(LOCK_RETRY_MS)
+    }
+  }
+}
+
+function commitGuardFile() {
+  return lockFile() + '.commit'
+}
+
+function releaseCommitGuard(guard) {
+  if (!guard) return
+  try {
+    if (ownsLock(guard.file, guard.token)) unlinkSync(guard.file)
+    else removeOwnLockArtifacts(guard.file, guard.token)
+  } catch {
+    /* best effort: a stale guard is recovered by the takeover path */
+  }
+}
+
+// Commit guard: a second, very short-lived lock around the ownership check and
+// the store rename. Every lock mutation that could move store.json.lock also
+// takes this guard, so a live writer cannot be overtaken between the check and
+// the commit; a crashed guard holder is recovered after the stale timeout.
+function acquireCommitGuardSync() {
+  const file = commitGuardFile()
+  const token = randomUUID()
+  const started = Date.now()
+  mkdirSync(dirname(file), { recursive: true })
+  for (;;) {
+    try {
+      const fd = openSync(file, 'wx', 0o600)
+      try {
+        writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now(), token, kind: 'commit' }) + '\n')
+      } finally {
+        closeSync(fd)
+      }
+      return { file, token }
+    } catch (error) {
+      if (!error || (error.code !== 'EEXIST' && error.code !== 'EISDIR')) throw error
+      const snapshot = lockSnapshot(file)
+      if (snapshot.stale && takeOverStaleLock(file, snapshot, { guard: false })) continue
+      if (Date.now() - started >= 2000) {
+        throw new StoreError('store_busy', 'store 提交保护锁正被占用，请稍后重试', 409, { retryAfterMs: 10 })
+      }
+      sleepSync(10)
     }
   }
 }
@@ -1831,29 +1899,43 @@ function releaseStoreLock(lock) {
     removeOwnLockArtifacts(lock.file, lock.token)
     return
   }
-  if (beforeReleaseRenameHook) beforeReleaseRenameHook(lock.file, lock.token)
-  const quarantine = lock.file + '.release.' + randomUUID()
+  let commit = null
   try {
-    renameSync(lock.file, quarantine)
-    const parsed = readLock(quarantine)
-    if (parsed !== null && parsed.token === lock.token) {
-      try {
-        unlinkSync(quarantine)
-      } catch {
-        /* the sweep below removes a copy carrying this token */
-      }
-    } else {
-      // We moved somebody else's lock. Mark ourselves released before putting
-      // it back, so a delayed restore of our own token cannot resurrect it.
-      markLockReleased(lock.file, lock.token)
-      restoreQuarantine(lock.file, quarantine)
-    }
+    commit = acquireCommitGuardSync()
   } catch {
-    // The path was moved aside by a stale takeover before our rename. Record
-    // the release so its restore refuses to link this finished token back.
+    // Do not move a lock without the commit guard. Marking ourselves released
+    // and sweeping our token is the fail-closed cleanup.
     markLockReleased(lock.file, lock.token)
+    removeOwnLockArtifacts(lock.file, lock.token)
+    return
   }
-  removeOwnLockArtifacts(lock.file, lock.token)
+  try {
+    if (beforeReleaseRenameHook) beforeReleaseRenameHook(lock.file, lock.token)
+    const quarantine = lock.file + '.release.' + randomUUID()
+    try {
+      renameSync(lock.file, quarantine)
+      const parsed = readLock(quarantine)
+      if (parsed !== null && parsed.token === lock.token) {
+        try {
+          unlinkSync(quarantine)
+        } catch {
+          /* the sweep below removes a copy carrying this token */
+        }
+      } else {
+        // We moved somebody else's lock. Mark ourselves released before putting
+        // it back, so a delayed restore of our own token cannot resurrect it.
+        markLockReleased(lock.file, lock.token)
+        restoreQuarantine(lock.file, quarantine)
+      }
+    } catch {
+      // The path was moved aside by a stale takeover before our rename. Record
+      // the release so its restore refuses to link this finished token back.
+      markLockReleased(lock.file, lock.token)
+    }
+    removeOwnLockArtifacts(lock.file, lock.token)
+  } finally {
+    releaseCommitGuard(commit)
+  }
 }
 
 function sleepSync(ms) {
@@ -2264,6 +2346,10 @@ export function setLockBeforeReleaseForTests(hook) {
 
 export function setLockBeforeWriteRenameForTests(hook) {
   beforeWriteRenameHook = typeof hook === 'function' ? hook : null
+}
+
+export function setLockAfterRestoreLinkForTests(hook) {
+  afterRestoreLinkHook = typeof hook === 'function' ? hook : null
 }
 
 export function resetStoreForTests(nextStore) {

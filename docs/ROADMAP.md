@@ -1,5 +1,13 @@
 # 路线图
 
+## 0.14.24（已发布）
+
+- [x] 新增 `.lock.commit` 提交保护锁，assert 与 rename 在同一 guard 内完成，旧 draft 不再覆盖新 revision
+- [x] stale commit guard 可按锁记录回收，2 秒超时 fail closed 409 `store_busy`
+- [x] restore 在 link 后复核 inode/dev，不再误删另一进程新建的活锁
+- [x] release 的 rename/隔离/标记/清理统一在 commit guard 内
+- [x] 187 用例（自动发现 188）、真实 E2E 27 项；`docs/e2e/0.14.24.json`
+
 ## 0.14.23（已发布）
 
 - [x] release 在锁被移走/误移他人锁时写 `.released.<token>` 标记，restore 前后都拒绝复活已释放 token
