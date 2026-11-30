@@ -260,18 +260,18 @@ function publicSendResult(result, store, project) {
   // "assertions: undefined" key when a path does not carry one, which the host
   // rejects as non-lossless JSON. Only write the key when it really exists.
   const assertions = publicAssertions(result.assertions, extraSensitive)
-  if (assertions !== undefined) out.assertions = assertions
+  if (assertions !== undefined && assertions !== null) out.assertions = assertions
   else delete out.assertions
   if (isObject(result.request)) {
     out.request = { ...result.request }
     const requestAssertions = publicAssertions(result.request.assertions, extraSensitive)
-    if (requestAssertions !== undefined) out.request.assertions = requestAssertions
+    if (requestAssertions !== undefined && requestAssertions !== null) out.request.assertions = requestAssertions
     else delete out.request.assertions
   }
   if (isObject(result.failure)) {
     out.failure = { ...result.failure }
     const assertionFailures = publicAssertionFailures(result.failure.assertionFailures, sources, extraSensitive)
-    if (assertionFailures !== undefined) out.failure.assertionFailures = assertionFailures
+    if (assertionFailures !== undefined && assertionFailures !== null) out.failure.assertionFailures = assertionFailures
     else delete out.failure.assertionFailures
   }
   if (isObject(result.details) && Array.isArray(result.details.failedAssertions)) {

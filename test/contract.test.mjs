@@ -24,6 +24,7 @@ const target = http.createServer((req, res) => {
 await new Promise((resolve) => target.listen(0, '127.0.0.1', resolve))
 const targetBase = 'http://127.0.0.1:' + target.address().port
 
+const hostFixture = JSON.parse(fs.readFileSync(new URL('./fixtures/dsh-schema-contract.json', import.meta.url), 'utf8'))
 const mod = await import('../src/host/index.js')
 const contract = await import('../src/host/output-contract.js')
 const tools = new Map()
@@ -337,5 +338,54 @@ test('all tool output schemas are in the enforced subset and nullable fields are
     const property = tools.get(name).output.schema.properties[field]
     assert.ok(Array.isArray(property.oneOf), name + '.' + field + ' oneOf')
     assert.deepEqual(property.oneOf.map((branch) => branch.type), field === 'next' ? ['object', 'null'] : ['string', 'null'])
+  }
+})
+
+test('schema mirror rejects constructs the DSH host rejects', () => {
+  assert.throws(
+    () => contract.assertSupportedOutputSchema({ oneOf: [{ type: 'object' }] }),
+    /at least two schemas/,
+  )
+  assert.throws(
+    () => contract.assertSupportedOutputSchema({ type: 'object', oneOf: [{ type: 'string' }, { type: 'null' }] }),
+    /both type and oneOf|beside oneOf/,
+  )
+  assert.throws(
+    () => contract.assertSupportedOutputSchema({ type: 'array', properties: {}, items: { type: 'string' } }),
+    /only supported when type is object/,
+  )
+  assert.throws(
+    () => contract.assertSupportedOutputSchema({ type: 'object', additionalProperties: true, items: { type: 'string' } }),
+    /only supported when type is array/,
+  )
+  assert.throws(
+    () => contract.assertSupportedOutputSchema({ properties: { a: { type: 'string' } } }),
+    /must declare type or oneOf/,
+  )
+  assert.throws(
+    () => contract.assertSupportedOutputSchema({ type: 'object', additionalProperties: true, properties: { a: { type: ['string', 'null'] } } }),
+    /type must be one of/,
+  )
+})
+
+test('validateOutput enforces const and deep equality', () => {
+  assert.deepEqual(contract.validateOutput('a', { type: 'string', const: 'a' }), [])
+  assert.equal(contract.validateOutput('b', { type: 'string', const: 'a' }).length, 1)
+  assert.deepEqual(contract.validateOutput({ a: [1, 2] }, { type: 'object', properties: { a: { type: 'array', items: { type: 'number' }, const: [1, 2] } } }), [])
+  assert.equal(contract.validateOutput({ a: [2, 1] }, { type: 'object', properties: { a: { type: 'array', items: { type: 'number' }, const: [1, 2] } } }).length, 1)
+})
+
+test('local schema mirror agrees with the recorded DSH host contract', () => {
+  assert.equal(hostFixture.schemaVersion, 1)
+  assert.deepEqual(hostFixture.acceptedSchemas, [...tools.keys()].sort())
+  for (const name of hostFixture.acceptedSchemas) {
+    contract.assertSupportedOutputSchema(tools.get(name).output.schema)
+  }
+  for (const item of hostFixture.invalidSchemas) {
+    assert.throws(() => contract.assertSupportedOutputSchema(item.schema), item.name)
+  }
+  for (const item of hostFixture.values) {
+    const errors = contract.validateOutput(item.value, tools.get(item.tool).output.schema)
+    assert.equal(errors.length === 0, item.hostErrors.length === 0, item.name)
   }
 })

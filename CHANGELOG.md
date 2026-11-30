@@ -1,3 +1,11 @@
+## 0.14.27 - 2026-11-30
+
+- 本地 schema 镜像与真实 DSH 宿主对齐：拒绝 type 与 oneOf 并存、单分支 oneOf、缺 type/oneOf 的约束节点，以及错位的 properties/items；`const` 按 JSON 深比较校验。
+- `publicSendResult` 的 `assertions`、`request.assertions` 与 `failure.assertionFailures` 同时抑制 `null`，避免 schema 声明 object 却收到 null。
+- 新增真实宿主夹具 `test/fixtures/dsh-schema-contract.json`（@deepseek-ai/dsh-tools 0.2.2-rc.5）：8 个可接受 schema、7 个应拒绝 schema、8 个代表性输出；`scripts/host-contract.mjs --write/--check` 可重新生成与复验，并新增 `npm run test:host`。
+- 契约测试从 22 增至 25 个：本地镜像拒绝宿主持有的写法、`const` 深比较、本地与宿主夹具逐项一致；全量 212 用例（自动发现 213）。
+- 新增 `.github/workflows/ci.yml`：Windows 跑单测/冒烟/构建并检查 client.js 无漂移，Linux 跑契约测试。真实 E2E 32 项通过；bundle 269861 bytes / sha256 `c37abf8b36a939972a65a8827ed291926dcea8466faeb7957e2b914c3827cd6d`；`docs/e2e/0.14.27.json`。
+
 ## 0.14.26 - 2026-11-30
 
 - 收紧工具输出契约 schema：发送的 `callId`/`historyId`、history 的 `projectId`/`next` 改用 DSH 宿主支持的精确匹配 `oneOf` 可空写法，不再使用宿主会拒绝的 type 数组。

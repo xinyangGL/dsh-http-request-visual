@@ -1,0 +1,199 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-11-30T09:50:00.039Z",
+  "host": {
+    "module": "@deepseek-ai/dsh-tools",
+    "version": "0.2.2-rc.5",
+    "validators": [
+      "assertSupportedJsonSchema",
+      "validateJsonSchemaValue"
+    ]
+  },
+  "note": "Recorded from the real DSH host; regenerate with node scripts/host-contract.mjs --write and DSH_TOOLS_ENTRY set.",
+  "acceptedSchemas": [
+    "http_visual_assets",
+    "http_visual_context",
+    "http_visual_flow",
+    "http_visual_history",
+    "http_visual_list",
+    "http_visual_save",
+    "http_visual_send",
+    "http_visual_test"
+  ],
+  "invalidSchemas": [
+    {
+      "name": "type and oneOf together",
+      "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "oneOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "hostError": "unsupported JSON schema: schema cannot declare both type and oneOf"
+    },
+    {
+      "name": "single-branch oneOf",
+      "schema": {
+        "oneOf": [
+          {
+            "type": "object"
+          }
+        ]
+      },
+      "hostError": "unsupported JSON schema: schema.oneOf must be an array of at least two schemas"
+    },
+    {
+      "name": "type array",
+      "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "x": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "hostError": "unsupported JSON schema: schema.properties.x.type must be a single type string (type arrays are not supported)"
+    },
+    {
+      "name": "properties on an array",
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "properties": {}
+      },
+      "hostError": "unsupported JSON schema: schema.properties is not supported on type \"array\""
+    },
+    {
+      "name": "items on an object",
+      "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "items": {
+          "type": "string"
+        }
+      },
+      "hostError": "unsupported JSON schema: schema.items is not supported on type \"object\""
+    },
+    {
+      "name": "const without type or oneOf",
+      "schema": {
+        "const": "a"
+      },
+      "hostError": "unsupported JSON schema: schema.const requires type or oneOf"
+    },
+    {
+      "name": "properties without type or oneOf",
+      "schema": {
+        "properties": {
+          "a": {
+            "type": "string"
+          }
+        }
+      },
+      "hostError": "unsupported JSON schema: schema.properties requires type or oneOf"
+    }
+  ],
+  "values": [
+    {
+      "name": "send default nullable ids",
+      "tool": "http_visual_send",
+      "value": {
+        "ok": true,
+        "summary": "ok",
+        "callId": null,
+        "historyId": null
+      },
+      "hostErrors": []
+    },
+    {
+      "name": "send bad callId",
+      "tool": "http_visual_send",
+      "value": {
+        "ok": true,
+        "summary": "ok",
+        "callId": 42
+      },
+      "hostErrors": [
+        "\"callId\" must match exactly one oneOf branch (matched 0)"
+      ]
+    },
+    {
+      "name": "history default nullable fields",
+      "tool": "http_visual_history",
+      "value": {
+        "ok": true,
+        "summary": "ok",
+        "projectId": null,
+        "next": null
+      },
+      "hostErrors": []
+    },
+    {
+      "name": "history bad next",
+      "tool": "http_visual_history",
+      "value": {
+        "ok": true,
+        "summary": "ok",
+        "next": "cursor"
+      },
+      "hostErrors": [
+        "\"next\" must match exactly one oneOf branch (matched 0)"
+      ]
+    },
+    {
+      "name": "send wrong primitive",
+      "tool": "http_visual_send",
+      "value": {
+        "ok": "yes",
+        "summary": "ok"
+      },
+      "hostErrors": [
+        "\"ok\" must be a boolean"
+      ]
+    },
+    {
+      "name": "send missing summary",
+      "tool": "http_visual_send",
+      "value": {
+        "ok": true
+      },
+      "hostErrors": [
+        "missing required property \"summary\""
+      ]
+    },
+    {
+      "name": "send extra key allowed",
+      "tool": "http_visual_send",
+      "value": {
+        "ok": true,
+        "summary": "ok",
+        "extra": 1
+      },
+      "hostErrors": []
+    },
+    {
+      "name": "send __proto__ own key",
+      "tool": "http_visual_send",
+      "value": {
+        "ok": true,
+        "summary": "ok",
+        "__proto__": {
+          "polluted": true
+        }
+      },
+      "hostErrors": []
+    }
+  ]
+}

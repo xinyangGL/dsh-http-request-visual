@@ -144,13 +144,40 @@ function typeMatches(value, type) {
   }
 }
 
+function sameJsonValue(left, right) {
+  if (Object.is(left, right)) return true
+  if (left === null || right === null || typeof left !== 'object' || typeof right !== 'object') return false
+  if (Array.isArray(left) !== Array.isArray(right)) return false
+  if (Array.isArray(left)) {
+    return left.length === right.length && left.every((item, index) => sameJsonValue(item, right[index]))
+  }
+  const leftKeys = Object.keys(left)
+  const rightKeys = Object.keys(right)
+  return leftKeys.length === rightKeys.length && leftKeys.every((key) => Object.hasOwn(right, key) && sameJsonValue(left[key], right[key]))
+}
+
 function validateNode(value, schema, path, errors) {
   if (schema === null || schema === undefined || typeof schema !== 'object') return
+  const hasType = Object.hasOwn(schema, 'type')
+  const hasOneOf = Object.hasOwn(schema, 'oneOf')
+  if (hasType && hasOneOf) {
+    errors.push({ path, message: 'cannot declare both type and oneOf' })
+    return
+  }
+  const hasConstraint = ['properties', 'required', 'additionalProperties', 'items', 'enum', 'const'].some((key) => Object.hasOwn(schema, key))
+  if (!hasType && !hasOneOf) {
+    if (hasConstraint) errors.push({ path, message: 'must declare type or oneOf' })
+    return
+  }
   if (Array.isArray(schema.type)) {
     errors.push({ path, message: 'type must be a single string; use oneOf for unions' })
     return
   }
-  if (Array.isArray(schema.oneOf)) {
+  if (hasOneOf) {
+    if (!Array.isArray(schema.oneOf)) {
+      errors.push({ path, message: 'oneOf must be an array of at least two schemas' })
+      return
+    }
     let matches = 0
     for (const branch of schema.oneOf) {
       const branchErrors = []
@@ -167,6 +194,9 @@ function validateNode(value, schema, path, errors) {
 
   if (Array.isArray(schema.enum) && !schema.enum.some((candidate) => candidate === value)) {
     errors.push({ path, message: 'value is not in enum' })
+  }
+  if (Object.hasOwn(schema, 'const') && !sameJsonValue(value, schema.const)) {
+    errors.push({ path, message: 'must equal ' + describe(schema.const) })
   }
 
   if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
@@ -224,9 +254,16 @@ function assertSchemaNode(schema, path, errors) {
       errors.push({ path: pathKey(path, 'type'), message: 'type must be one of ' + [...SUPPORTED_SCHEMA_TYPES].join('|') })
     }
   }
+  const hasConstraint = CONSTRAINT_KEYWORDS.some((key) => Object.hasOwn(schema, key))
+  if (!Object.hasOwn(schema, 'type') && !Object.hasOwn(schema, 'oneOf') && hasConstraint) {
+    errors.push({ path, message: 'schema must declare type or oneOf' })
+  }
+  if (Object.hasOwn(schema, 'type') && Object.hasOwn(schema, 'oneOf')) {
+    errors.push({ path, message: 'cannot declare both type and oneOf' })
+  }
   if (Object.hasOwn(schema, 'oneOf')) {
-    if (!Array.isArray(schema.oneOf) || schema.oneOf.length === 0) {
-      errors.push({ path: pathKey(path, 'oneOf'), message: 'oneOf must be a non-empty array' })
+    if (!Array.isArray(schema.oneOf) || schema.oneOf.length < 2) {
+      errors.push({ path: pathKey(path, 'oneOf'), message: 'oneOf must be an array of at least two schemas' })
     } else {
       for (let index = 0; index < schema.oneOf.length; index += 1) {
         assertSchemaNode(schema.oneOf[index], path + '.oneOf[' + index + ']', errors)
@@ -260,6 +297,16 @@ function assertSchemaNode(schema, path, errors) {
   }
   if (Object.hasOwn(schema, 'additionalProperties') && typeof schema.additionalProperties !== 'boolean') {
     errors.push({ path: pathKey(path, 'additionalProperties'), message: 'additionalProperties must be a boolean' })
+  }
+  if (Object.hasOwn(schema, 'type') && schema.type !== 'object') {
+    for (const key of ['properties', 'required', 'additionalProperties']) {
+      if (Object.hasOwn(schema, key)) {
+        errors.push({ path: pathKey(path, key), message: 'is only supported when type is object' })
+      }
+    }
+  }
+  if (Object.hasOwn(schema, 'type') && schema.type !== 'array' && Object.hasOwn(schema, 'items')) {
+    errors.push({ path: pathKey(path, 'items'), message: 'is only supported when type is array' })
   }
   if (Object.hasOwn(schema, 'items')) {
     assertSchemaNode(schema.items, path + '.items', errors)

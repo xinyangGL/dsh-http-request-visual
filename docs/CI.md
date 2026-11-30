@@ -71,6 +71,24 @@ dsh-http-visual-export-workspace --project api-bench --out workspace.json --verb
 
 > 注意：`--format html` 会重新运行套件；想只跑一次，用 `--format json --out evidence/report.json`，再在 CI 里用 `bin/run-suite.mjs` 的报告结构自行渲染，或接受两次运行。
 
+## 仓库自身的 CI
+
+仓库自带 `.github/workflows/ci.yml`，与上面的"运行你的套件"示例分开：
+
+- `windows-latest`：`npm ci` → `npm test`（13 个文件 212 用例）→ `npm run smoke` → `npm run build`，最后 `git diff --exit-code -- client.js`，确保提交的 bundle 与源码一致。
+- `ubuntu-latest`：只跑 `node --test test/contract.test.mjs`，覆盖工具输出契约与 schema 子集；真实宿主夹具的复验用 `npm run test:host`（需要本机安装 `@deepseek-ai/dsh-tools`），CI 不依赖宿主私有包。
+
+本地等价命令：
+
+```bash
+npm ci
+npm test
+npm run smoke
+npm run build
+git diff --exit-code -- client.js
+npm run test:host
+```
+
 ## 本机手工验证
 
 ```bash

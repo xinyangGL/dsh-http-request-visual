@@ -1,3 +1,11 @@
+## 0.14.27（已发布）
+
+- [x] 本地 schema 镜像与真实 DSH 宿主对齐（type+oneOf、单分支 oneOf、错位 properties/items、`const` 深比较）
+- [x] 新增真实宿主夹具与 `scripts/host-contract.mjs --check`，8 个 schema / 7 个应拒绝写法 / 8 个代表值
+- [x] `publicSendResult` 不再输出 `null` 断言字段，schema 与运行值一致
+- [x] 契约测试 25 个（212/213），并新增 Windows/Linux GitHub Actions 工作流
+- [x] 真实 E2E 32 项；`docs/e2e/0.14.27.json`
+
 ## 0.14.26（已发布）
 
 - [x] 8 个工具输出 schema 改用 DSH 支持的精确匹配 `oneOf` 可空写法，并通过 schema 子集校验

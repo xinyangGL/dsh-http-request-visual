@@ -1,0 +1,134 @@
+{
+  "version": "0.14.27",
+  "generatedAt": "2026-11-30T10:01:57.146Z",
+  "bundle": {
+    "bytes": 269861,
+    "sha256": "c37abf8b36a939972a65a8827ed291926dcea8466faeb7957e2b914c3827cd6d"
+  },
+  "tests": {
+    "files": 13,
+    "total": 212,
+    "passed": 212,
+    "failed": 0,
+    "durationMs": 11749.7085,
+    "autoDiscovered": 213
+  },
+  "smoke": {
+    "tools": 8,
+    "webRoutes": 1
+  },
+  "host": {
+    "version": "0.14.27",
+    "baseUrl": "http://127.0.0.1:61017",
+    "profile": "http-visual-e2e",
+    "revision": 0,
+    "finalRevision": 3,
+    "storeBytes": 4724,
+    "projects": 1,
+    "history": 1
+  },
+  "demo": {
+    "projectId": "p_446f5b505aca08f0",
+    "targetBaseUrl": "http://127.0.0.1:61693",
+    "workspace": "C:/workspace/.tmp-e2e-01427-data"
+  },
+  "evidence": {
+    "projectId": "p_446f5b505aca08f0",
+    "httpHistoryId": "h_1ea6d4cf97c6dff8",
+    "toolProjectId": "p_40a0cf6e2e357715",
+    "toolHistoryId": "h_d4a0ae1c017bd558",
+    "failureHistoryId": "h_819e0e602f308367",
+    "hostStoreBytes": 4724,
+    "hostRevision": 3,
+    "hostProjects": 1,
+    "hostHistory": 1,
+    "toolStoreBytes": 8870,
+    "toolRevision": 4,
+    "toolProjects": 1,
+    "toolHistory": 2,
+    "checks": 32
+  },
+  "screenshots": [
+    {
+      "name": "marketplace-live-0140.png",
+      "bytes": 101810,
+      "sha256": "eb903c6d"
+    },
+    {
+      "name": "marketplace-live-0130-active.png",
+      "bytes": 25914,
+      "sha256": "21627155"
+    }
+  ],
+  "checks": {
+    "healthVersion": true,
+    "clientBuilt": true,
+    "hostRevision": true,
+    "bootstrapStatus": true,
+    "projectCreated": true,
+    "httpSendStatus": true,
+    "httpSendOk": true,
+    "httpHistoryId": true,
+    "httpDryRunStatus": true,
+    "httpDryRun": true,
+    "httpDryRunCallId": true,
+    "httpHistoryStatus": true,
+    "httpHistoryTotal": true,
+    "finalRevision": true,
+    "hostSchema_http_visual_send": true,
+    "hostSchema_http_visual_save": true,
+    "hostSchema_http_visual_list": true,
+    "hostSchema_http_visual_flow": true,
+    "hostSchema_http_visual_context": true,
+    "hostSchema_http_visual_test": true,
+    "hostSchema_http_visual_history": true,
+    "hostSchema_http_visual_assets": true,
+    "toolDefaultOk": true,
+    "toolDefaultObjectAssertions": true,
+    "toolDefaultSchemaErrors": true,
+    "toolDefaultHistoryId": true,
+    "toolDryRun": true,
+    "toolDryRunCallId": true,
+    "toolDryRunHistoryId": true,
+    "toolDryRunSchemaErrors": true,
+    "toolFailureOk": true,
+    "toolFailureCode": true
+  },
+  "checkCount": 32,
+  "unitChecks": [
+    "sanitizer removes undefined keys and repairs non-finite values",
+    "sanitizer strict mode rejects undefined with a path",
+    "sanitizer rejects values JSON cannot represent",
+    "validateOutput reports missing required, wrong type and extra keys",
+    "send success default projection is lossless and schema valid",
+    "send select projections stay lossless",
+    "send fields projection stays lossless",
+    "send assertion failure is lossless",
+    "send network error is lossless",
+    "send dryRun is lossless with null ids",
+    "send idempotency replay is lossless",
+    "history list across all projects is lossless",
+    "history get and pagination are lossless",
+    "list and context stay lossless",
+    "save and assets list stay lossless",
+    "flow save and both run verbosities stay lossless",
+    "flow list and test list stay lossless",
+    "sanitizer rejects a top-level undefined result",
+    "sanitizer preserves __proto__ as an own key",
+    "sanitizer reports repairs through onRepair",
+    "validateOutput supports exactly-one nullable oneOf",
+    "all tool output schemas are in the enforced subset and nullable fields are typed",
+    "schema mirror rejects constructs the DSH host rejects",
+    "validateOutput enforces const and deep equality",
+    "local schema mirror agrees with the recorded DSH host contract"
+  ],
+  "reproduction": [
+    "Seed an empty schema-6 store at $DSH_HTTP_VISUAL_DIR/store.json and start the http-visual-e2e profile on port 61017.",
+    "POST /projects with cwd C:/workspace/.tmp-e2e-01427-data, then POST /requests and POST /send with projectId + request wrapper; expect HTTP 200, a 200 response and a historyId.",
+    "POST /send with dryRun=true and an inline request; expect callId/historyId null, response null, and no history or revision change.",
+    "Apply the plugin with a mock ctx in-process under DSH_HTTP_VISUAL_STRICT_OUTPUT=1 and validate all 8 tool output schemas with the real @deepseek-ai/dsh-tools assertSupportedJsonSchema.",
+    "Call send with default parameters, dryRun and an assertion failure; assert each value is lossless, schema-valid under the real host validator, and result.request has no assertions key.",
+    "Run scripts/host-contract.mjs --check: 8 accepted schemas, 7 rejected host-invalid schemas and 8 representative values must match the recorded fixture.",
+    "Run npm test: 13 files, 212 tests, 0 failures; node --test auto-discovery is 213 including smoke. Build the client and verify bundle 269861 bytes / sha256 c37abf8b...; docs/e2e/0.14.27.json pins 32 checks and 25 contract tests."
+  ]
+}

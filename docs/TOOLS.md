@@ -289,6 +289,8 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 
 0.14.26 起工具 schema 限制在 DSH 宿主支持的子集内：可空字段使用 type 与 null 的精确匹配 oneOf，不再使用 type 数组；注册时由 `assertSupportedOutputSchema` 校验 properties/required/items/additionalProperties/enum/oneOf 形状。`sanitizeOutput` 在两个模式都拒绝顶层 undefined，`__proto__` 通过 `Object.defineProperty` 保留为普通自有键；生产模式的 undefined/数组洞/NaN/Infinity 修复按 path+kind 去重后打印一条 `console.warn`。
 
+0.14.27 起本地 schema 镜像与真实 DSH 宿主对齐：拒绝 type 与 oneOf 并存、单分支 oneOf、缺 type/oneOf 的约束节点，以及 properties/items 放错类型；`const` 按 JSON 深比较校验。`test/fixtures/dsh-schema-contract.json` 记录 `@deepseek-ai/dsh-tools` 0.2.2-rc.5 的 8 个可接受 schema、7 个应拒绝写法与 8 个代表性输出；`scripts/host-contract.mjs --write` 重新生成夹具，`--check` 在真实宿主上复验，`npm run test:host` 可直接执行。`publicSendResult` 不再输出 `null` 的断言字段，schema 声明 object 时运行值不会是 null。
+
 ## CLI：dsh-http-visual-run-suite
 
 headless 运行套件，读取同一个 store（可用 `DSH_HTTP_VISUAL_DIR` / `DSH_HOME` 指向其他数据目录）：

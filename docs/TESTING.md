@@ -3,7 +3,7 @@
 ## 运行
 
 ```bash
-npm test          # node --test，13 个文件 209 个用例（`node --test` 自动发现时还会把 test/smoke.mjs 算作 1 个，共 210）
+npm test          # node --test，13 个文件 212 个用例（`node --test` 自动发现时还会把 test/smoke.mjs 算作 1 个，共 213）
 npm run smoke     # 用 fake ctx 验证插件契约（8 工具 + 1 条 prefix 路由）
 npm run build     # esbuild 打包 src/client/index.jsx -> client.js
 ```
@@ -26,7 +26,7 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 | test/live-bridge.test.mjs | 4 | bridge：只对当前会话的 request start 与 agent run.start 打开右侧栏（step/end 不抢焦点）、同一会话第二次 start 不再抢焦点而新会话再展开一次、canOpen=false 时等 mounted 再打开、openTab 首次抛错后 400ms 重试成功、页面常驻 entry 通过 openLivePanel 重新打开 |
 | test/sse.test.mjs | 4 | SSE writer 的 `event:`/`data:` 格式、`res.write` 返回 false 后的队列与 `drain` 刷新、队列超过 64KB 时回调 `onOverflow` 并拒绝入队 |
 | test/event-stream.test.mjs | 2 | 单 EventSource 按类型 fan-out、最后一个退订关闭；`reconnecting` → `offline` 状态通知 |
-| test/contract.test.mjs | 22 | 工具输出契约：sanitizer 删除 undefined 对象键、数组洞转 null、NaN/Infinity 转 null，strict 模式抛出带 JSON path 的 `invalid_tool_output`，并拒绝 bigint/循环引用/类实例；`validateOutput` 覆盖 required/type/additionalProperties；send 默认/select/fields/断言失败/网络错误/dryRun/幂等、history project=all 与分页、list/context、save/assets、flow save 与 summary/full、flow/test list 全部用 `assertLossless` + schema 校验 |
+| test/contract.test.mjs | 25 | 工具输出契约：sanitizer 删除 undefined 对象键、数组洞转 null、NaN/Infinity 转 null，strict 模式抛出带 JSON path 的 `invalid_tool_output`，并拒绝 bigint/循环引用/类实例；`validateOutput` 覆盖 required/type/additionalProperties/const/oneOf；send 默认/select/fields/断言失败/网络错误/dryRun/幂等、history project=all 与分页、list/context、save/assets、flow save 与 summary/full、flow/test list 全部用 `assertLossless` + schema 校验；本地 schema 镜像与真实 DSH 宿主夹具逐项一致（8 个 accepted、7 个 rejected、8 个 values） |
 
 0.12.2 新增覆盖：store 的外部锁 409、环境 rev 与 history provenance 重载保留；engine 的 environment trace、失败 details/failure、time 拒绝 `eq`；routes 的 `Last-Event-ID` resync、复跑环境变更/删除 409；tools 的 body wrapper（form/urlencoded/formdata/binaryBase64）、binary 非法 base64、失败摘要与 `failure` 顶层字段、test 工具的 replay/promote/case/suite CRUD；sse 的 `id:` 行。
 
@@ -71,6 +71,8 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 0.14.15 新增覆盖：旧库 `requests`/`cases`/`flows`/`suites` 的断言缺失 `id` 时，首次 `loadStore` 补随机 `a_` id 并写回 `store.json`；再次 reload、原样 PATCH、宿主重启与两次 CLI 导出均保持同一组 id，旧请求保存成功并还原两条 `Authorization` secret；`history` 与 `flowRuns` 快照无 id 时不触发重写。0.14.15 E2E 证据：`docs/e2e/0.14.15.json` 钉住 22 项迁移、持久化、保存、导出与重启检查。
 
 0.14.16 新增覆盖：删除全部断言 `id` 后，旧库首次加载在跨进程锁内补随机 `a_` id 并写回；并发 mutation 与另一个 CLI 导出不会覆盖或回退 revision，迁移后的 id 在 `/requests`、raw store、导出和重启后一致；写回失败返回 503 `assertion_id_persist_failed`。0.14.16 E2E 证据：`docs/e2e/0.14.16.json` 钉住 28 项锁内迁移、并发 mutation、并发导出、重启与 lock 清理检查。
+
+0.14.27 新增覆盖：本地 schema 镜像与真实 DSH 宿主对齐，拒绝 type 与 oneOf 并存、单分支 oneOf、缺 type/oneOf 的约束节点以及错位的 properties/items；`const` 按 JSON 深比较校验。`test/fixtures/dsh-schema-contract.json` 记录 @deepseek-ai/dsh-tools 0.2.2-rc.5 的 8 个可接受 schema、7 个应拒绝写法与 8 个代表性输出，`scripts/host-contract.mjs --check` 在真实宿主上复验，契约用例增至 25 个。`publicSendResult` 同时抑制 null 断言字段。0.14.27 E2E 证据：`docs/e2e/0.14.27.json` 含 32 项检查，覆盖 8 个工具 schema、工具默认发送、dryRun、断言失败、HTTP 默认发送与 dryRun。
 
 0.14.26 新增覆盖：8 个工具输出 schema 用 DSH 支持的单 type + 精确匹配 oneOf 表达可空字段，并由 assertSupportedOutputSchema 做子集校验；sanitizer 在两个模式都拒绝顶层 undefined，__proto__ 保留为普通自有键，onRepair 按 path+kind 去重并打印一条修复告警；契约用例增至 22 个（顶层 undefined、__proto__、onRepair、nullable oneOf、8 个工具 schema 子集）。0.14.26 E2E 证据：docs/e2e/0.14.26.json 含 22 项检查，覆盖 HTTP/tool 默认发送、dryRun、select=body、断言失败、网络错误、history project=all、flow save/run 与 nullable schema。
 
@@ -263,3 +265,6 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 
 146. 0.14.26 契约硬化：8 个工具 schema 只使用 DSH 支持的单 type 与精确匹配 `oneOf`；顶层 `undefined` 直接被拒绝；`__proto__` 作为普通自有键保留；`onRepair` 去重记录 `$.a:undefined` 与 `$.b[0]:NaN`；nullable `oneOf` 只接受 string 或 null、object 或 null。
 147. 0.14.26 证据：`docs/e2e/0.14.26.json` 可解析，checks 22 项全为 true，bundle 269861 bytes / sha256 `e87f1ae3…`；工具默认发送、dryRun、select=body、断言失败、网络错误与 flow save/run 全部 lossless；全量 209 用例（自动发现 210）。
+
+148. 0.14.27 宿主契约：`scripts/host-contract.mjs --check` 在真实 `@deepseek-ai/dsh-tools` 上复验 8 个工具 schema、7 个应拒绝写法和 8 个代表性输出；本地 `assertSupportedOutputSchema`/`validateOutput` 与夹具逐项一致；`publicSendResult` 不再输出 null 断言字段。
+149. 0.14.27 证据：`docs/e2e/0.14.27.json` 可解析，checks 32 项全为 true，bundle 269861 bytes / sha256 `c37abf8b…`；契约 25 个，全量 212 用例（自动发现 213）；Windows/Linux 工作流见 `.github/workflows/ci.yml`。
