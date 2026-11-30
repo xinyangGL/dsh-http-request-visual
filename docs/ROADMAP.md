@@ -1,5 +1,13 @@
 # 路线图
 
+## 0.14.22（已发布）
+
+- [x] release 清理循环最多 4 轮扫描主路径与隔离副本，restore 回主路径的锁不会残留
+- [x] writeAtomic 用同步 rename 与锁归属检查在同一 turn 提交，rename 后再次确认
+- [x] restore 只 link、不覆盖新锁；takeover rename 前复核 snapshot
+- [x] saveStore 无 activeLock 时取锁；heartbeat 从偏移 0 覆写；persist 保留 StoreError
+- [x] 181 用例（自动发现 182）、真实 E2E 23 项；`docs/e2e/0.14.22.json`
+
 ## 0.14.21（已发布）
 
 - [x] release 发现锁已被 takeover 移走时按 token 清理隔离副本，不再复活活锁

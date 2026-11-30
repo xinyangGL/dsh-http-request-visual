@@ -279,6 +279,8 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 
 0.14.21 起 release 在 ownership 检查后发现锁已被 takeover 移走时，会按 token 清理主路径与 `.stale.*`/`.release.*` 隔离副本，避免已结束 writer 的副本被恢复成永久活锁；`writeAtomic`/`writeAtomicSync` 在最终 rename 前调用 `assertActiveLockOwned()`，锁被接管时返回 409 `store_busy` 而不是继续写；`withStoreLockSync` 让同步迁移写回也设置 `activeLock`；`touchStoreLock` 打开 fd 后再次解析并比较 token。`setLockReadForTests` 与 take/release 钩子仅用于测试。
 
+0.14.22 起 release 的清理扫描改为最多 4 轮，主路径与 `.stale.*`/`.release.*` 隔离副本都按本进程 token 删除；restore 在清理首轮之后把副本 link 回主路径也会在下一轮被清掉。`writeAtomicSync`/`writeAtomic` 的最终 rename 与 `assertActiveLockOwned()` 在同一同步 turn，rename 后再次确认，失败会清理 `.tmp-*`；`restoreQuarantine` 只用 `linkSync`，不再用 existsSync+rename 覆盖新锁；`takeOverStaleLock` 在 rename 前复核 snapshot；`touchStoreLock` 从偏移 0 写 payload 并 ftruncate；`saveStore`/`saveStoreSync` 在无 `activeLock` 时自行取锁；`persistAssertionIds` 保留 `StoreError` 的 409/503。
+
 ## CLI：dsh-http-visual-run-suite
 
 headless 运行套件，读取同一个 store（可用 `DSH_HTTP_VISUAL_DIR` / `DSH_HOME` 指向其他数据目录）：

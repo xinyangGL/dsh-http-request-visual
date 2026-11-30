@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -1375,6 +1375,37 @@ test('release removes its own lock moved aside by a stale takeover', async () =>
     assert.equal(existsSync(lock), false)
     assert.equal(existsSync(moved), false)
   } finally {
+    store.setLockBeforeReleaseForTests(null)
+    rmSync(lock, { force: true })
+    rmSync(moved, { force: true })
+  }
+})
+
+test('release removes a lock restored during its cleanup sweep', async () => {
+  const lock = store.storeFile() + '.lock'
+  const moved = lock + '.stale.test'
+  rmSync(lock, { force: true })
+  rmSync(moved, { force: true })
+  let linked = false
+  store.setLockReadForTests((file, encoding) => {
+    if (file === moved && !linked) {
+      linked = true
+      // A concurrent takeover puts its quarantine copy back after release has
+      // already looked at the main path. Release must scan again and remove it.
+      linkSync(moved, lock)
+    }
+    return readFileSync(file, encoding)
+  })
+  store.setLockBeforeReleaseForTests(() => {
+    renameSync(lock, moved)
+  })
+  try {
+    await store.mutate((draft) => draft, { lockTimeoutMs: 0 })
+    assert.equal(linked, true)
+    assert.equal(existsSync(lock), false)
+    assert.equal(existsSync(moved), false)
+  } finally {
+    store.setLockReadForTests(null)
     store.setLockBeforeReleaseForTests(null)
     rmSync(lock, { force: true })
     rmSync(moved, { force: true })

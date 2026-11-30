@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.22 - 2026-11-30
+
+- 修复 0.14.21 的 release 清理竞态：`removeOwnLockArtifacts` 不再只读一次主锁，而是最多 4 轮扫描主路径与 `.stale.*`/`.release.*` 隔离副本，删除仍带本进程 token 的锁；即使 restore 在清理期间把副本 link 回主路径，也会在下一轮清掉，不再留下永久活锁。
+- `writeAtomic`/`writeAtomicSync` 把最终 `renameSync` 与 `assertActiveLockOwned()` 放在同一个同步 turn，rename 后再次确认；锁被旧 stale snapshot 接管时返回 409 `store_busy`，不再双写丢 revision，rename 失败会清理临时文件。
+- `restoreQuarantine` 不再用 existsSync+rename fallback 覆盖新锁，只 `linkSync` 恢复隔离副本；`takeOverStaleLock` 在 rename 前复核 snapshot；`touchStoreLock` 从偏移 0 写回并 ftruncate；`saveStore`/`saveStoreSync` 在无 `activeLock` 时自行取锁；`persistAssertionIds` 保留 `StoreError` 的 409/503。
+- 新增 store 回归 `release removes a lock restored during its cleanup sweep`；181 用例（自动发现 182）、真实 E2E 23 项；bundle 269861 / sha256 `31cd6d0415c01e79af3b915203bb5873a862572a81d20716c11b59e1194858d9`；`docs/e2e/0.14.22.json`。
+
 ## 0.14.21 - 2026-11-27
 
 - 修复 0.14.20 stale takeover 的恢复/释放竞态：release 在 ownership 检查后发现锁已被移走时，按 token 清理主路径与 `.stale.*`/`.release.*` 隔离副本，不再让已结束 writer 的副本被恢复成活锁。

@@ -1,0 +1,108 @@
+{
+  "version": "0.14.22",
+  "generatedAt": "2026-11-30T01:53:47.613Z",
+  "bundle": {
+    "bytes": 269861,
+    "sha256": "31cd6d0415c01e79af3b915203bb5873a862572a81d20716c11b59e1194858d9"
+  },
+  "tests": {
+    "files": 12,
+    "total": 181,
+    "passed": 181,
+    "failed": 0,
+    "durationMs": 8253.5206,
+    "autoDiscovered": 182
+  },
+  "smoke": {
+    "tools": 8,
+    "webRoutes": 1
+  },
+  "host": {
+    "version": "0.14.22",
+    "baseUrl": "http://127.0.0.1:61005",
+    "profile": "http-visual-e2e",
+    "revision": 0,
+    "finalRevision": 6,
+    "storeBytes": 2418,
+    "projects": 1,
+    "history": 0
+  },
+  "demo": {
+    "projectId": "p_bc8b045a0779ae68",
+    "targetBaseUrl": null,
+    "workspace": "C:/workspace/.tmp-e2e-01422-data-mwy2m3h9p"
+  },
+  "evidence": {
+    "projectId": "p_bc8b045a0779ae68",
+    "requestId": "r_8bebc77e361f44d5",
+    "deadLockMs": 31,
+    "liveLockMs": 5019,
+    "danglingLockMs": 5045,
+    "directoryLockMs": 5058,
+    "exportDigest": "6160c4d75e0f3c8212471753f45bf3568510595567ff86cfcbab1a0b020eafe6",
+    "exportBytes": 1928,
+    "concurrentDigest": "d449f819658780182c03d470129a9e09ebdf3faa91a37328554f343b70bcca2e",
+    "concurrentBytes": 1731,
+    "assertionId": "a_a811a5f05207f24a",
+    "revision": 6,
+    "storeBytes": 2418
+  },
+  "screenshots": [
+    {
+      "name": "marketplace-live-0140.png",
+      "bytes": 101810,
+      "sha256": "eb903c6d"
+    },
+    {
+      "name": "marketplace-live-0130-active.png",
+      "bytes": 25914,
+      "sha256": "21627155"
+    }
+  ],
+  "checks": {
+    "healthVersion": true,
+    "clientBuilt": true,
+    "projectCreated": true,
+    "requestCreated": true,
+    "publicMasked": true,
+    "deadLockTakenOver": true,
+    "deadLockCleared": true,
+    "deadLockFast": true,
+    "liveLockRejected": true,
+    "liveLockStillPresent": true,
+    "liveLockRecovered": true,
+    "danglingRejected": true,
+    "danglingStillPresent": true,
+    "directoryRejected": true,
+    "directoryStillPresent": true,
+    "finalPatch": true,
+    "revisionIncreased": true,
+    "exportShape": true,
+    "exportNoSecrets": true,
+    "concurrentStatus": true,
+    "concurrentDeterministic": true,
+    "concurrentIdsPersisted": true,
+    "lockCleared": true
+  },
+  "checkCount": 23,
+  "unitChecks": [
+    "a live but old lock is not stolen",
+    "an ownerless stale lock is taken over",
+    "a lock replaced during stale takeover is restored, not deleted",
+    "release does not delete a lock replaced after the ownership check",
+    "a live lock written in place during stale takeover is restored",
+    "an unreadable lock is not treated as stale",
+    "release removes its own lock moved aside by a stale takeover",
+    "release removes a lock moved aside while its owner was writing",
+    "release removes a lock restored during its cleanup sweep"
+  ],
+  "reproduction": [
+    "Seed an empty schema-6 store at $DSH_HTTP_VISUAL_DIR/store.json and start the http-visual-e2e profile on port 61005.",
+    "Write store.json.lock with a dead pid and an old mtime; POST /requests must take it over in tens of milliseconds and remove the lock.",
+    "Write store.json.lock with the E2E process pid and an old mtime; PATCH must wait about 5 s, return 409 store_busy, keep the lock, then succeed after the lock is removed.",
+    "Create store.json.lock as a dangling junction or a directory with an old mtime; PATCH must fail closed with 409 after about 5 s and keep the path.",
+    "Delete the request after a save guard or a release cleanup race; no lock or .stale/.release quarantine may remain.",
+    "Run two bin/export-workspace.mjs --out - processes concurrently over a v1 store; both exit 0 with identical bytes and one persisted assertion id.",
+    "Export the demo workspace; formatVersion 2 and digest 6160c4d7..., with no e2e-secret-one in the text."
+  ]
+}

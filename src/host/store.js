@@ -1432,8 +1432,20 @@ function writeAtomicSync(file, text) {
   } finally {
     closeSync(fd)
   }
+  try {
+    assertActiveLockOwned()
+    renameSync(tmp, file)
+  } catch (error) {
+    try {
+      unlinkSync(tmp)
+    } catch {
+      /* the temporary file may already be gone */
+    }
+    throw error
+  }
+  // A takeover can still move the lock between the check above and the
+  // synchronous rename. Detect that here instead of reporting a clean write.
   assertActiveLockOwned()
-  renameSync(tmp, file)
   try {
     chmodBestEffort(file)
   } catch {
@@ -1453,8 +1465,11 @@ async function writeAtomic(file, text) {
       await handle.close()
     }
     assertActiveLockOwned()
-    await fsp.rename(tmp, file)
+    // Keep the ownership check and the rename in one synchronous turn: an
+    // await here lets a stale takeover move the lock before the commit.
+    renameSync(tmp, file)
     chmodBestEffort(file)
+    assertActiveLockOwned()
   } catch (error) {
     try {
       unlinkSync(tmp)
@@ -1588,16 +1603,14 @@ function lockSnapshot(file) {
 }
 
 function restoreQuarantine(file, quarantine) {
+  // Only ever link back to a free path. A rename fallback races with a new
+  // owner creating the lock and could overwrite it; leaving the quarantine in
+  // place is the fail-closed outcome and its owner's release will clean it.
   if (existsSync(file)) return
   try {
     linkSync(quarantine, file)
   } catch {
-    try {
-      if (!existsSync(file)) renameSync(quarantine, file)
-      else return
-    } catch {
-      return
-    }
+    return
   }
   try {
     unlinkSync(quarantine)
@@ -1630,6 +1643,10 @@ function sameLockSnapshot(snapshot, file) {
 // a lock that another writer now owns.
 function takeOverStaleLock(file, snapshot) {
   if (!snapshot.removable) return false
+  // Re-inspect immediately before the rename. Without this, a lock created by
+  // another writer after our stale snapshot would be moved aside as if it were
+  // the old stale lock, opening a window for a third writer to acquire.
+  if (!sameLockSnapshot(snapshot, file)) return false
   const quarantine = file + '.stale.' + randomUUID()
   try {
     renameSync(file, quarantine)
@@ -1694,9 +1711,12 @@ function touchStoreLock(lock) {
       currentLock = null
     }
     if (currentLock === null || currentLock.token !== lock.token) return
-    const payload = JSON.stringify({ pid: process.pid, at: Date.now(), token: lock.token }) + '\n'
-    writeSync(fd, payload)
-    ftruncateSync(fd, Buffer.byteLength(payload, 'utf8'))
+    const payload = Buffer.from(JSON.stringify({ pid: process.pid, at: Date.now(), token: lock.token }) + '\n', 'utf8')
+    // readFileSync(fd) left the descriptor at EOF. Write at position 0 and
+    // truncate afterwards; otherwise a same-length heartbeat keeps the old
+    // bytes and a different-length one corrupts the JSON.
+    writeSync(fd, payload, 0, payload.length, 0)
+    ftruncateSync(fd, payload.length)
   } catch {
     /* a heartbeat write is best effort */
   } finally {
@@ -1716,31 +1736,47 @@ function touchStoreLock(lock) {
 // every artifact still carrying that token; otherwise a restored copy would
 // look like a live owner forever and block the store.
 function removeOwnLockArtifacts(file, token) {
-  try {
-    const parsed = readLock(file)
-    if (parsed !== null && parsed.token === token) unlinkSync(file)
-  } catch {
-    /* best effort */
-  }
   const dir = dirname(file)
   const prefix = basename(file) + '.'
-  let names = []
-  try {
-    names = readdirSync(dir)
-  } catch {
-    return
-  }
-  for (const name of names) {
-    if (!name.startsWith(prefix)) continue
-    const candidate = join(dir, name)
-    const parsed = readLock(candidate)
-    if (parsed !== null && parsed.token === token) {
+  // A takeover restore can hard-link a quarantine copy back to the main path
+  // after the first read. Repeat the whole path+directory sweep until it stops
+  // finding our token, so a copy restored during the sweep is not left behind.
+  for (let pass = 0; pass < 4; pass += 1) {
+    let removed = false
+    try {
+      const parsed = readLock(file)
+      if (parsed !== null && parsed.token === token) {
+        unlinkSync(file)
+        removed = true
+      }
+    } catch {
+      /* best effort */
+    }
+    let names = []
+    try {
+      names = readdirSync(dir)
+    } catch {
+      return
+    }
+    for (const name of names) {
+      if (!name.startsWith(prefix)) continue
+      const candidate = join(dir, name)
+      let parsed = null
       try {
-        unlinkSync(candidate)
+        parsed = readLock(candidate)
       } catch {
-        /* another owner may already have removed it */
+        continue
+      }
+      if (parsed !== null && parsed.token === token) {
+        try {
+          unlinkSync(candidate)
+          removed = true
+        } catch {
+          /* another owner may already have removed it */
+        }
       }
     }
+    if (!removed && pass > 0) break
   }
 }
 
@@ -1941,6 +1977,8 @@ function persistAssertionIds(file, store) {
     persistSync(store)
     return store
   } catch (error) {
+    // A lost lock is a retryable 409, not a storage failure.
+    if (error instanceof StoreError) throw error
     throw new StoreError(
       'assertion_id_persist_failed',
       '无法持久化断言 id：' + String(error && error.message ? error.message : error),
@@ -1952,16 +1990,30 @@ function persistAssertionIds(file, store) {
 
 export async function saveStore(store) {
   store.updatedAt = nowIso()
-  await persist(store)
-  rememberCache(store)
-  return store
+  if (activeLock !== null && ownsLock(activeLock.file, activeLock.token)) {
+    await persist(store)
+    rememberCache(store)
+    return store
+  }
+  const lock = await acquireStoreLock()
+  activeLock = lock
+  try {
+    await persist(store)
+    rememberCache(store)
+    return store
+  } finally {
+    if (activeLock === lock) activeLock = null
+    releaseStoreLock(lock)
+  }
 }
 
 export function saveStoreSync(store) {
   store.updatedAt = nowIso()
-  persistSync(store)
-  rememberCache(store)
-  return store
+  return withStoreLockSync(() => {
+    persistSync(store)
+    rememberCache(store)
+    return store
+  })
 }
 
 // The store is a single JSON document. A soft cap keeps writes bounded; the
