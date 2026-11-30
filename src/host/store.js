@@ -871,35 +871,46 @@ function redactExtract(extract) {
   return out
 }
 
+function publicRunRequest(request, extraSensitive) {
+  if (!isObject(request)) return request
+  const out = {
+    ...request,
+    url: redactUrlTemplate(request.url, extraSensitive),
+    params: publicParams(request.params, extraSensitive),
+    variables: publicVariables(request.variables),
+    headers: redactHeaders(request.headers, extraSensitive),
+  }
+  const assertions = publicAssertions(request.assertions, extraSensitive)
+  if (assertions !== undefined) out.assertions = assertions
+  else delete out.assertions
+  return out
+}
+
 export function publicRun(run, store = null) {
   if (!isObject(run)) return run
   const extraSensitive = store !== null && run.projectId ? sensitiveHeadersFor(store, run.projectId) : []
   return {
     ...run,
     variables: redactVariables(run.variables),
-    steps: (Array.isArray(run.steps) ? run.steps : []).map((step) => ({
-      ...step,
-      url: redactUrlTemplate(step.url, extraSensitive),
-      extract: redactExtract(step.extract),
-      request: isObject(step.request)
-        ? {
-            ...step.request,
-            url: redactUrlTemplate(step.request.url, extraSensitive),
-            params: publicParams(step.request.params, extraSensitive),
-            variables: publicVariables(step.request.variables),
-            headers: redactHeaders(step.request.headers, extraSensitive),
-            assertions: publicAssertions(step.request.assertions, extraSensitive),
-          }
-        : step.request,
-      response: isObject(step.response)
-        ? {
-            ...step.response,
-            headers: redactResponseHeaders(step.response.headers, extraSensitive),
-            redirects: redactRedirects(step.response.redirects, extraSensitive),
-          }
-        : step.response,
-      assertions: publicAssertions(step.assertions, extraSensitive),
-    })),
+    steps: (Array.isArray(run.steps) ? run.steps : []).map((step) => {
+      const out = {
+        ...step,
+        url: redactUrlTemplate(step.url, extraSensitive),
+        extract: redactExtract(step.extract),
+        request: publicRunRequest(step.request, extraSensitive),
+        response: isObject(step.response)
+          ? {
+              ...step.response,
+              headers: redactResponseHeaders(step.response.headers, extraSensitive),
+              redirects: redactRedirects(step.response.redirects, extraSensitive),
+            }
+          : step.response,
+      }
+      const assertions = publicAssertions(step.assertions, extraSensitive)
+      if (assertions !== undefined) out.assertions = assertions
+      else delete out.assertions
+      return out
+    }),
   }
 }
 

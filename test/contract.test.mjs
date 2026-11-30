@@ -1,0 +1,282 @@
+import test, { after } from 'node:test'
+import assert from 'node:assert/strict'
+import http from 'node:http'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-http-visual-contract-'))
+process.env.DSH_HTTP_VISUAL_DIR = path.join(root, 'data')
+process.env.DSH_HOME = path.join(root, 'home')
+process.env.DSH_HTTP_VISUAL_STRICT_OUTPUT = '1'
+const workspace = path.join(root, 'workspace')
+fs.mkdirSync(workspace, { recursive: true })
+
+const target = http.createServer((req, res) => {
+  if (req.url.startsWith('/fail')) {
+    res.writeHead(500, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ error: 'boom' }))
+    return
+  }
+  res.writeHead(200, { 'content-type': 'application/json' })
+  res.end(JSON.stringify({ ok: true, id: 'u1' }))
+})
+await new Promise((resolve) => target.listen(0, '127.0.0.1', resolve))
+const targetBase = 'http://127.0.0.1:' + target.address().port
+
+const mod = await import('../src/host/index.js')
+const contract = await import('../src/host/output-contract.js')
+const tools = new Map()
+const ctx = {
+  effect(fn) {
+    return fn()
+  },
+  tools: {
+    register(tool) {
+      tools.set(tool.name, tool)
+      return () => {}
+    },
+  },
+  inject() {},
+}
+mod.apply(ctx)
+const exec = { agent: { session: { header: { id: 'sess_contract' } } } }
+
+after(() => {
+  target.closeAllConnections()
+  target.close()
+  fs.rmSync(root, { recursive: true, force: true })
+})
+
+function check(name, value) {
+  const tool = tools.get(name)
+  assert.ok(tool, 'missing tool ' + name)
+  contract.assertLossless(value)
+  const errors = contract.validateOutput(value, tool.output.schema)
+  assert.deepEqual(errors, [], name + ' output schema')
+  return value
+}
+
+let lastHistoryId = ''
+let flowId = ''
+
+test('sanitizer removes undefined keys and repairs non-finite values', () => {
+  const repaired = contract.sanitizeOutput({ a: undefined, b: [undefined, NaN, Infinity, -0], c: { d: undefined } })
+  assert.deepEqual(repaired, { b: [null, null, null, 0], c: {} })
+})
+
+test('sanitizer strict mode rejects undefined with a path', () => {
+  assert.throws(
+    () => contract.sanitizeOutput({ a: undefined }, { strict: true }),
+    (error) => error.code === 'invalid_tool_output' && error.path === '$.a',
+  )
+})
+
+test('sanitizer rejects values JSON cannot represent', () => {
+  assert.throws(() => contract.assertLossless({ n: 1n }), /bigint/)
+  const cycle = {}
+  cycle.self = cycle
+  assert.throws(() => contract.assertLossless(cycle), /循环引用/)
+  class Box {
+    constructor() {
+      this.x = 1
+    }
+  }
+  assert.throws(() => contract.assertLossless({ box: new Box() }), /非普通对象/)
+})
+
+test('validateOutput reports missing required, wrong type and extra keys', () => {
+  const schema = {
+    type: 'object',
+    additionalProperties: false,
+    required: ['ok', 'summary'],
+    properties: { ok: { type: 'boolean' }, summary: { type: 'string' } },
+  }
+  const errors = contract.validateOutput({ ok: 'yes', extra: 1 }, schema)
+  assert.equal(errors.length, 3)
+  assert.ok(errors.some((error) => error.path === '$.ok' && /boolean/.test(error.message)))
+  assert.ok(errors.some((error) => error.path === '$.summary' && /required/.test(error.message)))
+  assert.ok(errors.some((error) => error.path === '$.extra' && /not declared/.test(error.message)))
+})
+
+test('send success default projection is lossless and schema valid', async () => {
+  const out = await tools.get('http_visual_send').execute({
+    project: workspace,
+    url: targetBase + '/ok',
+    assertions: [{ type: 'status', op: 'eq', expected: '200' }],
+  }, exec)
+  check('http_visual_send', out)
+  assert.equal(out.ok, true)
+  assert.equal(out.request, undefined)
+  assert.equal(out.result.response.status, 200)
+  assert.match(out.historyId, /^h_/)
+  lastHistoryId = out.historyId
+})
+
+test('send select projections stay lossless', async () => {
+  for (const select of ['summary', 'body', 'headers', 'all']) {
+    const out = await tools.get('http_visual_send').execute({
+      project: workspace,
+      url: targetBase + '/ok?select=' + select,
+      select,
+    }, exec)
+    check('http_visual_send', out)
+    assert.equal(out.ok, true)
+  }
+})
+
+test('send fields projection stays lossless', async () => {
+  const out = await tools.get('http_visual_send').execute({
+    project: workspace,
+    url: targetBase + '/ok?fields=1',
+    fields: ['result.response.status', 'historyId'],
+  }, exec)
+  check('http_visual_send', out)
+  assert.equal(out.result.response.status, 200)
+  assert.equal(out.request, undefined)
+})
+
+test('send assertion failure is lossless', async () => {
+  const out = await tools.get('http_visual_send').execute({
+    project: workspace,
+    url: targetBase + '/fail',
+    assertions: [{ type: 'status', op: 'eq', expected: '200' }],
+  }, exec)
+  check('http_visual_send', out)
+  assert.equal(out.ok, false)
+  assert.equal(out.code, 'assertion_failed')
+  assert.equal(out.verdict, 'failed')
+})
+
+test('send network error is lossless', async () => {
+  const out = await tools.get('http_visual_send').execute({
+    project: workspace,
+    url: 'http://127.0.0.1:1/nope',
+  }, exec)
+  check('http_visual_send', out)
+  assert.equal(out.ok, false)
+  assert.ok(out.result.error)
+})
+
+test('send dryRun is lossless with null ids', async () => {
+  const out = await tools.get('http_visual_send').execute({
+    project: workspace,
+    url: targetBase + '/ok?dry=1',
+    variables: { who: 'agent' },
+    headers: { 'x-who': '{{who}}' },
+    dryRun: true,
+  }, exec)
+  check('http_visual_send', out)
+  assert.equal(out.dryRun, true)
+  assert.equal(out.callId, null)
+  assert.equal(out.historyId, null)
+  assert.equal(out.result.response, null)
+})
+
+test('send idempotency replay is lossless', async () => {
+  const first = await tools.get('http_visual_send').execute({
+    project: workspace,
+    url: targetBase + '/ok?idem=1',
+    idempotencyKey: 'contract-idem-1',
+  }, exec)
+  check('http_visual_send', first)
+  const second = await tools.get('http_visual_send').execute({
+    project: workspace,
+    url: targetBase + '/ok?idem=1',
+    idempotencyKey: 'contract-idem-1',
+  }, exec)
+  check('http_visual_send', second)
+  assert.equal(second.idempotent, true)
+  assert.equal(second.historyId, first.historyId)
+})
+
+test('history list across all projects is lossless', async () => {
+  const out = await tools.get('http_visual_history').execute({ project: 'all', limit: 5 }, exec)
+  check('http_visual_history', out)
+  assert.ok(Array.isArray(out.entries))
+  assert.ok(out.entries.length > 0)
+  if (lastHistoryId === '') lastHistoryId = out.entries[0].id
+})
+
+test('history get and pagination are lossless', async () => {
+  const out = await tools.get('http_visual_history').execute({
+    project: workspace,
+    action: 'get',
+    id: lastHistoryId,
+    maxBodyChars: 1000,
+  }, exec)
+  check('http_visual_history', out)
+  assert.equal(out.entry.id, lastHistoryId)
+
+  const page = await tools.get('http_visual_history').execute({ project: workspace, limit: 1 }, exec)
+  check('http_visual_history', page)
+  assert.equal(page.entries.length, 1)
+  assert.ok(page.next === null || typeof page.next === 'object')
+})
+
+test('list and context stay lossless', async () => {
+  const list = await tools.get('http_visual_list').execute({ project: workspace }, exec)
+  check('http_visual_list', list)
+  assert.equal(typeof list.total, 'number')
+
+  const context = await tools.get('http_visual_context').execute({ project: workspace }, exec)
+  check('http_visual_context', context)
+  assert.ok(context.counts)
+})
+
+test('save and assets list stay lossless', async () => {
+  const saved = await tools.get('http_visual_save').execute({
+    project: workspace,
+    name: 'Contract request',
+    method: 'GET',
+    url: targetBase + '/ok?save=1',
+    key: 'contract-request',
+  }, exec)
+  check('http_visual_save', saved)
+  assert.equal(saved.ok, true)
+
+  const assets = await tools.get('http_visual_assets').execute({ project: workspace, kind: 'request' }, exec)
+  check('http_visual_assets', assets)
+  assert.ok(assets.total >= 1)
+})
+
+test('flow save and both run verbosities stay lossless', async () => {
+  const saved = await tools.get('http_visual_flow').execute({
+    project: workspace,
+    action: 'save',
+    name: 'Contract flow',
+    steps: [{
+      name: 'first',
+      request: {
+        key: 'contract-inline',
+        name: 'Contract inline',
+        method: 'GET',
+        url: targetBase + '/ok?flow=1',
+        assertions: [{ type: 'status', op: 'eq', expected: '200' }],
+      },
+    }],
+  }, exec)
+  check('http_visual_flow', saved)
+  assert.equal(saved.ok, true)
+  flowId = saved.flow.id
+
+  const summary = await tools.get('http_visual_flow').execute({ project: workspace, flow: flowId }, exec)
+  check('http_visual_flow', summary)
+  assert.equal(summary.ok, true)
+  assert.equal(summary.run.status, 'passed')
+  assert.equal(summary.run.steps[0].request, undefined)
+
+  const full = await tools.get('http_visual_flow').execute({ project: workspace, flow: flowId, verbosity: 'full' }, exec)
+  check('http_visual_flow', full)
+  assert.equal(full.verbosity, 'full')
+  assert.equal(full.run.steps[0].response.status, 200)
+})
+
+test('flow list and test list stay lossless', async () => {
+  const flows = await tools.get('http_visual_flow').execute({ project: workspace, action: 'list' }, exec)
+  check('http_visual_flow', flows)
+  assert.ok(flows.flows.some((flow) => flow.id === flowId))
+
+  const runs = await tools.get('http_visual_test').execute({ project: workspace, action: 'list', limit: 5 }, exec)
+  check('http_visual_test', runs)
+})

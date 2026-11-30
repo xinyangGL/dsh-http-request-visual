@@ -30,6 +30,7 @@ import {
   updateSuite,
 } from './service.js'
 import { createHandler } from './routes.js'
+import { sanitizeOutput } from './output-contract.js'
 import {
   createFlow,
   getRunReport,
@@ -550,8 +551,8 @@ function makeSendTool(ctx) {
       schema: outputObject({
         code: {},
         assertions: { type: 'object' },
-        callId: { type: 'string' },
-        historyId: { type: 'string' },
+        callId: { description: 'dryRun 时为 null；正常发送为 c_ 前缀的调用 id' },
+        historyId: { description: 'dryRun 时为 null；正常发送为 h_ 前缀的历史 id' },
         verdict: {},
         httpOk: { type: 'boolean' },
         expectedHttpFailure: { type: 'boolean' },
@@ -1363,8 +1364,8 @@ function makeHistoryTool(ctx) {
         entry: { type: 'object' },
         entries: { type: 'array', items: { type: 'object' } },
         total: { type: 'integer' },
-        next: { type: 'object' },
-        projectId: { type: 'string' },
+        next: { description: '下一页游标；没有下一页时为 null' },
+        projectId: { description: 'project=all 时为 null；否则为项目 id' },
       }),
       render: renderSummary,
     },
@@ -1766,6 +1767,14 @@ function makeTestTool(ctx) {
   }
 }
 
+function withOutputContract(tool) {
+  const execute = tool.execute
+  tool.execute = async (args, exec) => sanitizeOutput(await execute.call(tool, args, exec), {
+    strict: process.env.DSH_HTTP_VISUAL_STRICT_OUTPUT === '1',
+  })
+  return tool
+}
+
 export function apply(ctx) {
   try {
     loadStore()
@@ -1774,14 +1783,15 @@ export function apply(ctx) {
   }
 
   ctx.effect(() => {
-    const disposeSend = ctx.tools.register(makeSendTool(ctx))
-    const disposeSave = ctx.tools.register(makeSaveTool(ctx))
-    const disposeList = ctx.tools.register(makeListTool(ctx))
-    const disposeFlow = ctx.tools.register(makeFlowTool(ctx))
-    const disposeContext = ctx.tools.register(makeContextTool(ctx))
-    const disposeTest = ctx.tools.register(makeTestTool(ctx))
-    const disposeHistory = ctx.tools.register(makeHistoryTool(ctx))
-    const disposeAssets = ctx.tools.register(makeAssetsTool(ctx))
+    const register = (tool) => ctx.tools.register(withOutputContract(tool))
+    const disposeSend = register(makeSendTool(ctx))
+    const disposeSave = register(makeSaveTool(ctx))
+    const disposeList = register(makeListTool(ctx))
+    const disposeFlow = register(makeFlowTool(ctx))
+    const disposeContext = register(makeContextTool(ctx))
+    const disposeTest = register(makeTestTool(ctx))
+    const disposeHistory = register(makeHistoryTool(ctx))
+    const disposeAssets = register(makeAssetsTool(ctx))
     return () => {
       for (const dispose of [disposeSend, disposeSave, disposeList, disposeFlow, disposeContext, disposeTest, disposeHistory, disposeAssets]) {
         if (typeof dispose === 'function') dispose()

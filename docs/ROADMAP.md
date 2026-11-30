@@ -1,5 +1,13 @@
 # 路线图
 
+## 0.14.25（已发布）
+
+- [x] `http_visual_send` 默认/`select=body`/`select=headers`/`dryRun` 不再因 `request.assertions: undefined` 被 DSH 判为非法输出
+- [x] `publicSendResult` 条件写入 `request.assertions` 与 `failure.assertionFailures`，删除显式 undefined 自有属性
+- [x] 8 个工具注册边界统一走输出契约 sanitizer；`DSH_HTTP_VISUAL_STRICT_OUTPUT=1` 时报出 JSON path
+- [x] `send.callId`/`send.historyId`/`history.projectId`/`history.next` schema 允许 null，dryRun 与 project=all 不再与 schema 冲突
+- [x] 新增 17 个契约用例（204/205），真实 E2E 47 项；`docs/e2e/0.14.25.json`
+
 ## 0.14.24（已发布）
 
 - [x] 新增 `.lock.commit` 提交保护锁，assert 与 rename 在同一 guard 内完成，旧 draft 不再覆盖新 revision

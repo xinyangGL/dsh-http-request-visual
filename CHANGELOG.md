@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.25 - 2026-11-30
+
+- 修复 `http_visual_send` 默认返回（`select=all|body|headers`）与 `dryRun` 的 `invalid output: value is not lossless JSON`：`publicSendResult` 不再把 `request.assertions`、`failure.assertionFailures` 写成显式 `undefined`，只有实际存在时才写入并保留自有属性。
+- 新增 `src/host/output-contract.js`：在 8 个工具注册边界统一做无损序列化检查；生产模式删除 undefined 对象键、数组洞转 null、NaN/Infinity 转 null，`DSH_HTTP_VISUAL_STRICT_OUTPUT=1` 时直接抛出带 JSON path 的 `invalid_tool_output`。
+- `http_visual_send` 的 `callId`/`historyId` 与 `http_visual_history` 的 `projectId`/`next` schema 允许 `null`（dryRun、project=all、无下一页），不再与运行值冲突。
+- 新增 `test/contract.test.mjs` 17 个契约用例，覆盖 send 默认/select/fields/失败/网络错误/dryRun/幂等、history 全项目与分页、list/context、save/assets、flow save/run、flow/test list，并用 `assertLossless` + `validateOutput` 直接校验工具输出；204 用例（自动发现 205）。
+- 真实 E2E 47 项全通过；bundle 269861 bytes / sha256 `79eca2987bfd1dc470572b278759445ed7f9bfbd2d5d7659d09c5b9bfcf61c98`；`docs/e2e/0.14.25.json`。
+
 ## 0.14.24 - 2026-11-30
 
 - 修复 0.14.23 仍存在的 assert 与 rename 窗口：新增跨进程 `.lock.commit` 提交保护锁，`writeAtomic`/`writeAtomicSync` 在 guard 内完成锁归属检查与最终 rename，旧 draft 不能在被 stale takeover 后静默覆盖新 revision；guard 自身是 stale 时按锁记录回收，2 秒超时返回 409 `store_busy`。
