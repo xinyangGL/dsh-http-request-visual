@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.23 - 2026-11-30
+
+- 修复 0.14.22 release 清理后 restore 仍可能复活已完成 writer 的锁：release 在锁被移走、rename 失败或误移他人锁时写 `<lock>.released.<token>` 标记；`restoreQuarantine` 在 `linkSync` 前后都检查 token 与标记，token 为空或已 released 的副本直接删除，不再留下带活 pid/token、永久 409 的锁。
+- `saveStore` 在 `activeLock` 非空但已不属于本进程时立即返回 409 `store_busy`，不再重新取锁用旧 draft 覆盖新 revision；`withStoreLockSync` 同样 fail closed。
+- 撤销 0.14.22 rename 后的第二次 `assertActiveLockOwned()`：锁已被接管但文件已提交时不再误报失败；提交前仍在同一同步 turn 校验并 rename，rename 失败清理 `.tmp-*`。
+- 新增 4 个 store 回归（丢失锁不重取、提交后不误报失败、release 标记、延迟 restore 不复活）；185 用例（自动发现 186）、真实 E2E 25 项；bundle 269861 / sha256 `87222e1317b1c9486d931d15470e0f9e80db0f5e1efa0dae030ff1699afb57e0`；`docs/e2e/0.14.23.json`。
+
 ## 0.14.22 - 2026-11-30
 
 - 修复 0.14.21 的 release 清理竞态：`removeOwnLockArtifacts` 不再只读一次主锁，而是最多 4 轮扫描主路径与 `.stale.*`/`.release.*` 隔离副本，删除仍带本进程 token 的锁；即使 restore 在清理期间把副本 link 回主路径，也会在下一轮清掉，不再留下永久活锁。

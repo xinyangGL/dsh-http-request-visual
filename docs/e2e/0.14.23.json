@@ -1,0 +1,114 @@
+{
+  "version": "0.14.23",
+  "generatedAt": "2026-11-30T02:23:45.251Z",
+  "bundle": {
+    "bytes": 269861,
+    "sha256": "87222e1317b1c9486d931d15470e0f9e80db0f5e1efa0dae030ff1699afb57e0"
+  },
+  "tests": {
+    "files": 12,
+    "total": 185,
+    "passed": 185,
+    "failed": 0,
+    "durationMs": 8059.8718,
+    "autoDiscovered": 186
+  },
+  "smoke": {
+    "tools": 8,
+    "webRoutes": 1
+  },
+  "host": {
+    "version": "0.14.23",
+    "baseUrl": "http://127.0.0.1:61008",
+    "profile": "http-visual-e2e",
+    "revision": 0,
+    "finalRevision": 7,
+    "storeBytes": 2418,
+    "projects": 1,
+    "history": 0
+  },
+  "demo": {
+    "projectId": "p_f988cf4f89f3b80b",
+    "targetBaseUrl": null,
+    "workspace": "C:/workspace/.tmp-e2e-01423-data-mwy2n5on0"
+  },
+  "evidence": {
+    "projectId": "p_f988cf4f89f3b80b",
+    "requestId": "r_ed5b07c4732e221b",
+    "deadLockMs": 21,
+    "liveLockMs": 5040,
+    "danglingLockMs": 5039,
+    "directoryLockMs": 5010,
+    "exportDigest": "68bd748a9a95cddd4b43551702303b8c9a61bd69f917b557e2d943b190f914c5",
+    "exportBytes": 1928,
+    "concurrentDigest": "3e75549c273ed1ce7a83ebb85e708c00d4614dade1ea4d1d974fa440b2d54ad8",
+    "concurrentBytes": 1731,
+    "assertionId": "a_1c0762721102e8f6",
+    "revision": 7,
+    "storeBytes": 2418
+  },
+  "screenshots": [
+    {
+      "name": "marketplace-live-0140.png",
+      "bytes": 101810,
+      "sha256": "eb903c6d"
+    },
+    {
+      "name": "marketplace-live-0130-active.png",
+      "bytes": 25914,
+      "sha256": "21627155"
+    }
+  ],
+  "checks": {
+    "healthVersion": true,
+    "clientBuilt": true,
+    "projectCreated": true,
+    "requestCreated": true,
+    "publicMasked": true,
+    "deadLockTakenOver": true,
+    "deadLockCleared": true,
+    "deadLockFast": true,
+    "liveLockRejected": true,
+    "liveLockStillPresent": true,
+    "liveLockRecovered": true,
+    "danglingRejected": true,
+    "danglingStillPresent": true,
+    "directoryRejected": true,
+    "directoryStillPresent": true,
+    "unrelatedMarkerIgnored": true,
+    "finalPatch": true,
+    "revisionIncreased": true,
+    "exportShape": true,
+    "exportNoSecrets": true,
+    "concurrentStatus": true,
+    "concurrentDeterministic": true,
+    "concurrentIdsPersisted": true,
+    "lockCleared": true,
+    "noReleaseMarkers": true
+  },
+  "checkCount": 25,
+  "unitChecks": [
+    "a live but old lock is not stolen",
+    "an ownerless stale lock is taken over",
+    "a lock replaced during stale takeover is restored, not deleted",
+    "release does not delete a lock replaced after the ownership check",
+    "a live lock written in place during stale takeover is restored",
+    "an unreadable lock is not treated as stale",
+    "release removes its own lock moved aside by a stale takeover",
+    "release removes a lock moved aside while its owner was writing",
+    "release removes a lock restored during its cleanup sweep",
+    "saveStore does not re-acquire a lock it has already lost",
+    "a committed write is not reported as failed after the lock is moved",
+    "release leaves a marker when its lock was moved aside",
+    "a released token is not restored by a delayed takeover"
+  ],
+  "reproduction": [
+    "Seed an empty schema-6 store at $DSH_HTTP_VISUAL_DIR/store.json and start the http-visual-e2e profile on port 61008.",
+    "Write store.json.lock with a dead pid and an old mtime; POST /requests must take it over in tens of milliseconds and remove the lock.",
+    "Write store.json.lock with the E2E process pid and an old mtime; PATCH must wait about 5 s, return 409 store_busy, keep the lock, then succeed after the lock is removed.",
+    "Create store.json.lock as a dangling junction or a directory with an old mtime; PATCH must fail closed with 409 after about 5 s and keep the path.",
+    "Write an unrelated store.json.lock.released.<tag> marker; a normal PATCH must still succeed and the final data directory must contain no .released. marker.",
+    "Run two bin/export-workspace.mjs --out - processes concurrently over a v1 store; both exit 0 with identical bytes and one persisted assertion id.",
+    "Export the demo workspace; formatVersion 2 and digest 68bd748a..., with no e2e-secret in the text."
+  ]
+}

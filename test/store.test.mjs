@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -1434,6 +1434,106 @@ test('release removes a lock moved aside while its owner was writing', async () 
   } finally {
     rmSync(lock, { force: true })
     rmSync(moved, { force: true })
+  }
+})
+
+test('saveStore does not re-acquire a lock it has already lost', async () => {
+  const lock = store.storeFile() + '.lock'
+  const moved = lock + '.stale.test'
+  rmSync(lock, { force: true })
+  rmSync(moved, { force: true })
+  try {
+    await assert.rejects(store.mutate(async (draft) => {
+      renameSync(lock, moved)
+      await store.saveStore(draft)
+      return draft
+    }, { lockTimeoutMs: 0 }), (error) => {
+      assert.equal(error.code, 'store_busy')
+      assert.equal(error.status, 409)
+      return true
+    })
+    assert.equal(existsSync(lock), false)
+    assert.equal(existsSync(moved), false)
+  } finally {
+    rmSync(lock, { force: true })
+    rmSync(moved, { force: true })
+  }
+})
+
+test('a committed write is not reported as failed after the lock is moved', async () => {
+  const lock = store.storeFile() + '.lock'
+  const moved = lock + '.stale.test'
+  rmSync(lock, { force: true })
+  rmSync(moved, { force: true })
+  let movedByWrite = false
+  store.setLockBeforeWriteRenameForTests(() => {
+    renameSync(lock, moved)
+    movedByWrite = true
+  })
+  try {
+    const result = await store.mutate((draft) => draft, { lockTimeoutMs: 0 })
+    assert.equal(movedByWrite, true)
+    assert.equal(typeof result.revision, 'number')
+    assert.equal(existsSync(lock), false)
+    assert.equal(existsSync(moved), false)
+  } finally {
+    store.setLockBeforeWriteRenameForTests(null)
+    rmSync(lock, { force: true })
+    rmSync(moved, { force: true })
+  }
+})
+
+test('release leaves a marker when its lock was moved aside', async () => {
+  const lock = store.storeFile() + '.lock'
+  const moved = lock + '.stale.test'
+  const dir = store.dataDir()
+  rmSync(lock, { force: true })
+  rmSync(moved, { force: true })
+  for (const name of readdirSync(dir)) {
+    if (name.includes('.released.')) rmSync(join(dir, name), { force: true })
+  }
+  store.setLockBeforeReleaseForTests(() => {
+    renameSync(lock, moved)
+  })
+  try {
+    await store.mutate((draft) => draft, { lockTimeoutMs: 0 })
+    assert.equal(existsSync(lock), false)
+    assert.equal(existsSync(moved), false)
+    assert.equal(readdirSync(dir).some((name) => name.includes('.released.')), true)
+  } finally {
+    store.setLockBeforeReleaseForTests(null)
+    rmSync(lock, { force: true })
+    rmSync(moved, { force: true })
+    for (const name of readdirSync(dir)) {
+      if (name.includes('.released.')) rmSync(join(dir, name), { force: true })
+    }
+  }
+})
+
+test('a released token is not restored by a delayed takeover', async () => {
+  const lock = store.storeFile() + '.lock'
+  const marker = lock + '.released.finished-hook'
+  rmSync(lock, { force: true })
+  rmSync(marker, { force: true })
+  writeFileSync(lock, JSON.stringify({ at: Date.now() - 120000, token: 'old-owner' }))
+  const past = new Date(Date.now() - 120000)
+  utimesSync(lock, past, past)
+  writeFileSync(marker, 'finished-hook\n')
+  store.setLockReadForTests((file, encoding) => {
+    if (file.includes('.stale.')) {
+      return JSON.stringify({ pid: process.pid, at: Date.now(), token: 'finished-hook' })
+    }
+    return readFileSync(file, encoding)
+  })
+  try {
+    const result = await store.mutate((draft) => draft, { lockTimeoutMs: 500 })
+    assert.equal(typeof result.revision, 'number')
+    assert.equal(existsSync(marker), true)
+    assert.equal(existsSync(lock), false)
+  } finally {
+    store.setLockReadForTests(null)
+    rmSync(lock, { force: true })
+    rmSync(marker, { force: true })
   }
 })
 

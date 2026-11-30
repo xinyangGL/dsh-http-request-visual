@@ -281,6 +281,8 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 
 0.14.22 起 release 的清理扫描改为最多 4 轮，主路径与 `.stale.*`/`.release.*` 隔离副本都按本进程 token 删除；restore 在清理首轮之后把副本 link 回主路径也会在下一轮被清掉。`writeAtomicSync`/`writeAtomic` 的最终 rename 与 `assertActiveLockOwned()` 在同一同步 turn，rename 后再次确认，失败会清理 `.tmp-*`；`restoreQuarantine` 只用 `linkSync`，不再用 existsSync+rename 覆盖新锁；`takeOverStaleLock` 在 rename 前复核 snapshot；`touchStoreLock` 从偏移 0 写 payload 并 ftruncate；`saveStore`/`saveStoreSync` 在无 `activeLock` 时自行取锁；`persistAssertionIds` 保留 `StoreError` 的 409/503。
 
+0.14.23 起 release 在锁被 takeover 移走、release rename 失败或误移他人锁时写入 `<lock>.released.<token>` 标记；`restoreQuarantine` 在 `linkSync` 前后都检查 token 与标记，token 为空或已 released 的隔离副本直接删除，延迟 restore 不会把已结束 writer 的 token 放回主路径造成永久 `store_busy`。`saveStore` 在 `activeLock` 非空但已不归本进程时立即返回 409，不再重新取锁写回旧 draft；`withStoreLockSync` 同样 fail closed。`writeAtomic`/`writeAtomicSync` 撤销 rename 后的第二次归属检查，已提交的文件不再被误报为失败；提交前的归属检查与 rename 仍在同一同步 turn，rename 失败清理 `.tmp-*`。`setLockBeforeWriteRenameForTests` 仅用于测试注入。
+
 ## CLI：dsh-http-visual-run-suite
 
 headless 运行套件，读取同一个 store（可用 `DSH_HTTP_VISUAL_DIR` / `DSH_HOME` 指向其他数据目录）：

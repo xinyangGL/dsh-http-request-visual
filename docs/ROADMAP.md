@@ -1,5 +1,13 @@
 # 路线图
 
+## 0.14.23（已发布）
+
+- [x] release 在锁被移走/误移他人锁时写 `.released.<token>` 标记，restore 前后都拒绝复活已释放 token
+- [x] token 为空或已 released 的隔离副本直接删除，延迟 restore 不再留下永久活锁
+- [x] `saveStore`/`withStoreLockSync` 在 activeLock 已丢失时 fail closed 409，不再重取锁覆盖新 revision
+- [x] 撤销 rename 后的第二次锁归属检查，已提交的写入不再误报失败；rename 失败清理临时文件
+- [x] 185 用例（自动发现 186）、真实 E2E 25 项；`docs/e2e/0.14.23.json`
+
 ## 0.14.22（已发布）
 
 - [x] release 清理循环最多 4 轮扫描主路径与隔离副本，restore 回主路径的锁不会残留

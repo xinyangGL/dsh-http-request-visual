@@ -21,6 +21,7 @@ import {
   renameSync,
   statSync,
   unlinkSync,
+  writeFileSync,
   writeSync,
   promises as fsp,
 } from 'node:fs'
@@ -1434,6 +1435,7 @@ function writeAtomicSync(file, text) {
   }
   try {
     assertActiveLockOwned()
+    if (beforeWriteRenameHook) beforeWriteRenameHook(file)
     renameSync(tmp, file)
   } catch (error) {
     try {
@@ -1443,9 +1445,6 @@ function writeAtomicSync(file, text) {
     }
     throw error
   }
-  // A takeover can still move the lock between the check above and the
-  // synchronous rename. Detect that here instead of reporting a clean write.
-  assertActiveLockOwned()
   try {
     chmodBestEffort(file)
   } catch {
@@ -1467,9 +1466,9 @@ async function writeAtomic(file, text) {
     assertActiveLockOwned()
     // Keep the ownership check and the rename in one synchronous turn: an
     // await here lets a stale takeover move the lock before the commit.
+    if (beforeWriteRenameHook) beforeWriteRenameHook(file)
     renameSync(tmp, file)
     chmodBestEffort(file)
-    assertActiveLockOwned()
   } catch (error) {
     try {
       unlinkSync(tmp)
@@ -1500,6 +1499,7 @@ let lockLstat = lstatSync
 let lockRead = readFileSync
 let beforeTakeoverHook = null
 let beforeReleaseRenameHook = null
+let beforeWriteRenameHook = null
 const LOCK_RETRY_MS = 50
 const LOCK_TIMEOUT_MS = 5000
 const LOCK_STALE_MS = 30000
@@ -1602,14 +1602,56 @@ function lockSnapshot(file) {
   }
 }
 
+// A release marker is written before an owner's lock is swept away. Restore
+// checks it both before and after linkSync, so a delayed takeover restore can
+// never put a finished writer's token back on the main path and block the store
+// forever. Markers only appear in the rare moved-aside race and are tiny.
+function releasedMarker(file, token) {
+  return file + '.released.' + token
+}
+
+function markLockReleased(file, token) {
+  if (!token) return
+  try {
+    writeFileSync(releasedMarker(file, token), token + '\n', { flag: 'wx', mode: 0o600 })
+  } catch {
+    /* best effort: the following sweep may still remove every artifact */
+  }
+}
+
+function isLockReleased(file, token) {
+  if (!token) return false
+  try {
+    return lstatSync(releasedMarker(file, token)).isFile()
+  } catch {
+    return false
+  }
+}
+
 function restoreQuarantine(file, quarantine) {
   // Only ever link back to a free path. A rename fallback races with a new
   // owner creating the lock and could overwrite it; leaving the quarantine in
   // place is the fail-closed outcome and its owner's release will clean it.
   if (existsSync(file)) return
+  const inspected = inspectLock(quarantine)
+  const parsed = inspected.parsed
+  const token = parsed && typeof parsed.token === 'string' ? parsed.token : ''
+  // A replacement lock always carries a token. An unreadable or tokenless
+  // quarantine is not safe to restore, and a released token must stay gone.
+  if (!token || isLockReleased(file, token)) {
+    try { unlinkSync(quarantine) } catch { /* already gone */ }
+    return
+  }
   try {
     linkSync(quarantine, file)
   } catch {
+    return
+  }
+  // Re-check after linking: release may have written the marker while linkSync
+  // was in flight. If so, the restored path is a finished writer, not an owner.
+  if (isLockReleased(file, token)) {
+    try { unlinkSync(file) } catch { /* already gone */ }
+    try { unlinkSync(quarantine) } catch { /* already gone */ }
     return
   }
   try {
@@ -1785,6 +1827,7 @@ function releaseStoreLock(lock) {
   if (!ownsLock(lock.file, lock.token)) {
     // A stale takeover may have moved this lock aside. Its owner is finished, so
     // leaving a copy behind would make a later restore look like a live writer.
+    markLockReleased(lock.file, lock.token)
     removeOwnLockArtifacts(lock.file, lock.token)
     return
   }
@@ -1797,13 +1840,18 @@ function releaseStoreLock(lock) {
       try {
         unlinkSync(quarantine)
       } catch {
-        restoreQuarantine(lock.file, quarantine)
+        /* the sweep below removes a copy carrying this token */
       }
     } else {
+      // We moved somebody else's lock. Mark ourselves released before putting
+      // it back, so a delayed restore of our own token cannot resurrect it.
+      markLockReleased(lock.file, lock.token)
       restoreQuarantine(lock.file, quarantine)
     }
   } catch {
-    /* the path may have been moved by a stale takeover */
+    // The path was moved aside by a stale takeover before our rename. Record
+    // the release so its restore refuses to link this finished token back.
+    markLockReleased(lock.file, lock.token)
   }
   removeOwnLockArtifacts(lock.file, lock.token)
 }
@@ -1851,8 +1899,12 @@ function acquireStoreLockSync(options = {}) {
 // holds the process lock (mutate) must not lock again; the active token proves
 // that the current process owns it.
 function withStoreLockSync(work) {
-  const held = activeLock !== null && ownsLock(activeLock.file, activeLock.token)
-  if (held) return work()
+  if (activeLock !== null) {
+    if (!ownsLock(activeLock.file, activeLock.token)) {
+      throw new StoreError('store_busy', 'store 锁已被另一个进程接管，请重试', 409)
+    }
+    return work()
+  }
   const lock = acquireStoreLockSync()
   activeLock = lock
   try {
@@ -1990,7 +2042,12 @@ function persistAssertionIds(file, store) {
 
 export async function saveStore(store) {
   store.updatedAt = nowIso()
-  if (activeLock !== null && ownsLock(activeLock.file, activeLock.token)) {
+  if (activeLock !== null) {
+    // Never re-acquire after losing the lock: the draft was read under the old
+    // lock and would overwrite a newer revision written by its new owner.
+    if (!ownsLock(activeLock.file, activeLock.token)) {
+      throw new StoreError('store_busy', 'store 锁已被另一个进程接管，请重试', 409)
+    }
     await persist(store)
     rememberCache(store)
     return store
@@ -2203,6 +2260,10 @@ export function setLockBeforeTakeoverForTests(hook) {
 
 export function setLockBeforeReleaseForTests(hook) {
   beforeReleaseRenameHook = typeof hook === 'function' ? hook : null
+}
+
+export function setLockBeforeWriteRenameForTests(hook) {
+  beforeWriteRenameHook = typeof hook === 'function' ? hook : null
 }
 
 export function resetStoreForTests(nextStore) {
