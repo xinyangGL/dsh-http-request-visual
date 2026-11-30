@@ -551,8 +551,14 @@ function makeSendTool(ctx) {
       schema: outputObject({
         code: {},
         assertions: { type: 'object' },
-        callId: { description: 'dryRun 时为 null；正常发送为 c_ 前缀的调用 id' },
-        historyId: { description: 'dryRun 时为 null；正常发送为 h_ 前缀的历史 id' },
+        callId: {
+          description: 'dryRun 时为 null；正常发送为 c_ 前缀的调用 id',
+          oneOf: [{ type: 'string' }, { type: 'null' }],
+        },
+        historyId: {
+          description: 'dryRun 时为 null；正常发送为 h_ 前缀的历史 id',
+          oneOf: [{ type: 'string' }, { type: 'null' }],
+        },
         verdict: {},
         httpOk: { type: 'boolean' },
         expectedHttpFailure: { type: 'boolean' },
@@ -1364,8 +1370,14 @@ function makeHistoryTool(ctx) {
         entry: { type: 'object' },
         entries: { type: 'array', items: { type: 'object' } },
         total: { type: 'integer' },
-        next: { description: '下一页游标；没有下一页时为 null' },
-        projectId: { description: 'project=all 时为 null；否则为项目 id' },
+        next: {
+          description: '下一页游标；没有下一页时为 null',
+          oneOf: [{ type: 'object' }, { type: 'null' }],
+        },
+        projectId: {
+          description: 'project=all 时为 null；否则为项目 id',
+          oneOf: [{ type: 'string' }, { type: 'null' }],
+        },
       }),
       render: renderSummary,
     },
@@ -1769,8 +1781,15 @@ function makeTestTool(ctx) {
 
 function withOutputContract(tool) {
   const execute = tool.execute
+  const repaired = new Set()
   tool.execute = async (args, exec) => sanitizeOutput(await execute.call(tool, args, exec), {
     strict: process.env.DSH_HTTP_VISUAL_STRICT_OUTPUT === '1',
+    onRepair(info) {
+      const key = info.path + '|' + info.kind
+      if (repaired.has(key)) return
+      repaired.add(key)
+      console.warn('[dsh-http-request-visual] ' + tool.name + ' output repaired at ' + info.path + ': ' + info.kind)
+    },
   })
   return tool
 }

@@ -1,3 +1,11 @@
+## 0.14.26 - 2026-11-30
+
+- 收紧工具输出契约 schema：发送的 `callId`/`historyId`、history 的 `projectId`/`next` 改用 DSH 宿主支持的精确匹配 `oneOf` 可空写法，不再使用宿主会拒绝的 type 数组。
+- `sanitizeOutput` 在严格与生产模式都拒绝顶层 `undefined`；`__proto__` 作为普通自有键保留，不再污染原型；生产模式的修复通过 `onRepair` 按 path+kind 去重后打印一条 `output repaired` 告警。
+- 新增 `assertSupportedOutputSchema` 与 8 个工具 schema 子集校验，防止以后再次引入宿主持有的 JSON Schema 关键字。
+- `test/contract.test.mjs` 从 17 增至 22 个用例：顶层 undefined、`__proto__` 自有键、`onRepair` 路径、nullable `oneOf` 精确匹配与 8 个工具 schema 子集；全量 209 用例（自动发现 210）。
+- 真实 E2E 22 项通过；bundle 269861 bytes / sha256 `e87f1ae358c2e3a2ce3302d5c318207dc16f2b8b3e435c9f756e421a56a3b134`；`docs/e2e/0.14.26.json`。
+
 # Changelog
 
 ## 0.14.25 - 2026-11-30

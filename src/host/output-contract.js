@@ -54,6 +54,9 @@ export function sanitizeOutput(value, options = {}) {
 
   function visit(input, path) {
     if (input === undefined) {
+      // A tool result must be a JSON value. There is no lossless repair for a
+      // top-level undefined, so reject it even in repair mode.
+      if (path === '$') throw new OutputContractError('工具输出不能是 undefined', path)
       repair(path, 'undefined')
       return undefined
     }
@@ -92,7 +95,14 @@ export function sanitizeOutput(value, options = {}) {
           // visit() already reported the undefined value; omit the key so the
           // object stays lossless instead of carrying an explicit undefined.
         } else {
-          out[key] = child
+          // Define rather than assign so a key named "__proto__" stays an own
+          // enumerable property instead of changing the result's prototype.
+          Object.defineProperty(out, key, {
+            value: child,
+            enumerable: true,
+            configurable: true,
+            writable: true,
+          })
         }
       }
     } else {
@@ -137,11 +147,20 @@ function typeMatches(value, type) {
 function validateNode(value, schema, path, errors) {
   if (schema === null || schema === undefined || typeof schema !== 'object') return
   if (Array.isArray(schema.type)) {
-    if (!schema.type.some((type) => typeMatches(value, type))) {
-      errors.push({ path, message: 'expected one of ' + schema.type.join('|') + ', got ' + describe(value) })
-      return
+    errors.push({ path, message: 'type must be a single string; use oneOf for unions' })
+    return
+  }
+  if (Array.isArray(schema.oneOf)) {
+    let matches = 0
+    for (const branch of schema.oneOf) {
+      const branchErrors = []
+      validateNode(value, branch, path, branchErrors)
+      if (branchErrors.length === 0) matches += 1
     }
-  } else if (typeof schema.type === 'string' && !typeMatches(value, schema.type)) {
+    if (matches !== 1) errors.push({ path, message: 'must match exactly one oneOf branch (matched ' + matches + ')' })
+    return
+  }
+  if (typeof schema.type === 'string' && !typeMatches(value, schema.type)) {
     errors.push({ path, message: 'expected ' + schema.type + ', got ' + describe(value) })
     return
   }
@@ -183,4 +202,82 @@ export function validateOutput(value, schema) {
   const errors = []
   validateNode(value, schema, '$', errors)
   return errors
+}
+
+const SUPPORTED_SCHEMA_TYPES = new Set(['object', 'array', 'string', 'number', 'integer', 'boolean', 'null'])
+const ANNOTATION_KEYWORDS = new Set(['description', 'title', 'default', 'examples'])
+const CONSTRAINT_KEYWORDS = ['type', 'properties', 'required', 'additionalProperties', 'items', 'enum', 'const']
+const SCHEMA_KEYWORDS = new Set([...CONSTRAINT_KEYWORDS, 'oneOf', ...ANNOTATION_KEYWORDS])
+
+function assertSchemaNode(schema, path, errors) {
+  if (schema === null || typeof schema !== 'object' || Array.isArray(schema)) {
+    errors.push({ path, message: 'schema must be an object' })
+    return
+  }
+  for (const key of Object.keys(schema)) {
+    if (!SCHEMA_KEYWORDS.has(key)) {
+      errors.push({ path: pathKey(path, key), message: 'unsupported schema keyword' })
+    }
+  }
+  if (Object.hasOwn(schema, 'type')) {
+    if (typeof schema.type !== 'string' || !SUPPORTED_SCHEMA_TYPES.has(schema.type)) {
+      errors.push({ path: pathKey(path, 'type'), message: 'type must be one of ' + [...SUPPORTED_SCHEMA_TYPES].join('|') })
+    }
+  }
+  if (Object.hasOwn(schema, 'oneOf')) {
+    if (!Array.isArray(schema.oneOf) || schema.oneOf.length === 0) {
+      errors.push({ path: pathKey(path, 'oneOf'), message: 'oneOf must be a non-empty array' })
+    } else {
+      for (let index = 0; index < schema.oneOf.length; index += 1) {
+        assertSchemaNode(schema.oneOf[index], path + '.oneOf[' + index + ']', errors)
+      }
+      for (const key of CONSTRAINT_KEYWORDS) {
+        if (Object.hasOwn(schema, key)) {
+          errors.push({ path: pathKey(path, key), message: 'keywords are not allowed beside oneOf' })
+        }
+      }
+    }
+  }
+  if (Object.hasOwn(schema, 'properties')) {
+    if (schema.properties === null || typeof schema.properties !== 'object' || Array.isArray(schema.properties)) {
+      errors.push({ path: pathKey(path, 'properties'), message: 'properties must be an object' })
+    } else {
+      for (const key of Object.keys(schema.properties)) {
+        assertSchemaNode(schema.properties[key], path + '.properties.' + key, errors)
+      }
+    }
+  }
+  if (Object.hasOwn(schema, 'required')) {
+    if (!Array.isArray(schema.required) || schema.required.some((key) => typeof key !== 'string')) {
+      errors.push({ path: pathKey(path, 'required'), message: 'required must be an array of strings' })
+    } else if (schema.properties !== null && typeof schema.properties === 'object') {
+      for (const key of schema.required) {
+        if (!Object.hasOwn(schema.properties, key)) {
+          errors.push({ path: pathKey(path, 'required'), message: 'required names "' + key + '" which is not in properties' })
+        }
+      }
+    }
+  }
+  if (Object.hasOwn(schema, 'additionalProperties') && typeof schema.additionalProperties !== 'boolean') {
+    errors.push({ path: pathKey(path, 'additionalProperties'), message: 'additionalProperties must be a boolean' })
+  }
+  if (Object.hasOwn(schema, 'items')) {
+    assertSchemaNode(schema.items, path + '.items', errors)
+  }
+  if (Object.hasOwn(schema, 'enum') && !Array.isArray(schema.enum)) {
+    errors.push({ path: pathKey(path, 'enum'), message: 'enum must be an array' })
+  }
+}
+
+/**
+ * Assert that an output schema stays inside the subset the DSH host enforces:
+ * one scalar type (or exactly-one oneOf), object properties/required, array
+ * items, boolean additionalProperties, enum/const, and annotations. This is a
+ * local mirror so contract tests catch unsupported schema constructs early.
+ */
+export function assertSupportedOutputSchema(schema) {
+  const errors = []
+  assertSchemaNode(schema, '$', errors)
+  if (errors.length > 0) throw new Error('unsupported output schema: ' + errors.map((error) => error.path + ': ' + error.message).join('; '))
+  return true
 }

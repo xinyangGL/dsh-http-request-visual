@@ -287,6 +287,8 @@ agent 调用 `http_visual_send`、`http_visual_flow`（run）或 `http_visual_te
 
 0.14.25 起工具输出在注册边界统一经过 `output-contract`：生产模式删除值为 undefined 的对象键、把数组洞/NaN/Infinity 修成 null；`DSH_HTTP_VISUAL_STRICT_OUTPUT=1` 时改为抛出 `invalid_tool_output` 并带 JSON path。`http_visual_send` 的 `request.assertions` 与 `failure.assertionFailures` 只在存在时出现，默认/`select=body`/`select=headers`/`dryRun` 不再返回显式 undefined；send 的 `callId`/`historyId` 与 history 的 `projectId`/`next` 在 dryRun、project=all、无下一页时为 null，schema 已允许 null。新增 `test/contract.test.mjs` 直接按 DSH 的无损 JSON 规则校验 8 个工具。
 
+0.14.26 起工具 schema 限制在 DSH 宿主支持的子集内：可空字段使用 type 与 null 的精确匹配 oneOf，不再使用 type 数组；注册时由 `assertSupportedOutputSchema` 校验 properties/required/items/additionalProperties/enum/oneOf 形状。`sanitizeOutput` 在两个模式都拒绝顶层 undefined，`__proto__` 通过 `Object.defineProperty` 保留为普通自有键；生产模式的 undefined/数组洞/NaN/Infinity 修复按 path+kind 去重后打印一条 `console.warn`。
+
 ## CLI：dsh-http-visual-run-suite
 
 headless 运行套件，读取同一个 store（可用 `DSH_HTTP_VISUAL_DIR` / `DSH_HOME` 指向其他数据目录）：

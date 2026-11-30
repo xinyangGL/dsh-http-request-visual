@@ -52,6 +52,7 @@ function check(name, value) {
   const tool = tools.get(name)
   assert.ok(tool, 'missing tool ' + name)
   contract.assertLossless(value)
+  contract.assertSupportedOutputSchema(tool.output.schema)
   const errors = contract.validateOutput(value, tool.output.schema)
   assert.deepEqual(errors, [], name + ' output schema')
   return value
@@ -279,4 +280,62 @@ test('flow list and test list stay lossless', async () => {
 
   const runs = await tools.get('http_visual_test').execute({ project: workspace, action: 'list', limit: 5 }, exec)
   check('http_visual_test', runs)
+})
+
+test('sanitizer rejects a top-level undefined result', () => {
+  assert.throws(
+    () => contract.sanitizeOutput(undefined),
+    (error) => error.code === 'invalid_tool_output' && error.path === '$',
+  )
+  assert.throws(
+    () => contract.sanitizeOutput(undefined, { strict: true }),
+    (error) => error.code === 'invalid_tool_output' && error.path === '$',
+  )
+})
+
+test('sanitizer preserves __proto__ as an own key', () => {
+  const input = JSON.parse('{"__proto__":{"polluted":true},"ok":1}')
+  const out = contract.sanitizeOutput(input)
+  assert.equal(Object.getPrototypeOf(out), Object.prototype)
+  assert.equal(Object.hasOwn(out, '__proto__'), true)
+  assert.deepEqual(out['__proto__'], { polluted: true })
+  assert.equal({}.polluted, undefined)
+})
+
+test('sanitizer reports repairs through onRepair', () => {
+  const seen = []
+  contract.sanitizeOutput({ a: undefined, b: [NaN] }, {
+    onRepair(info) {
+      seen.push(info.path + ':' + info.kind)
+    },
+  })
+  assert.deepEqual(seen, ['$.a:undefined', '$.b[0]:NaN'])
+})
+
+test('validateOutput supports exactly-one nullable oneOf', () => {
+  const schema = {
+    type: 'object',
+    required: ['callId'],
+    properties: { callId: { oneOf: [{ type: 'string' }, { type: 'null' }] } },
+  }
+  assert.deepEqual(contract.validateOutput({ callId: 'c_1' }, schema), [])
+  assert.deepEqual(contract.validateOutput({ callId: null }, schema), [])
+  const errors = contract.validateOutput({ callId: 42 }, schema)
+  assert.equal(errors.length, 1)
+  assert.match(errors[0].message, /oneOf/)
+  assert.equal(contract.validateOutput({}, { oneOf: [{ type: 'object' }, { type: 'object' }] }).length, 1)
+})
+
+test('all tool output schemas are in the enforced subset and nullable fields are typed', () => {
+  for (const [, tool] of tools) contract.assertSupportedOutputSchema(tool.output.schema)
+  for (const [name, field] of [
+    ['http_visual_send', 'callId'],
+    ['http_visual_send', 'historyId'],
+    ['http_visual_history', 'projectId'],
+    ['http_visual_history', 'next'],
+  ]) {
+    const property = tools.get(name).output.schema.properties[field]
+    assert.ok(Array.isArray(property.oneOf), name + '.' + field + ' oneOf')
+    assert.deepEqual(property.oneOf.map((branch) => branch.type), field === 'next' ? ['object', 'null'] : ['string', 'null'])
+  }
 })

@@ -158,7 +158,33 @@ test('shipped E2E manifests are valid JSON with pinned provenance', () => {
   for (const file of files) {
     const manifest = JSON.parse(readFileSync(join(dir, file), 'utf8'))
     assert.match(manifest.version, /^\d+\.\d+\.\d+$/, file + ' version')
+    assert.ok(Number.isInteger(manifest.bundle.bytes) && manifest.bundle.bytes > 0, file + ' bundle bytes')
     assert.match(manifest.bundle.sha256, /^[0-9a-f]{64}$/, file + ' bundle sha256')
+
+    const checkEntries = Array.isArray(manifest.checks) ? manifest.checks : Object.values(manifest.checks || {})
+    assert.ok(checkEntries.length > 0, file + ' checks')
+    if (Array.isArray(manifest.checks)) {
+      for (const entry of manifest.checks) {
+        if (typeof entry === 'string') continue
+        assert.equal(typeof entry, 'object', file + ' check entry')
+        const label = entry.name ?? entry.id
+        assert.equal(typeof label, 'string', file + ' check name')
+        if (entry.pass !== undefined) assert.equal(entry.pass, true, file + ' check pass')
+        if (entry.status !== undefined) assert.notEqual(entry.status, 'failed', file + ' check status')
+      }
+    } else {
+      assert.ok(checkEntries.every((value) => value === true), file + ' checks all true')
+    }
+    if (manifest.checkCount !== undefined) assert.equal(manifest.checkCount, checkEntries.length, file + ' checkCount')
+
+    const total = manifest.tests.total ?? manifest.tests.cases ?? manifest.tests.tests
+    assert.ok(Number.isInteger(total) && total > 0, file + ' test total')
+    assert.equal(manifest.tests.passed, total, file + ' all tests passed')
+    assert.equal(manifest.tests.failed, 0, file + ' no failed tests')
+    assert.equal(manifest.tests.passed + manifest.tests.failed, total, file + ' test accounting')
+    const auto = manifest.tests.autoDiscovered ?? manifest.tests.autoDiscoveryCases ?? manifest.tests.autoDiscovery?.total
+    if (auto !== undefined) assert.equal(auto, total + 1, file + ' auto-discovered count')
+
     assert.ok(Array.isArray(manifest.reproduction) && manifest.reproduction.length > 0, file + ' reproduction')
   }
 })

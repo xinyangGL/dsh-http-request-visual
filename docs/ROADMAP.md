@@ -1,3 +1,10 @@
+## 0.14.26（已发布）
+
+- [x] 8 个工具输出 schema 改用 DSH 支持的精确匹配 `oneOf` 可空写法，并通过 schema 子集校验
+- [x] sanitizer 拒绝顶层 undefined，`__proto__` 保留为普通自有键，生产模式修复按 path+kind 去重告警
+- [x] 契约测试增至 22 个（209/210），覆盖顶层 undefined、原型键、修复路径与 nullable oneOf
+- [x] 真实 E2E 22 项；`docs/e2e/0.14.26.json`
+
 # 路线图
 
 ## 0.14.25（已发布）
