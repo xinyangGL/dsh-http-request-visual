@@ -6,7 +6,7 @@
 npm test          # node --test，13 个文件 215 个用例（`node --test` 自动发现时还会把 test/smoke.mjs 算作 1 个，共 216）
 npm run smoke     # 用 fake ctx 验证插件契约（8 工具 + 1 条 prefix 路由）
 npm run build     # esbuild 打包 src/client/index.jsx -> client.js
-npm run test:fixture # 无需 DSH，逐字复验 8 个 accepted / 19 个 rejected / 23 个 values
+npm run test:fixture # 无需 DSH，逐字复验 8 个 accepted / 19 个 rejected / 30 个 values
 npm run test:host   # 需 DSH_TOOLS_ENTRY 指向真实 @deepseek-ai/dsh-tools/lib/index.js
 ```
 
@@ -28,7 +28,7 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 | test/live-bridge.test.mjs | 4 | bridge：只对当前会话的 request start 与 agent run.start 打开右侧栏（step/end 不抢焦点）、同一会话第二次 start 不再抢焦点而新会话再展开一次、canOpen=false 时等 mounted 再打开、openTab 首次抛错后 400ms 重试成功、页面常驻 entry 通过 openLivePanel 重新打开 |
 | test/sse.test.mjs | 4 | SSE writer 的 `event:`/`data:` 格式、`res.write` 返回 false 后的队列与 `drain` 刷新、队列超过 64KB 时回调 `onOverflow` 并拒绝入队 |
 | test/event-stream.test.mjs | 2 | 单 EventSource 按类型 fan-out、最后一个退订关闭；`reconnecting` → `offline` 状态通知 |
-| test/contract.test.mjs | 28 | 工具输出契约：sanitizer 删除 undefined 对象键、数组洞转 null、NaN/Infinity 转 null，strict 模式抛出带 JSON path 的 `invalid_tool_output`，并拒绝 bigint/循环引用/类实例；`validateOutput` 覆盖 required/type/additionalProperties/const/oneOf；send 默认/select/fields/断言失败/网络错误/dryRun/幂等、history project=all 与分页、list/context、save/assets、flow save 与 summary/full、flow/test list 全部用 `assertLossless` + schema 校验；本地 schema 镜像与真实 DSH 宿主夹具逐字一致（8 个 accepted、19 个 rejected、23 个 values）；稀疏数组、跨 realm 普通对象、抛错 getter、数组额外/非枚举/symbol 键、索引 getter、null 原型、七个公开投影的 null 断言清理与 E2E 工作目录守卫 |
+| test/contract.test.mjs | 28 | 工具输出契约：sanitizer 删除 undefined 对象键、数组洞转 null、NaN/Infinity 转 null，strict 模式抛出带 JSON path 的 `invalid_tool_output`，并拒绝 bigint/循环引用/类实例；`validateOutput` 覆盖 required/type/additionalProperties/const/oneOf；send 默认/select/fields/断言失败/网络错误/dryRun/幂等、history project=all 与分页、list/context、save/assets、flow save 与 summary/full、flow/test list 全部用 `assertLossless` + schema 校验；本地 schema 镜像与真实 DSH 宿主夹具逐字一致（8 个 accepted、19 个 rejected、30 个 values）；稀疏数组、跨 realm 普通对象与跨 realm 数组、抛错 getter、抛错 length getter、抛错 getPrototypeOf trap、抛错 flatMap getter、自定义 flatMap 函数、原始值/非法 type 帧 node、数组额外/非枚举/symbol 键、索引 getter、null 原型、ownKeys trap、七个公开投影的 null 断言清理与 E2E 工作目录守卫 |
 
 0.12.2 新增覆盖：store 的外部锁 409、环境 rev 与 history provenance 重载保留；engine 的 environment trace、失败 details/failure、time 拒绝 `eq`；routes 的 `Last-Event-ID` resync、复跑环境变更/删除 409；tools 的 body wrapper（form/urlencoded/formdata/binaryBase64）、binary 非法 base64、失败摘要与 `failure` 顶层字段、test 工具的 replay/promote/case/suite CRUD；sse 的 `id:` 行。
 
@@ -73,6 +73,8 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 0.14.15 新增覆盖：旧库 `requests`/`cases`/`flows`/`suites` 的断言缺失 `id` 时，首次 `loadStore` 补随机 `a_` id 并写回 `store.json`；再次 reload、原样 PATCH、宿主重启与两次 CLI 导出均保持同一组 id，旧请求保存成功并还原两条 `Authorization` secret；`history` 与 `flowRuns` 快照无 id 时不触发重写。0.14.15 E2E 证据：`docs/e2e/0.14.15.json` 钉住 22 项迁移、持久化、保存、导出与重启检查。
 
 0.14.16 新增覆盖：删除全部断言 `id` 后，旧库首次加载在跨进程锁内补随机 `a_` id 并写回；并发 mutation 与另一个 CLI 导出不会覆盖或回退 revision，迁移后的 id 在 `/requests`、raw store、导出和重启后一致；写回失败返回 503 `assertion_id_persist_failed`。0.14.16 E2E 证据：`docs/e2e/0.14.16.json` 钉住 28 项锁内迁移、并发 mutation、并发导出、重启与 lock 清理检查。
+
+0.14.32 新增覆盖：数组原生原型判断改为 realm 无关，严格模式接受跨 realm 普通数组、仍拒绝 null/外来原型；Proxy 抛错 length getter 与对象 `ownKeys` trap 在修复/严格/assertLossless 都包装为 `OutputContractError`（`invalid_tool_output`，path `$`）；数组 items 与宿主一样通过 `value.flatMap` 展开，`getPrototypeOf` trap 落到 dense 文案、`flatMap` getter 抛错落到通用文案；`validateOutput` 的异常兜底统一为宿主通用 lossless JSON value 文案，对象/数组专用文案只用于最终密度检查，`isJsonValue` 对 getter/Proxy 失败返回 false。夹具新增七类边界（含自定义 flatMap 函数与原始值/非法 type 帧 node），总计 8 accepted / 19 rejected / 30 values，契约 28 个。0.14.32 E2E 证据：`docs/e2e/0.14.32.json` 含 64 项检查。
 
 0.14.31 新增覆盖：数组输出契约补齐：额外/非枚举/symbol 键、索引 getter 与 null 原型数组在严格模式抛 `invalid_tool_output`、修复模式删除并告警，`validateOutput` 的 dense/generic 文案与宿主一致；夹具新增 5 类数组边界，总计 8 accepted / 19 rejected / 23 values，契约 28 个。`scripts/e2e.mjs` 只使用工作目录内隔离的 `DSH_HOME`，新增安全守卫拒绝未标记非空目录、根目录、home 与仓库，host store 文件字节数、tool store 的 revision/projects/history/requests/flows/flowRuns 计数全部显式断言，`--evidence` 让 manifest 与 runner 输出同构（64 项，相对路径，含 `allTrue`）。0.14.31 E2E 证据：`docs/e2e/0.14.31.json` 含 64 项检查。
 
@@ -292,3 +294,5 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 156. 0.14.31 数组与 E2E 安全：额外/非枚举/symbol 键、索引 getter 与 null 原型数组在 `sanitizeOutput`/assertLossless 中按对象同款规则处理；`scripts/e2e-safety.mjs` 拒绝未标记非空目录、根目录、home 与仓库，继承的 `DSH_HOME` 不再被使用或清理。
 
 157. 0.14.31 证据：`docs/e2e/0.14.31.json` 由 runner 原样生成，checks 64 项全为 true，bundle 269861 bytes / sha256 `4097e820…`；契约 28 个，全量 215 用例（自动发现 216）；`npm run test:fixture` 复验 8/19/23，真实宿主同。
+
+158. 0.14.32 证据：`docs/e2e/0.14.32.json` 由 runner 原样生成，checks 64 项全为 true，bundle 269861 bytes / sha256 `d0db0db6…`；契约 28 个，全量 215 用例（自动发现 216）；`npm run test:fixture` 复验 8/19/30，真实宿主同；自定义 flatMap 函数按宿主帧展开，畸形帧 node 按宿主规则上抛到数组帧，严格模式接受跨 realm 普通数组，Proxy 的 length/getPrototypeOf/flatMap 与对象 ownKeys trap 都不再泄漏原始 Error。

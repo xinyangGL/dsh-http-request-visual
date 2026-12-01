@@ -1,3 +1,10 @@
+## 0.14.32 - 2026-12-01
+
+- 数组输出契约的原生原型判断改为 realm 无关：`hasPlainArrayPrototype` 与宿主 `json-schema.js` 同语义，严格模式接受 `vm.runInNewContext` 等跨 realm 的普通数组，仍拒绝 null/外来原型；Proxy 的抛错 `length` getter 在修复模式也包装为 `OutputContractError`（`invalid_tool_output`，path `$`），不再泄漏原始 Error；对象 `ownKeys` trap 的抛错也在严格/修复/assertLossless 三条路径包成同一 `OutputContractError`（path `$`）。
+- `validateOutput` 的异常兜底统一使用宿主通用文案 `must be a lossless JSON value`，对象/数组专用文案只保留给最终密度检查；`isJsonValue` 改为 total，getter/Proxy 失败按宿主 `safelyIsJsonValue` 归为 lossless 失败；数组 items 与宿主一样通过 `value.flatMap` 展开，`getPrototypeOf` trap 落到 dense 文案，`flatMap` getter 抛错落到通用文案；帧 node 不是普通 schema 记录时不再单独兜底，而是按宿主规则上抛到数组帧（原始值 node 报 dense，非法 type node 报通用 lossless）。
+- 宿主夹具新增跨 realm 数组、抛错 length getter、抛错 getPrototypeOf trap、抛错 flatMap getter、自定义 flatMap 函数、原始值帧 node 与非法 type 帧 node 七类边界，总计 8 accepted / 19 rejected / 30 values；契约仍 28 个，全量 215（自动 216）。
+- 验证：契约 28/28；夹具 8/19/30；全量 215/215（13525.0394ms，自动 216/216）；smoke 8/1；bundle 269861 bytes / sha256 `d0db0db6001468fe43713318f6cdeffb9852100f0b6a2a41362981f76972bd89`；`docs/e2e/0.14.32.json` 64 项检查全 true。
+
 ## 0.14.31 - 2026-12-01
 
 - 数组输出契约与对象分支对齐：`sanitizeOutput` 检查数组原型、非索引自有键与索引 getter，严格模式抛 `invalid_tool_output`、修复模式删除额外键并告警，null 原型数组与非法 getter 归为无损校验错误；`validateOutput` 对稀疏/额外键报宿主同款 `dense lossless JSON array`，对 null 原型或 getter 报 `lossless JSON value`。

@@ -13,6 +13,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import vm from 'node:vm'
 
 const fixtureUrl = new URL('../test/fixtures/dsh-schema-contract.json', import.meta.url)
 const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
@@ -193,6 +194,41 @@ const specialValueCases = [
     kind: 'arrayNullPrototype',
     schema: { type: 'array', items: { type: 'string' } },
   },
+  {
+    name: 'array cross-realm intrinsic prototype',
+    kind: 'arrayCrossRealm',
+    schema: { type: 'array', items: { type: 'string' } },
+  },
+  {
+    name: 'array throwing length getter',
+    kind: 'arrayThrowingLength',
+    schema: { type: 'array', items: { type: 'string' } },
+  },
+  {
+    name: 'array throwing getPrototypeOf trap',
+    kind: 'arrayThrowingPrototype',
+    schema: { type: 'array', items: { type: 'string' } },
+  },
+  {
+    name: 'array throwing flatMap getter',
+    kind: 'arrayThrowingFlatMap',
+    schema: { type: 'array', items: { type: 'string' } },
+  },
+  {
+    name: 'array custom flatMap frame',
+    kind: 'arrayCustomFlatMap',
+    schema: { type: 'array', items: { type: 'string' } },
+  },
+  {
+    name: 'array custom flatMap primitive frame node',
+    kind: 'arrayCustomFlatMapPrimitiveNode',
+    schema: { type: 'array', items: { type: 'string' } },
+  },
+  {
+    name: 'array custom flatMap unsupported frame node type',
+    kind: 'arrayCustomFlatMapBadNodeType',
+    schema: { type: 'array', items: { type: 'string' } },
+  },
 ]
 
 function specialValue(kind) {
@@ -244,6 +280,45 @@ function specialValue(kind) {
   if (kind === 'arrayNullPrototype') {
     const value = ['a']
     Object.setPrototypeOf(value, null)
+    return value
+  }
+  if (kind === 'arrayCrossRealm') return vm.runInNewContext('["a"]')
+  if (kind === 'arrayThrowingLength') {
+    return new Proxy(['a'], {
+      get(target, key, receiver) {
+        if (key === 'length') throw new Error('length exploded')
+        return Reflect.get(target, key, receiver)
+      },
+    })
+  }
+  if (kind === 'arrayThrowingPrototype') {
+    return new Proxy(['a'], {
+      getPrototypeOf() {
+        throw new Error('prototype exploded')
+      },
+    })
+  }
+  if (kind === 'arrayThrowingFlatMap') {
+    return new Proxy(['a'], {
+      get(target, key, receiver) {
+        if (key === 'flatMap') throw new Error('flatMap exploded')
+        return Reflect.get(target, key, receiver)
+      },
+    })
+  }
+  if (kind === 'arrayCustomFlatMap') {
+    const value = ['a']
+    value.flatMap = () => [{ node: { type: 'string' }, value: 'a', path: '[0]' }]
+    return value
+  }
+  if (kind === 'arrayCustomFlatMapPrimitiveNode') {
+    const value = ['a']
+    value.flatMap = () => [{ node: 'x', value: 'a', path: '[0]' }]
+    return value
+  }
+  if (kind === 'arrayCustomFlatMapBadNodeType') {
+    const value = ['a']
+    value.flatMap = () => [{ node: { type: 'bogus' }, value: 'a', path: '[0]' }]
     return value
   }
   throw new Error('unknown special value kind: ' + kind)

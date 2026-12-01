@@ -1,3 +1,10 @@
+## 0.14.32（已发布）
+
+- [x] 数组原生原型判断改为 realm 无关：严格模式接受跨 realm 普通数组，仍拒绝 null/外来原型；Proxy 抛错 length getter 与对象 `ownKeys` trap 包装为 `invalid_tool_output`；数组 items 改用 `value.flatMap` 展开，getPrototypeOf/flatMap trap 与宿主同文案，自定义 flatMap 函数按宿主帧展开，畸形帧 node 按宿主规则上抛到数组帧
+- [x] `validateOutput` 异常兜底统一为宿主通用 lossless JSON value 文案，对象/数组专用文案只用于最终密度检查；`isJsonValue` 改为 total
+- [x] 宿主夹具新增跨 realm 数组、抛错 length getter、抛错 getPrototypeOf trap 与抛错 flatMap getter、自定义 flatMap 函数与原始值/非法 type 帧 node 七类边界，总计 8 accepted / 19 rejected / 30 values；契约 28 个，真实宿主与无 DSH 复验一致
+- [x] 全量 215（自动 216）；bundle `d0db0db6…`；真实 E2E 64 项；`docs/e2e/0.14.32.json`
+
 ## 0.14.31（已发布）
 
 - [x] 数组输出契约与对象分支对齐：额外/非枚举/symbol 键、索引 getter 与 null 原型按宿主 lossless 规则处理，严格/修复模式行为与对象一致

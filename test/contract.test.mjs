@@ -417,6 +417,14 @@ test('local mirror handles sparse arrays, cross-realm records, and throwing gett
     assert.equal(error.path, '$.a')
     return true
   })
+  assert.deepEqual(
+    contract.validateOutput(throwing, {
+      type: 'object',
+      properties: { a: { type: 'string' } },
+      required: ['a'],
+    }),
+    ['"arguments" must be a lossless JSON value'],
+  )
   const hidden = {}
   Object.defineProperty(hidden, 'hidden', { value: 1, enumerable: false })
   assert.deepEqual(
@@ -467,6 +475,120 @@ test('local mirror handles sparse arrays, cross-realm records, and throwing gett
     assert.equal(error.path, '$[0]')
     return true
   })
+
+  const crossRealmArray = vm.runInNewContext('["a","b"]')
+  assert.deepEqual(
+    contract.validateOutput(crossRealmArray, { type: 'array', items: { type: 'string' } }),
+    [],
+  )
+  assert.doesNotThrow(() => contract.assertLossless(crossRealmArray))
+  const crossRepairs = []
+  assert.deepEqual(
+    contract.sanitizeOutput(crossRealmArray, { onRepair: (info) => crossRepairs.push(info) }),
+    ['a', 'b'],
+  )
+  assert.deepEqual(crossRepairs, [])
+  assert.equal(Object.getPrototypeOf(contract.sanitizeOutput(crossRealmArray)), Array.prototype)
+
+  const throwingLength = new Proxy(['a'], {
+    get(target, key, receiver) {
+      if (key === 'length') throw new Error('boom-length')
+      return Reflect.get(target, key, receiver)
+    },
+  })
+  const assertLengthError = (fn) => assert.throws(fn, (error) => {
+    assert.equal(error.name, 'OutputContractError')
+    assert.equal(error.code, 'invalid_tool_output')
+    assert.equal(error.path, '$')
+    return true
+  })
+  assertLengthError(() => contract.sanitizeOutput(throwingLength, { onRepair() {} }))
+  assertLengthError(() => contract.sanitizeOutput(throwingLength, { strict: true }))
+  assertLengthError(() => contract.assertLossless(throwingLength))
+  assert.deepEqual(
+    contract.validateOutput(throwingLength, { type: 'array', items: { type: 'string' } }),
+    ['"arguments" must be a lossless JSON value'],
+  )
+
+  const throwingPrototype = new Proxy(['a'], {
+    getPrototypeOf() {
+      throw new Error('prototype exploded')
+    },
+  })
+  assert.deepEqual(
+    contract.validateOutput(throwingPrototype, { type: 'array', items: { type: 'string' } }),
+    ['"arguments" must be a dense lossless JSON array'],
+  )
+  assert.throws(() => contract.assertLossless(throwingPrototype), /array prototype/)
+
+  const throwingFlatMap = new Proxy(['a'], {
+    get(target, key, receiver) {
+      if (key === 'flatMap') throw new Error('flatMap exploded')
+      return Reflect.get(target, key, receiver)
+    },
+  })
+  assert.deepEqual(
+    contract.validateOutput(throwingFlatMap, { type: 'array', items: { type: 'string' } }),
+    ['"arguments" must be a lossless JSON value'],
+  )
+  // flatMap is not read by lossless serialization, so strict sanitization still
+  // copies the array; the host's isPlainJsonArray also accepts it.
+  assert.deepEqual(contract.sanitizeOutput(throwingFlatMap, { strict: true }), ['a'])
+  assert.doesNotThrow(() => contract.assertLossless(throwingFlatMap))
+
+  const customFlatMap = ['a']
+  customFlatMap.flatMap = () => [{ node: { type: 'string' }, value: 'a', path: '[0]' }]
+  assert.deepEqual(
+    contract.validateOutput(customFlatMap, { type: 'array', items: { type: 'string' } }),
+    ['"arguments" must be a dense lossless JSON array'],
+  )
+
+  const plainFlatMap = ['a']
+  plainFlatMap.flatMap = () => ['a']
+  assert.deepEqual(
+    contract.validateOutput(plainFlatMap, { type: 'array', items: { type: 'string' } }),
+    ['"arguments" must be a lossless JSON value'],
+  )
+
+  const wrongValueFlatMap = ['a']
+  wrongValueFlatMap.flatMap = () => [{ node: { type: 'string' }, value: 1, path: '[0]' }]
+  assert.deepEqual(
+    contract.validateOutput(wrongValueFlatMap, { type: 'array', items: { type: 'string' } }),
+    ['"[0]" must be a string'],
+  )
+
+  // A malformed frame node is not a containment frame: the host walks it and
+  // lets the failure escape to the enclosing array frame, so a primitive node
+  // reports the array as dense-but-decorated and an unsupported node type
+  // reports the array as lossy.
+  const primitiveNodeFlatMap = ['a']
+  primitiveNodeFlatMap.flatMap = () => [{ node: 'x', value: 'a', path: '[0]' }]
+  assert.deepEqual(
+    contract.validateOutput(primitiveNodeFlatMap, { type: 'array', items: { type: 'string' } }),
+    ['"arguments" must be a dense lossless JSON array'],
+  )
+
+  const badNodeTypeFlatMap = ['a']
+  badNodeTypeFlatMap.flatMap = () => [{ node: { type: 'bogus' }, value: 'a', path: '[0]' }]
+  assert.deepEqual(
+    contract.validateOutput(badNodeTypeFlatMap, { type: 'array', items: { type: 'string' } }),
+    ['"arguments" must be a lossless JSON value'],
+  )
+
+  const throwingOwnKeys = new Proxy({ a: 1 }, {
+    ownKeys() {
+      throw new Error('boom-ownkeys')
+    },
+  })
+  const assertOwnKeysError = (fn) => assert.throws(fn, (error) => {
+    assert.equal(error.name, 'OutputContractError')
+    assert.equal(error.code, 'invalid_tool_output')
+    assert.equal(error.path, '$')
+    return true
+  })
+  assertOwnKeysError(() => contract.sanitizeOutput(throwingOwnKeys, { onRepair() {} }))
+  assertOwnKeysError(() => contract.sanitizeOutput(throwingOwnKeys, { strict: true }))
+  assertOwnKeysError(() => contract.assertLossless(throwingOwnKeys))
 
   const arrayWithoutPrototype = ['a']
   Object.setPrototypeOf(arrayWithoutPrototype, null)
@@ -589,6 +711,45 @@ test('local schema mirror agrees with the recorded DSH host contract', () => {
     if (kind === 'arrayNullPrototype') {
       const value = ['a']
       Object.setPrototypeOf(value, null)
+      return value
+    }
+    if (kind === 'arrayCrossRealm') return vm.runInNewContext('["a"]')
+    if (kind === 'arrayThrowingLength') {
+      return new Proxy(['a'], {
+        get(target, key, receiver) {
+          if (key === 'length') throw new Error('length exploded')
+          return Reflect.get(target, key, receiver)
+        },
+      })
+    }
+    if (kind === 'arrayThrowingPrototype') {
+      return new Proxy(['a'], {
+        getPrototypeOf() {
+          throw new Error('prototype exploded')
+        },
+      })
+    }
+    if (kind === 'arrayThrowingFlatMap') {
+      return new Proxy(['a'], {
+        get(target, key, receiver) {
+          if (key === 'flatMap') throw new Error('flatMap exploded')
+          return Reflect.get(target, key, receiver)
+        },
+      })
+    }
+    if (kind === 'arrayCustomFlatMap') {
+      const value = ['a']
+      value.flatMap = () => [{ node: { type: 'string' }, value: 'a', path: '[0]' }]
+      return value
+    }
+    if (kind === 'arrayCustomFlatMapPrimitiveNode') {
+      const value = ['a']
+      value.flatMap = () => [{ node: 'x', value: 'a', path: '[0]' }]
+      return value
+    }
+    if (kind === 'arrayCustomFlatMapBadNodeType') {
+      const value = ['a']
+      value.flatMap = () => [{ node: { type: 'bogus' }, value: 'a', path: '[0]' }]
       return value
     }
     const value = {}

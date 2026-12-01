@@ -45,6 +45,22 @@ function isIntrinsicObjectPrototype(value) {
   }
 }
 
+// Realm-agnostic plain-array check, matching @deepseek-ai/dsh-tools. An array
+// from another realm has that realm's Array.prototype, whose native constructor
+// still passes hasIntrinsicConstructor; a null or foreign prototype does not.
+function hasPlainArrayPrototype(value) {
+  try {
+    const prototype = Object.getPrototypeOf(value)
+    if (!Array.isArray(prototype) || !hasIntrinsicConstructor(prototype, 'Array')) return false
+    const objectPrototype = Object.getPrototypeOf(prototype)
+    return typeof objectPrototype === 'object'
+      && objectPrototype !== null
+      && isIntrinsicObjectPrototype(objectPrototype)
+  } catch {
+    return false
+  }
+}
+
 // Realm-agnostic plain record, matching @deepseek-ai/dsh-tools. Accepting only
 // this realm's Object.prototype would reject a cross-realm record that the host
 // considers plain JSON.
@@ -88,10 +104,7 @@ function isJsonSchemaRecord(value) {
 function isPlainJsonArray(value) {
   if (!Array.isArray(value)) return false
   try {
-    const prototype = Object.getPrototypeOf(value)
-    if (!Array.isArray(prototype) || !hasIntrinsicConstructor(prototype, 'Array')) return false
-    const objectPrototype = Object.getPrototypeOf(prototype)
-    if (typeof objectPrototype !== 'object' || objectPrototype === null || !isIntrinsicObjectPrototype(objectPrototype)) return false
+    if (!hasPlainArrayPrototype(value)) return false
     if (Reflect.ownKeys(value).length !== value.length + 1) return false
     for (let index = 0; index < value.length; index += 1) {
       if (!Object.hasOwn(value, index)) return false
@@ -111,22 +124,28 @@ function isJsonNumber(value) {
 }
 
 function isJsonValue(value, seen = new Set()) {
-  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true
-  if (typeof value === 'number') return isJsonNumber(value)
-  if (typeof value !== 'object') return false
-  if (seen.has(value)) return false
-  seen.add(value)
-  let ok = false
-  if (Array.isArray(value)) {
-    ok = isPlainJsonArray(value) && value.every((entry) => isJsonValue(entry, seen))
-  } else if (isPlainJsonRecord(value)) {
-    // A plain JSON object has own enumerable string keys only, matching the
-    // host isPlainJsonRecord check; non-enumerable and symbol keys are lossy.
-    ok = hasOnlyEnumerableStringKeys(value)
-      && Object.keys(value).every((key) => isJsonValue(value[key], seen))
+  try {
+    if (value === null || typeof value === 'string' || typeof value === 'boolean') return true
+    if (typeof value === 'number') return isJsonNumber(value)
+    if (typeof value !== 'object') return false
+    if (seen.has(value)) return false
+    seen.add(value)
+    let ok = false
+    if (Array.isArray(value)) {
+      ok = isPlainJsonArray(value) && value.every((entry) => isJsonValue(entry, seen))
+    } else if (isPlainJsonRecord(value)) {
+      // A plain JSON object has own enumerable string keys only, matching the
+      // host isPlainJsonRecord check; non-enumerable and symbol keys are lossy.
+      ok = hasOnlyEnumerableStringKeys(value)
+        && Object.keys(value).every((key) => isJsonValue(value[key], seen))
+    }
+    seen.delete(value)
+    return ok
+  } catch {
+    // Getters and proxies can throw; the host's safelyIsJsonValue treats that
+    // as a lossless failure so the final object/array message wins.
+    return false
   }
-  seen.delete(value)
-  return ok
 }
 
 function describe(value) {
@@ -189,15 +208,18 @@ export function sanitizeOutput(value, options = {}) {
       // cannot be read safely. Strict mode rejects; repair mode copies only the
       // indexed values. A null or foreign prototype is also repaired by copying
       // into this realm's ordinary array.
+      if (!hasPlainArrayPrototype(input)) repair(path, 'array prototype')
+      else if (!hasOnlyArrayIndexKeys(input)) repair(path, 'non-enumerable or extra array key')
+      let length
       try {
-        if (Object.getPrototypeOf(input) !== Array.prototype) repair(path, 'array prototype')
-        else if (!hasOnlyArrayIndexKeys(input)) repair(path, 'non-enumerable or extra array key')
-      } catch (error) {
-        if (error instanceof OutputContractError) throw error
-        throw new OutputContractError('工具输出包含无法无损序列化的值: array prototype', path)
+        length = input.length
+      } catch {
+        // An array whose length getter throws cannot be copied safely; fail
+        // closed with the contract error in both strict and repair mode.
+        throw new OutputContractError('工具输出包含无法无损序列化的值: getter', path)
       }
       out = []
-      for (let index = 0; index < input.length; index += 1) {
+      for (let index = 0; index < length; index += 1) {
         let rawChild
         try {
           rawChild = input[index]
@@ -211,8 +233,16 @@ export function sanitizeOutput(value, options = {}) {
       // Non-enumerable and symbol keys are invisible to JSON.stringify, so a
       // copy would silently lose them. Strict mode rejects; repair mode warns.
       if (!hasOnlyEnumerableStringKeys(input)) repair(path, 'non-enumerable or symbol key')
+      let keys
+      try {
+        keys = Object.keys(input)
+      } catch {
+        // A Proxy ownKeys trap can still throw after the enumerability probe
+        // above; fail closed instead of leaking the raw error.
+        throw new OutputContractError('工具输出包含无法无损序列化的值: ownKeys', path)
+      }
       out = {}
-      for (const key of Object.keys(input)) {
+      for (const key of keys) {
         const childPath = pathKey(path, key)
         let rawChild
         try {
@@ -308,32 +338,30 @@ function checkScalarValue(node, value, path) {
 }
 
 function validateValue(value, node, path) {
+  // Frame setup mirrors the host: the node's type is read before the frame
+  // owns exception containment, so a null node or a throwing type getter
+  // escapes to the nearest ancestor frame. A node that declares an unsupported
+  // type is not a containment frame for its own failure either; it reports at
+  // that ancestor instead of at this path.
+  const nodeType = Object.hasOwn(node, 'type') ? node.type : undefined
+  const catches = !(nodeType !== undefined && !SCHEMA_TYPE_SET.has(nodeType))
   try {
-    return validateValueNode(value, node, path)
-  } catch {
+    return validateFrame(value, node, nodeType, path)
+  } catch (error) {
+    if (!catches) throw error
     // The host contains any exception raised while walking one valid schema
-    // node and reports it at that node's path. Object and array nodes have a
-    // type-specific lossless message instead of the generic value message.
-    const type = isPlainJsonRecord(node) && Object.hasOwn(node, 'type') ? node.type : undefined
-    if (type === 'object') return ['"' + diagnosticPath(path) + '" must be a lossless JSON object']
-    if (type === 'array') return ['"' + diagnosticPath(path) + '" must be a dense lossless JSON array']
-    return ['"' + diagnosticPath(path) + '" must be a lossless JSON value']
+    // node and reports the generic value message at that node's path. The
+    // type-specific object/array messages are reserved for the final density
+    // check, which runs only after a successful walk.
+    return losslessValueViolation(path)
   }
 }
 
-function validateValueNode(value, node, path) {
-  if (!isPlainJsonRecord(node)) return ['"' + diagnosticPath(path) + '" must be a lossless JSON value']
-
-  const nodeType = Object.hasOwn(node, 'type') ? node.type : undefined
-  if (nodeType !== undefined && !SCHEMA_TYPE_SET.has(nodeType)) {
-    // The host treats an invalid type as an unconstrained node and only checks
-    // that the value itself is lossless.
-    return isJsonValue(value) ? [] : ['"' + diagnosticPath(path) + '" must be a lossless JSON value']
-  }
-
-  if (Object.hasOwn(node, 'oneOf')) {
+function validateFrame(value, node, nodeType, path) {
+  const oneOf = Object.hasOwn(node, 'oneOf') ? node.oneOf : undefined
+  if (oneOf !== undefined) {
     let matches = 0
-    for (const branch of node.oneOf) {
+    for (const branch of oneOf) {
       if (validateValue(value, branch, path).length === 0) matches += 1
     }
     return matches === 1 ? [] : ['"' + diagnosticPath(path) + '" must match exactly one oneOf branch (matched ' + matches + ')']
@@ -369,30 +397,28 @@ function validateValueNode(value, node, path) {
     case 'array': {
       if (!Array.isArray(value)) return ['"' + diagnosticPath(path) + '" must be an array']
       const violations = []
-      if (Object.hasOwn(node, 'items')) {
-        const items = node.items
-        // The host builds item frames with Array.prototype.flatMap, which skips
-        // holes. A sparse array is therefore reported by the final density
-        // check, not as an item-type error at a hole. An index getter, a null
-        // prototype, or any prototype without flatMap throws while the host
-        // builds those frames, and the host reports the generic lossless-value
-        // violation for the array node.
-        let prototype
+      const items = Object.hasOwn(node, 'items') ? node.items : undefined
+      // Match the host exactly: item frames come from value.flatMap, which
+      // skips holes and reads value.flatMap through any Proxy trap. Each frame
+      // is validated with the frame rules above, so a malformed frame (a null
+      // or primitive node) escapes into this array frame's containment and
+      // reports the array path, exactly as the host does.
+      if (items !== undefined) {
+        let children
         try {
-          prototype = Object.getPrototypeOf(value)
+          children = value.flatMap((entry, index) => [{ node: items, value: entry, path: path + '[' + index + ']' }])
         } catch {
           return losslessValueViolation(path)
         }
-        if (prototype === null || typeof prototype.flatMap !== 'function') return losslessValueViolation(path)
-        for (let index = 0; index < value.length; index += 1) {
-          if (!Object.hasOwn(value, index)) continue
-          let entry
-          try {
-            entry = value[index]
-          } catch {
-            return losslessValueViolation(path)
+        try {
+          for (let index = 0; index < children.length; index += 1) {
+            const child = children[index]
+            const childNode = child.node
+            const childValue = child.value
+            violations.push(...validateValue(childValue, childNode, child.path))
           }
-          violations.push(...validateValue(entry, items, path + '[' + index + ']'))
+        } catch {
+          return losslessValueViolation(path)
         }
       }
       if (violations.length > 0) return violations
@@ -413,7 +439,11 @@ function validateValueNode(value, node, path) {
     case 'null':
       return value === null ? checkScalarValue(node, value, path) : ['"' + diagnosticPath(path) + '" must be null']
     default:
-      return []
+      // The host treats a node whose type is outside the subset as a frame
+      // that cannot contain its own failure; the throw is caught by the
+      // nearest ancestor frame, exactly as above. The wording matches the
+      // host's assertNever so a caller sees the same failure.
+      throw new Error('unreachable variant in JsonSchemaType: ' + (JSON.stringify(nodeType) ?? String(nodeType)))
   }
 }
 
