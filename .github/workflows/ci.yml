@@ -19,6 +19,11 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run test:fixture
+      - name: real host contract (optional)
+        if: ${{ vars.DSH_TOOLS_ENTRY != '' }}
+        env:
+          DSH_TOOLS_ENTRY: ${{ vars.DSH_TOOLS_ENTRY }}
+        run: npm run test:host
       - run: npm run smoke
       - run: npm run build
       - run: git diff --exit-code -- client.js
@@ -33,4 +38,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run test:fixture
+      - name: real host contract (optional)
+        if: ${{ vars.DSH_TOOLS_ENTRY != '' }}
+        env:
+          DSH_TOOLS_ENTRY: ${{ vars.DSH_TOOLS_ENTRY }}
+        run: npm run test:host
       - run: node --test test/contract.test.mjs

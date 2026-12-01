@@ -612,10 +612,9 @@ export function publicRequest(request, store = null) {
     params: publicParams(request.params, extraSensitive),
     variables: publicVariables(request.variables),
     headers: redactHeaders(request.headers, extraSensitive),
-    assertions: publicAssertions(request.assertions, extraSensitive),
   }
   if (store !== null) publicValue.stats = requestStats(store, request.id)
-  return publicValue
+  return attachPublicAssertions(publicValue, request.assertions, extraSensitive)
 }
 
 function publicAssertion(assertion, extraSensitive) {
@@ -635,6 +634,16 @@ export function publicAssertions(value, extraSensitive) {
   if (Array.isArray(value.results)) {
     out.results = value.results.map((item) => publicAssertion(item, extraSensitive))
   }
+  return out
+}
+
+// Public projections must not carry assertions: null. The output schema for
+// assertion fields is an object, and an explicit null would fail the host's
+// schema check just like an explicit undefined used to.
+function attachPublicAssertions(out, source, extraSensitive) {
+  const assertions = publicAssertions(source, extraSensitive)
+  if (assertions === undefined || assertions === null) delete out.assertions
+  else out.assertions = assertions
   return out
 }
 
@@ -764,9 +773,9 @@ export function publicHistory(entry, store = null) {
               value: entry.request.auth.value ? '***' : '',
             }
           : entry.request.auth,
-        assertions: publicAssertions(entry.request.assertions, extraSensitive),
       }
     : entry.request
+  if (isObject(request)) attachPublicAssertions(request, entry.request.assertions, extraSensitive)
   const response = isObject(entry.response)
     ? {
         ...entry.response,
@@ -780,12 +789,11 @@ export function publicHistory(entry, store = null) {
   // template scan replay/promote use, so the UI agrees with their 409 behavior.
   const masked = entry.masked === true
     || (entry.masked === undefined && JSON.stringify(entry.request || {}).includes('***'))
-  return {
+  return attachPublicAssertions({
     ...entry,
     url: redactUrlTemplate(entry.url, extraSensitive),
     request,
     response,
-    assertions: publicAssertions(entry.assertions, extraSensitive),
     error: publicHistoryError(
       entry.error,
       extraSensitive,
@@ -793,7 +801,7 @@ export function publicHistory(entry, store = null) {
       isObject(entry.request) ? entry.request.assertions : [],
     ),
     masked,
-  }
+  }, entry.assertions, extraSensitive)
 }
 
 export function publicFlow(flow, store = null) {
@@ -801,16 +809,15 @@ export function publicFlow(flow, store = null) {
   const extraSensitive = store !== null && flow.projectId ? sensitiveHeadersFor(store, flow.projectId) : []
   return {
     ...flow,
-    steps: (Array.isArray(flow.steps) ? flow.steps : []).map((step) => ({
+    steps: (Array.isArray(flow.steps) ? flow.steps : []).map((step) => attachPublicAssertions({
       ...step,
       variables: Array.isArray(step.variables)
         ? step.variables.map((variable) => (isObject(variable) && variable.secret === true
             ? { ...variable, value: '***', masked: true }
             : { ...variable }))
         : [],
-      assertions: publicAssertions(step.assertions, extraSensitive),
       extract: Array.isArray(step.extract) ? step.extract.map((item) => ({ ...item })) : [],
-    })),
+    }, step.assertions, extraSensitive)),
   }
 }
 
@@ -880,10 +887,7 @@ function publicRunRequest(request, extraSensitive) {
     variables: publicVariables(request.variables),
     headers: redactHeaders(request.headers, extraSensitive),
   }
-  const assertions = publicAssertions(request.assertions, extraSensitive)
-  if (assertions !== undefined && assertions !== null) out.assertions = assertions
-  else delete out.assertions
-  return out
+  return attachPublicAssertions(out, request.assertions, extraSensitive)
 }
 
 export function publicRun(run, store = null) {
@@ -906,10 +910,7 @@ export function publicRun(run, store = null) {
             }
           : step.response,
       }
-      const assertions = publicAssertions(step.assertions, extraSensitive)
-      if (assertions !== undefined && assertions !== null) out.assertions = assertions
-      else delete out.assertions
-      return out
+      return attachPublicAssertions(out, step.assertions, extraSensitive)
     }),
   }
 }
@@ -917,14 +918,13 @@ export function publicRun(run, store = null) {
 export function publicCase(item, store = null) {
   if (!isObject(item)) return item
   const extraSensitive = store !== null && item.projectId ? sensitiveHeadersFor(store, item.projectId) : []
-  return {
+  return attachPublicAssertions({
     ...item,
     variables: Array.isArray(item.variables)
       ? item.variables.map((variable) => (isObject(variable) && variable.secret === true
           ? { ...variable, value: '***', masked: true }
           : { ...variable }))
       : [],
-    assertions: publicAssertions(item.assertions, extraSensitive),
     extract: Array.isArray(item.extract) ? item.extract.map((row) => ({ ...row })) : [],
     rows: (Array.isArray(item.rows) ? item.rows : []).map((row) => ({
       ...row,
@@ -933,7 +933,7 @@ export function publicCase(item, store = null) {
         : { ...variable })),
     })),
     notes: Array.isArray(item.notes) ? item.notes.map((row) => ({ ...row })) : [],
-  }
+  }, item.assertions, extraSensitive)
 }
 
 export function publicSuite(item, store = null) {
@@ -946,16 +946,15 @@ export function publicSuite(item, store = null) {
           ? { ...variable, value: '***', masked: true }
           : { ...variable }))
       : [],
-    steps: (Array.isArray(item.steps) ? item.steps : []).map((step) => ({
+    steps: (Array.isArray(item.steps) ? item.steps : []).map((step) => attachPublicAssertions({
       ...step,
       variables: Array.isArray(step.variables)
         ? step.variables.map((variable) => (isObject(variable) && variable.secret === true
             ? { ...variable, value: '***', masked: true }
             : { ...variable }))
         : [],
-      assertions: publicAssertions(step.assertions, extraSensitive),
       extract: Array.isArray(step.extract) ? step.extract.map((row) => ({ ...row })) : [],
-    })),
+    }, step.assertions, extraSensitive)),
     notes: Array.isArray(item.notes) ? item.notes.map((row) => ({ ...row })) : [],
   }
 }

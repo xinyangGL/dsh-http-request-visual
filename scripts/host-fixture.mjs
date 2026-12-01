@@ -6,15 +6,16 @@
 // Usage: node scripts/host-fixture.mjs
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const fixturePath = fileURLToPath(new URL('../test/fixtures/dsh-schema-contract.json', import.meta.url))
 const fixture = JSON.parse(fs.readFileSync(fixturePath, 'utf8'))
+const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 
-fs.mkdirSync(os.tmpdir(), { recursive: true })
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-http-visual-fixture-'))
+// Keep scratch space beside the checkout instead of requiring a writable OS
+// temp directory (sandboxed CI environments frequently deny mkdtemp).
+const root = path.join(repoRoot, '.tmp-host-fixture-' + process.pid)
 process.env.DSH_HTTP_VISUAL_DIR = path.join(root, 'data')
 process.env.DSH_HOME = path.join(root, 'home')
 

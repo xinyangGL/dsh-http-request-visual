@@ -1,3 +1,11 @@
+## 0.14.29（已发布）
+
+- [x] 七个公开投影统一抑制 null 断言，store 与工具结果不再出现 `assertions:null`/`assertionFailures:null`
+- [x] 本地镜像对齐宿主边界：跨 realm 对象、稀疏数组与抛错 getter
+- [x] 提交的 `scripts/e2e.mjs` 去掉作者路径，支持 `--keep` 与 repo-local 工作目录，host 计数读 `health.store`，递归扫描 null 断言（48 项）
+- [x] 安装包内 `npm test` 可运行；夹具脚本不再依赖 OS temp；双平台 CI 跑 `test:fixture`，仓库变量可启用真实宿主校验
+- [x] 契约 27 个、全量 214（自动 215）；bundle `c8c1c2cf…`；真实 E2E 48 项；`docs/e2e/0.14.29.json`
+
 ## 0.14.28（已发布）
 
 - [x] 本地 schema 镜像逐字对齐真实宿主：required/enum/const/注解/循环引用与错位约束

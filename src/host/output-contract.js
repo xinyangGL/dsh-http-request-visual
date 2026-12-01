@@ -24,24 +24,61 @@ export class OutputContractError extends Error {
   }
 }
 
-function isPlainObject(value) {
-  if (value === null || typeof value !== 'object') return false
-  const proto = Object.getPrototypeOf(value)
-  return proto === Object.prototype || proto === null
-}
-
-function isPlainJsonRecord(value) {
-  if (!isPlainObject(value)) return false
+function hasIntrinsicConstructor(prototype, name) {
+  const descriptor = Object.getOwnPropertyDescriptor(prototype, 'constructor')
+  const constructor = descriptor?.value
+  if (typeof constructor !== 'function') return false
   try {
-    return Reflect.ownKeys(value).every((key) => typeof key === 'string' && Object.prototype.propertyIsEnumerable.call(value, key))
+    return constructor.name === name
+      && constructor.prototype === prototype
+      && Function.prototype.toString.call(constructor) === 'function ' + name + '() { [native code] }'
   } catch {
     return false
   }
 }
 
-function isDenseArray(value) {
+function isIntrinsicObjectPrototype(value) {
+  try {
+    return Object.getPrototypeOf(value) === null && hasIntrinsicConstructor(value, 'Object')
+  } catch {
+    return false
+  }
+}
+
+// Realm-agnostic plain record, matching @deepseek-ai/dsh-tools. Accepting only
+// this realm's Object.prototype would reject a cross-realm record that the host
+// considers plain JSON.
+function isPlainJsonRecord(value) {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  try {
+    const prototype = Object.getPrototypeOf(value)
+    return prototype === null
+      || (typeof prototype === 'object' && isIntrinsicObjectPrototype(prototype))
+  } catch {
+    return false
+  }
+}
+
+function hasOnlyEnumerableStringKeys(value) {
+  try {
+    return Reflect.ownKeys(value)
+      .every((key) => typeof key === 'string' && Object.prototype.propertyIsEnumerable.call(value, key))
+  } catch {
+    return false
+  }
+}
+
+function isJsonSchemaRecord(value) {
+  return isPlainJsonRecord(value) && hasOnlyEnumerableStringKeys(value)
+}
+
+function isPlainJsonArray(value) {
   if (!Array.isArray(value)) return false
   try {
+    const prototype = Object.getPrototypeOf(value)
+    if (!Array.isArray(prototype) || !hasIntrinsicConstructor(prototype, 'Array')) return false
+    const objectPrototype = Object.getPrototypeOf(prototype)
+    if (typeof objectPrototype !== 'object' || objectPrototype === null || !isIntrinsicObjectPrototype(objectPrototype)) return false
     if (Reflect.ownKeys(value).length !== value.length + 1) return false
     for (let index = 0; index < value.length; index += 1) {
       if (!Object.hasOwn(value, index)) return false
@@ -50,6 +87,10 @@ function isDenseArray(value) {
   } catch {
     return false
   }
+}
+
+function isDenseArray(value) {
+  return isPlainJsonArray(value)
 }
 
 function isJsonNumber(value) {
@@ -64,7 +105,7 @@ function isJsonValue(value, seen = new Set()) {
   seen.add(value)
   let ok = false
   if (Array.isArray(value)) {
-    ok = isDenseArray(value) && value.every((entry) => isJsonValue(entry, seen))
+    ok = isPlainJsonArray(value) && value.every((entry) => isJsonValue(entry, seen))
   } else if (isPlainJsonRecord(value)) {
     ok = Object.keys(value).every((key) => isJsonValue(value[key], seen))
   }
@@ -132,7 +173,7 @@ export function sanitizeOutput(value, options = {}) {
         const child = visit(input[index], path + '[' + index + ']')
         out.push(child === undefined ? null : child)
       }
-    } else if (isPlainObject(input)) {
+    } else if (isPlainJsonRecord(input)) {
       out = {}
       for (const key of Object.keys(input)) {
         const childPath = pathKey(path, key)
@@ -217,6 +258,16 @@ function checkScalarValue(node, value, path) {
 }
 
 function validateValue(value, node, path) {
+  try {
+    return validateValueNode(value, node, path)
+  } catch {
+    // The host contains any exception raised while walking one valid schema
+    // node and reports a lossless-value violation at that node's path.
+    return ['"' + diagnosticPath(path) + '" must be a lossless JSON value']
+  }
+}
+
+function validateValueNode(value, node, path) {
   if (!isPlainJsonRecord(node)) return ['"' + diagnosticPath(path) + '" must be a lossless JSON value']
 
   const nodeType = Object.hasOwn(node, 'type') ? node.type : undefined
@@ -266,7 +317,11 @@ function validateValue(value, node, path) {
       const violations = []
       if (Object.hasOwn(node, 'items')) {
         const items = node.items
+        // The host builds item frames with Array.prototype.flatMap, which skips
+        // holes. A sparse array is therefore reported by the final density
+        // check, not as an item-type error at a hole.
         for (let index = 0; index < value.length; index += 1) {
+          if (!Object.hasOwn(value, index)) continue
           violations.push(...validateValue(value[index], items, path + '[' + index + ']'))
         }
       }
@@ -302,7 +357,7 @@ export function validateOutput(value, schema) {
 }
 
 function assertSchemaNode(node, path, violations, seen) {
-  if (!isPlainJsonRecord(node)) {
+  if (!isJsonSchemaRecord(node)) {
     violations.push(path + ' must be a schema object')
     return
   }
@@ -315,7 +370,11 @@ function assertSchemaNode(node, path, violations, seen) {
   for (const key of Object.keys(node)) {
     if (CONSTRAINT_KEYWORDS.has(key)) continue
     if (ANNOTATION_KEYWORDS.has(key)) {
-      if (!isJsonValue(node[key])) violations.push(path + '.' + key + ' annotation must be lossless JSON data')
+      try {
+        if (!isJsonValue(node[key])) violations.push(path + '.' + key + ' annotation must be lossless JSON data')
+      } catch {
+        violations.push(path + '.' + key + ' annotation must be lossless JSON data')
+      }
       continue
     }
     violations.push(path + '.' + key + ' is not a supported keyword (subset: type/oneOf/properties/required/additionalProperties/items/enum/const + annotations)')
@@ -384,7 +443,7 @@ function assertSchemaNode(node, path, violations, seen) {
   if (type === 'object') {
     const properties = Object.hasOwn(node, 'properties') ? node.properties : undefined
     if (Object.hasOwn(node, 'properties')) {
-      if (!isPlainJsonRecord(properties)) {
+      if (!isJsonSchemaRecord(properties)) {
         violations.push(path + '.properties must be an object of schemas')
       } else {
         for (const [key, child] of Object.entries(properties)) {
@@ -397,7 +456,7 @@ function assertSchemaNode(node, path, violations, seen) {
       if (!isDenseArray(required) || required.some((entry) => typeof entry !== 'string')) {
         violations.push(path + '.required must be an array of strings')
       } else {
-        const declared = isPlainJsonRecord(properties) ? properties : {}
+        const declared = isJsonSchemaRecord(properties) ? properties : {}
         for (const key of required) {
           if (!Object.hasOwn(declared, key)) violations.push(path + '.required names "' + key + '" which is not in properties')
         }

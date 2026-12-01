@@ -11,20 +11,19 @@
 //   DSH_TOOLS_ENTRY=<path-to>/@deepseek-ai/dsh-tools/lib/index.js node scripts/host-contract.mjs --check
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const fixtureUrl = new URL('../test/fixtures/dsh-schema-contract.json', import.meta.url)
+const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 let root = null
 
 function ensureRoot() {
   if (root !== null) return root
-  fs.mkdirSync(os.tmpdir(), { recursive: true })
-  root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-http-visual-host-'))
+  // Repo-local scratch avoids depending on a writable OS temp directory.
+  root = path.join(repoRoot, '.tmp-host-contract-' + process.pid)
   process.env.DSH_HTTP_VISUAL_DIR = path.join(root, 'data')
   process.env.DSH_HOME = path.join(root, 'home')
-  fs.mkdirSync(path.join(root, 'workspace'), { recursive: true })
   return root
 }
 

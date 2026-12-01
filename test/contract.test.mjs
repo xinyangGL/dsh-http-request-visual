@@ -2,11 +2,14 @@ import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
+import vm from 'node:vm'
+import { fileURLToPath } from 'node:url'
 
-fs.mkdirSync(os.tmpdir(), { recursive: true })
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-http-visual-contract-'))
+const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
+const root = path.join(repoRoot, '.tmp-contract-' + process.pid)
+fs.rmSync(root, { recursive: true, force: true })
+fs.mkdirSync(root, { recursive: true })
 process.env.DSH_HTTP_VISUAL_DIR = path.join(root, 'data')
 process.env.DSH_HOME = path.join(root, 'home')
 process.env.DSH_HTTP_VISUAL_STRICT_OUTPUT = '1'
@@ -28,6 +31,7 @@ const targetBase = 'http://127.0.0.1:' + target.address().port
 const hostFixture = JSON.parse(fs.readFileSync(new URL('./fixtures/dsh-schema-contract.json', import.meta.url), 'utf8'))
 const mod = await import('../src/host/index.js')
 const contract = await import('../src/host/output-contract.js')
+const store = await import('../src/host/store.js')
 const tools = new Map()
 const ctx = {
   effect(fn) {
@@ -377,6 +381,64 @@ test('validateOutput enforces scalar enum and const', () => {
   assert.deepEqual(contract.validateOutput('c', { type: 'string', enum: ['a', 'b'] }), ['"arguments" must be one of ["a","b"]'])
   assert.deepEqual(contract.validateOutput(1.5, { type: 'integer' }), ['"arguments" must be an integer'])
   assert.deepEqual(contract.validateOutput(-0, { type: 'number' }), ['"arguments" must be a finite JSON number'])
+})
+
+test('local mirror handles sparse arrays, cross-realm records, and throwing getters', () => {
+  const sparse = new Array(2)
+  sparse[1] = 'x'
+  assert.deepEqual(
+    contract.validateOutput(sparse, { type: 'array', items: { type: 'string' } }),
+    ['"arguments" must be a dense lossless JSON array'],
+  )
+  const foreign = vm.runInNewContext('({ a: 1 })')
+  assert.deepEqual(
+    contract.validateOutput(foreign, {
+      type: 'object',
+      properties: { a: { type: 'number' } },
+      required: ['a'],
+      additionalProperties: false,
+    }),
+    [],
+  )
+  const throwing = {}
+  Object.defineProperty(throwing, 'a', {
+    enumerable: true,
+    get() {
+      throw new Error('getter exploded')
+    },
+  })
+  assert.deepEqual(
+    contract.validateOutput(throwing, { type: 'object', additionalProperties: true }),
+    ['"arguments" must be a lossless JSON value'],
+  )
+})
+
+test('store projections omit null assertions at every level', () => {
+  const values = [
+    store.publicRequest({ id: 'r', name: 'n', method: 'GET', url: 'http://example.test', assertions: null }),
+    store.publicHistory({
+      id: 'h',
+      projectId: 'p',
+      request: { method: 'GET', url: 'http://example.test', assertions: null },
+      response: { status: 200 },
+      assertions: null,
+    }),
+    store.publicFlow({ id: 'f', name: 'n', steps: [{ id: 's', assertions: null }] }),
+    store.publicRun({ id: 'run', flowId: 'f', steps: [{ id: 's', status: 'passed', assertions: null }] }),
+    store.publicCase({ id: 'c', name: 'n', assertions: null }),
+    store.publicSuite({ id: 's', name: 'n', steps: [{ caseId: 'c', assertions: null }] }),
+  ]
+  function scan(value, at) {
+    if (Array.isArray(value)) {
+      value.forEach((item, index) => scan(item, at + '[' + index + ']'))
+      return
+    }
+    if (value === null || typeof value !== 'object') return
+    assert.notEqual(value.assertions, null, at + '.assertions')
+    assert.notEqual(value.assertionFailures, null, at + '.assertionFailures')
+    for (const name of Object.keys(value)) scan(value[name], at + '.' + name)
+  }
+  values.forEach((value, index) => scan(value, 'value[' + index + ']'))
 })
 
 test('local schema mirror agrees with the recorded DSH host contract', () => {

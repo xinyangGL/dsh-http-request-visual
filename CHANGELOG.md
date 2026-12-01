@@ -1,3 +1,10 @@
+## 0.14.29 - 2026-12-01
+
+- 公开投影统一清理 null 断言：`publicRequest`、`publicHistory`、`publicFlow`、`publicRunRequest`、`publicRun`、`publicCase`、`publicSuite` 在断言不存在时删除 `assertions`，store 与工具结果不再出现 `assertions:null`/`assertionFailures:null`。
+- 本地输出契约镜像补齐宿主边界：跨 realm 普通对象按 object 处理；稀疏数组先跳过空洞再按宿主文案报 `must be a dense lossless JSON array`；抛错 getter 归为 `must be a lossless JSON value`，不再误抛内部异常。
+- `scripts/e2e.mjs` 可移植：`DSH_BIN`/`DSH_TOOLS_ENTRY` 或参数覆盖，默认 repo-local 工作目录，`--keep` 生效，host 计数改读 `health.store`，递归扫描 raw store 的 null 断言，并新增 flow save/step 检查（48 项）。
+- 安装包内可运行测试：`test/` 与 `build.mjs` 随包发布；宿主夹具脚本改用 repo-local 临时目录，不再依赖可写的 OS temp；CI 两个平台都执行 `test:fixture`，配置 `DSH_TOOLS_ENTRY` 后额外跑真实宿主校验。
+- 契约测试 27 个（新增稀疏数组、跨 realm、抛错 getter、公开投影 null），全量 214 用例（自动发现 215）；bundle 269861 bytes / sha256 `c8c1c2cf16cb40bb7c59ec7146d98242e904fc7dff1d171b22e3b5d79ae53708`；`docs/e2e/0.14.29.json` 48 项检查。
 ## 0.14.28 - 2026-12-01
 
 - 本地输出契约镜像重写为与 `@deepseek-ai/dsh-tools` 0.2.2-rc.5 逐字一致：`required`、`enum`、`const`、`description`/`title`/`default`/`examples` 注解、循环引用与错位 `properties`/`items` 全部按宿主规则和文案拒绝。

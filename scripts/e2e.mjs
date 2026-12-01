@@ -27,10 +27,6 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const pkg = JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf8'))
 const version = pkg.version
 const node = process.execPath
-const dshBin = process.env.DSH_BIN || 'C:/Users/吴礼凯/AppData/Local/Volta/tools/image/packages/@deepseek-ai/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js'
-const defaultTools = path.join(path.dirname(dshBin), '..', 'node_modules', '@deepseek-ai', 'dsh-tools', 'lib', 'index.js')
-const hostToolsEntry = process.env.DSH_TOOLS_ENTRY || defaultTools
-const dshHome = process.env.DSH_HOME || path.join(os.homedir(), '.dsh')
 const args = process.argv.slice(2)
 
 function arg(name, fallback) {
@@ -38,8 +34,27 @@ function arg(name, fallback) {
   return index === -1 ? fallback : args[index + 1]
 }
 
+// No author-specific path is baked in. Point DSH_BIN (or --dsh-bin) at the
+// installed DSH lib/bin.js; DSH_TOOLS_ENTRY defaults to the sibling package.
+const dshBin = process.env.DSH_BIN || arg('--dsh-bin', '')
+const defaultTools = dshBin
+  ? path.join(path.dirname(dshBin), '..', 'node_modules', '@deepseek-ai', 'dsh-tools', 'lib', 'index.js')
+  : ''
+const hostToolsEntry = process.env.DSH_TOOLS_ENTRY || defaultTools
+const dshHome = process.env.DSH_HOME || path.join(os.homedir(), '.dsh')
+const keep = args.includes('--keep')
+
+if (dshBin === '') {
+  console.error('DSH_BIN must point at the installed @deepseek-ai/dsh/lib/bin.js (or pass --dsh-bin)')
+  process.exit(2)
+}
+if (hostToolsEntry === '') {
+  console.error('DSH_TOOLS_ENTRY must point at @deepseek-ai/dsh-tools/lib/index.js')
+  process.exit(2)
+}
+
 const port = Number(arg('--port', process.env.E2E_PORT || '61028'))
-const work = path.resolve(arg('--work', path.join('C:/workspace', '.tmp-e2e-' + version)))
+const work = path.resolve(arg('--work', path.join(repo, '.tmp-e2e-' + version)))
 const dataDir = path.join(work, 'data')
 const toolData = path.join(work, 'tool-data')
 const workspace = path.join(work, 'workspace')
@@ -52,6 +67,7 @@ for (const dir of [dataDir, toolData, workspace, toolWorkspace, toolHome]) {
   fs.rmSync(dir, { recursive: true, force: true })
   fs.mkdirSync(dir, { recursive: true })
 }
+if (keep) console.log('keep: ' + work)
 
 const emptyStore = {
   schemaVersion: 6,
@@ -156,13 +172,22 @@ try {
   check('healthVersion', health.version, version)
   check('clientBuilt', health.clientBuilt, true)
   check('hostRevision', health.revision, 0)
-  evidence.host = { version: health.version, baseUrl, profile: 'http-visual-e2e', storeBytes: health.storeBytes }
+  evidence.host = {
+    version: health.version,
+    baseUrl,
+    profile: 'http-visual-e2e',
+    revision: health.revision,
+    storeBytes: health.store?.bytes,
+    projects: health.store?.projects,
+    history: health.store?.history,
+  }
 
   const boot = await api('/api/dsh-http-visual/bootstrap?ensure=1&cwd=' + encodeURIComponent(workspace))
   check('bootstrapStatus', boot.status, 200)
   const project = boot.body.ensured.project
   check('projectCreated', typeof project.id, 'string')
   evidence.projectId = project.id
+  evidence.demo = { projectId: project.id, targetBaseUrl: targetBase, workspace }
 
   const httpSend = await api('/api/dsh-http-visual/send', {
     method: 'POST',
@@ -199,6 +224,10 @@ try {
   const finalHealth = await api('/api/dsh-http-visual/health')
   check('finalRevision', finalHealth.body.revision >= 1, true)
   evidence.finalRevision = finalHealth.body.revision
+  evidence.host.finalRevision = finalHealth.body.revision
+  evidence.host.storeBytes = finalHealth.body.store?.bytes
+  evidence.host.projects = finalHealth.body.store?.projects
+  evidence.host.history = finalHealth.body.store?.history
 
   process.env.DSH_HTTP_VISUAL_DIR = toolData
   process.env.DSH_HOME = toolHome
@@ -233,7 +262,8 @@ try {
   contract.assertSupportedOutputSchema(tools.get('http_visual_send').output.schema)
   const toolSchemaErrors = hostSchema.validateJsonSchemaValue(tools.get('http_visual_send').output.schema, toolSend, '')
   check('toolDefaultOk', toolSend.ok, true)
-  check('toolDefaultObjectAssertions', Object.hasOwn(toolSend.request || {}, 'assertions'), false)
+  check('toolDefaultRequestObject', toolSend.result?.request !== null && typeof toolSend.result?.request === 'object', true)
+  check('toolDefaultObjectAssertions', Object.hasOwn(toolSend.result?.request || {}, 'assertions'), false)
   check('toolDefaultSchemaErrors', toolSchemaErrors.length, 0)
   check('toolDefaultHistoryId', typeof toolSend.historyId, 'string')
   evidence.toolProjectId = toolSend.project?.id
@@ -284,6 +314,7 @@ try {
   }, exec)
   contract.assertLossless(flowSave)
   check('flowSaveId', typeof flowSave.flow?.id, 'string')
+  check('flowSaveSteps', Array.isArray(flowSave.flow?.steps) && flowSave.flow.steps.length === 2, true)
   const flowRun = await tools.get('http_visual_flow').execute({ action: 'run', project: toolWorkspace, flow: flowSave.flow.id, verbosity: 'summary' }, exec)
   contract.assertLossless(flowRun)
   const flowSchemaErrors = hostSchema.validateJsonSchemaValue(tools.get('http_visual_flow').output.schema, flowRun, '')
@@ -294,8 +325,25 @@ try {
   evidence.flowRunId = flowRun.run?.id
 
   const toolStore = fs.readFileSync(path.join(toolData, 'store.json'), 'utf8')
-  check('storeHasNoNullAssertions', /"assertions"\s*:\s*null/.test(toolStore), false)
-  check('storeHasNoNullAssertionFailures', /"assertionFailures"\s*:\s*null/.test(toolStore), false)
+  const storedValue = JSON.parse(toolStore)
+  function findNullKey(value, key, at = '$') {
+    if (Array.isArray(value)) {
+      for (let index = 0; index < value.length; index += 1) {
+        const hit = findNullKey(value[index], key, at + '[' + index + ']')
+        if (hit !== null) return hit
+      }
+      return null
+    }
+    if (value === null || typeof value !== 'object') return null
+    if (Object.hasOwn(value, key) && value[key] === null) return at + '.' + key
+    for (const name of Object.keys(value)) {
+      const hit = findNullKey(value[name], key, at + '.' + name)
+      if (hit !== null) return hit
+    }
+    return null
+  }
+  check('storeHasNoNullAssertions', findNullKey(storedValue, 'assertions'), null)
+  check('storeHasNoNullAssertionFailures', findNullKey(storedValue, 'assertionFailures'), null)
 
   const allTrue = Object.values(checks).every(Boolean)
   evidence.finalStoreBytes = (await api('/api/dsh-http-visual/health')).body.storeBytes
@@ -306,9 +354,16 @@ try {
     baseUrl,
     dataDir,
     toolData,
+    host: evidence.host,
+    demo: evidence.demo,
     checks,
     checkCount: Object.keys(checks).length,
     evidence,
+    reproduction: [
+      'npm run test:fixture',
+      'DSH_BIN=<dsh/lib/bin.js> node scripts/e2e.mjs',
+      'node scripts/host-contract.mjs --check (DSH_TOOLS_ENTRY set)',
+    ],
     bundle: {
       bytes: fs.statSync(path.join(repo, 'client.js')).size,
       sha256: createHash('sha256').update(fs.readFileSync(path.join(repo, 'client.js'))).digest('hex'),
@@ -325,5 +380,6 @@ try {
   }
   target.closeAllConnections()
   target.close()
+  if (!keep) fs.rmSync(work, { recursive: true, force: true })
 }
 process.exit(exitCode)
