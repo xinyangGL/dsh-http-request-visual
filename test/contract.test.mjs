@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
+fs.mkdirSync(os.tmpdir(), { recursive: true })
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-http-visual-contract-'))
 process.env.DSH_HTTP_VISUAL_DIR = path.join(root, 'data')
 process.env.DSH_HOME = path.join(root, 'home')
@@ -95,10 +96,11 @@ test('validateOutput reports missing required, wrong type and extra keys', () =>
     properties: { ok: { type: 'boolean' }, summary: { type: 'string' } },
   }
   const errors = contract.validateOutput({ ok: 'yes', extra: 1 }, schema)
-  assert.equal(errors.length, 3)
-  assert.ok(errors.some((error) => error.path === '$.ok' && /boolean/.test(error.message)))
-  assert.ok(errors.some((error) => error.path === '$.summary' && /required/.test(error.message)))
-  assert.ok(errors.some((error) => error.path === '$.extra' && /not declared/.test(error.message)))
+  assert.deepEqual(errors, [
+    'missing required property "summary"',
+    '"ok" must be a boolean',
+    '"extra" is not a declared property (additionalProperties: false)',
+  ])
 })
 
 test('send success default projection is lossless and schema valid', async () => {
@@ -322,8 +324,7 @@ test('validateOutput supports exactly-one nullable oneOf', () => {
   assert.deepEqual(contract.validateOutput({ callId: 'c_1' }, schema), [])
   assert.deepEqual(contract.validateOutput({ callId: null }, schema), [])
   const errors = contract.validateOutput({ callId: 42 }, schema)
-  assert.equal(errors.length, 1)
-  assert.match(errors[0].message, /oneOf/)
+  assert.deepEqual(errors, ['"callId" must match exactly one oneOf branch (matched 0)'])
   assert.equal(contract.validateOutput({}, { oneOf: [{ type: 'object' }, { type: 'object' }] }).length, 1)
 })
 
@@ -341,38 +342,41 @@ test('all tool output schemas are in the enforced subset and nullable fields are
   }
 })
 
-test('schema mirror rejects constructs the DSH host rejects', () => {
+test('schema mirror rejects constructs the DSH host rejects with host wording', () => {
+  const cases = [
+    [{ oneOf: [{ type: 'object' }] }, 'unsupported JSON schema: schema.oneOf must be an array of at least two schemas'],
+    [{ type: 'object', oneOf: [{ type: 'string' }, { type: 'null' }] }, 'unsupported JSON schema: schema cannot declare both type and oneOf'],
+    [{ type: 'array', properties: {}, items: { type: 'string' } }, 'unsupported JSON schema: schema.properties is not supported on type "array"'],
+    [{ type: 'object', additionalProperties: true, items: { type: 'string' } }, 'unsupported JSON schema: schema.items is not supported on type "object"'],
+    [{ properties: { a: { type: 'string' } } }, 'unsupported JSON schema: schema.properties requires type or oneOf'],
+    [{ type: 'object', additionalProperties: true, properties: { a: { type: ['string', 'null'] } } }, 'unsupported JSON schema: schema.properties.a.type must be a single type string (type arrays are not supported)'],
+  ]
+  for (const [schema, message] of cases) {
+    assert.throws(() => contract.assertSupportedOutputSchema(schema), (error) => {
+      assert.equal(error.message, message)
+      return true
+    })
+  }
   assert.throws(
-    () => contract.assertSupportedOutputSchema({ oneOf: [{ type: 'object' }] }),
-    /at least two schemas/,
+    () => contract.assertSupportedOutputSchema({ type: 'object', required: ['x'], properties: {} }),
+    /schema.required names "x" which is not in properties/,
   )
   assert.throws(
-    () => contract.assertSupportedOutputSchema({ type: 'object', oneOf: [{ type: 'string' }, { type: 'null' }] }),
-    /both type and oneOf|beside oneOf/,
+    () => contract.assertSupportedOutputSchema({ type: 'string', default: undefined }),
+    /schema.default annotation must be lossless JSON data/,
   )
-  assert.throws(
-    () => contract.assertSupportedOutputSchema({ type: 'array', properties: {}, items: { type: 'string' } }),
-    /only supported when type is object/,
-  )
-  assert.throws(
-    () => contract.assertSupportedOutputSchema({ type: 'object', additionalProperties: true, items: { type: 'string' } }),
-    /only supported when type is array/,
-  )
-  assert.throws(
-    () => contract.assertSupportedOutputSchema({ properties: { a: { type: 'string' } } }),
-    /must declare type or oneOf/,
-  )
-  assert.throws(
-    () => contract.assertSupportedOutputSchema({ type: 'object', additionalProperties: true, properties: { a: { type: ['string', 'null'] } } }),
-    /type must be one of/,
-  )
+  const circular = { type: 'object' }
+  circular.properties = { self: circular }
+  assert.throws(() => contract.assertSupportedOutputSchema(circular), /circular/)
 })
 
-test('validateOutput enforces const and deep equality', () => {
+test('validateOutput enforces scalar enum and const', () => {
   assert.deepEqual(contract.validateOutput('a', { type: 'string', const: 'a' }), [])
-  assert.equal(contract.validateOutput('b', { type: 'string', const: 'a' }).length, 1)
-  assert.deepEqual(contract.validateOutput({ a: [1, 2] }, { type: 'object', properties: { a: { type: 'array', items: { type: 'number' }, const: [1, 2] } } }), [])
-  assert.equal(contract.validateOutput({ a: [2, 1] }, { type: 'object', properties: { a: { type: 'array', items: { type: 'number' }, const: [1, 2] } } }).length, 1)
+  assert.deepEqual(contract.validateOutput('b', { type: 'string', const: 'a' }), ['"arguments" must be "a"'])
+  assert.deepEqual(contract.validateOutput('b', { type: 'string', enum: ['a', 'b'] }), [])
+  assert.deepEqual(contract.validateOutput('c', { type: 'string', enum: ['a', 'b'] }), ['"arguments" must be one of ["a","b"]'])
+  assert.deepEqual(contract.validateOutput(1.5, { type: 'integer' }), ['"arguments" must be an integer'])
+  assert.deepEqual(contract.validateOutput(-0, { type: 'number' }), ['"arguments" must be a finite JSON number'])
 })
 
 test('local schema mirror agrees with the recorded DSH host contract', () => {
@@ -382,10 +386,13 @@ test('local schema mirror agrees with the recorded DSH host contract', () => {
     contract.assertSupportedOutputSchema(tools.get(name).output.schema)
   }
   for (const item of hostFixture.invalidSchemas) {
-    assert.throws(() => contract.assertSupportedOutputSchema(item.schema), item.name)
+    assert.throws(() => contract.assertSupportedOutputSchema(item.schema), (error) => {
+      assert.equal(error.message, item.hostError, item.name)
+      return true
+    })
   }
   for (const item of hostFixture.values) {
-    const errors = contract.validateOutput(item.value, tools.get(item.tool).output.schema)
-    assert.equal(errors.length === 0, item.hostErrors.length === 0, item.name)
+    const schema = item.schema ?? tools.get(item.tool).output.schema
+    assert.deepEqual(contract.validateOutput(item.value, schema), item.hostErrors, item.name)
   }
 })

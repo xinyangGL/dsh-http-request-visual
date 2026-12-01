@@ -2,8 +2,9 @@
 //
 // The plugin ships output schemas; the DSH host rejects schemas outside its
 // supported JSON-Schema subset before a tool is registered. Keep a recorded
-// fixture so CI can check the local mirror without a DSH installation, and run
-// this script with a real host to refresh or verify the fixture.
+// fixture so CI can check the local mirror without a DSH installation
+// (scripts/host-fixture.mjs), and run this script with a real host to refresh
+// or verify the fixture.
 //
 // Usage:
 //   DSH_TOOLS_ENTRY=<path-to>/@deepseek-ai/dsh-tools/lib/index.js node scripts/host-contract.mjs --write
@@ -15,10 +16,17 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const fixtureUrl = new URL('../test/fixtures/dsh-schema-contract.json', import.meta.url)
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-http-visual-host-'))
-process.env.DSH_HTTP_VISUAL_DIR = path.join(root, 'data')
-process.env.DSH_HOME = path.join(root, 'home')
-fs.mkdirSync(path.join(root, 'workspace'), { recursive: true })
+let root = null
+
+function ensureRoot() {
+  if (root !== null) return root
+  fs.mkdirSync(os.tmpdir(), { recursive: true })
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-http-visual-host-'))
+  process.env.DSH_HTTP_VISUAL_DIR = path.join(root, 'data')
+  process.env.DSH_HOME = path.join(root, 'home')
+  fs.mkdirSync(path.join(root, 'workspace'), { recursive: true })
+  return root
+}
 
 const invalidSchemas = [
   {
@@ -49,6 +57,54 @@ const invalidSchemas = [
     name: 'properties without type or oneOf',
     schema: { properties: { a: { type: 'string' } } },
   },
+  {
+    name: 'required names a missing property',
+    schema: { type: 'object', required: ['x'], properties: {} },
+  },
+  {
+    name: 'empty scalar enum',
+    schema: { type: 'string', enum: [] },
+  },
+  {
+    name: 'const of the wrong scalar type',
+    schema: { type: 'string', const: 1 },
+  },
+  {
+    name: 'const outside enum',
+    schema: { type: 'string', enum: ['a', 'b'], const: 'c' },
+  },
+  {
+    name: 'unknown keyword',
+    schema: { type: 'string', format: 'email' },
+  },
+  {
+    name: 'description is not a string',
+    schema: { type: 'string', description: 1 },
+  },
+  {
+    name: 'additionalProperties is not a boolean',
+    schema: { type: 'object', additionalProperties: 'yes' },
+  },
+  {
+    name: 'properties is not an object',
+    schema: { type: 'object', properties: [] },
+  },
+  {
+    name: 'oneOf with a sibling constraint',
+    schema: { oneOf: [{ type: 'string' }, { type: 'null' }], properties: {} },
+  },
+  {
+    name: 'invalid type string',
+    schema: { type: 'map' },
+  },
+  {
+    name: 'required is not an array',
+    schema: { type: 'object', required: 'x' },
+  },
+  {
+    name: 'enum values of wrong scalar type',
+    schema: { type: 'number', enum: ['x'] },
+  },
 ]
 
 const valueCases = [
@@ -60,15 +116,50 @@ const valueCases = [
   { name: 'send missing summary', tool: 'http_visual_send', value: { ok: true } },
   { name: 'send extra key allowed', tool: 'http_visual_send', value: { ok: true, summary: 'ok', extra: 1 } },
   { name: 'send __proto__ own key', tool: 'http_visual_send', value: JSON.parse('{"ok":true,"summary":"ok","__proto__":{"polluted":true}}') },
+  {
+    name: 'nested required property',
+    schema: { type: 'object', additionalProperties: true, properties: { child: { type: 'object', required: ['x'], properties: {} } } },
+    value: { child: {} },
+  },
+  {
+    name: 'additional property rejected',
+    schema: { type: 'object', additionalProperties: false, properties: { a: { type: 'number' } } },
+    value: { a: 1, b: 2 },
+  },
+  {
+    name: 'array item type',
+    schema: { type: 'array', items: { type: 'number' } },
+    value: [1, 'x'],
+  },
+  {
+    name: 'integer item type',
+    schema: { type: 'array', items: { type: 'integer' } },
+    value: [1.5],
+  },
+  {
+    name: 'scalar enum value',
+    schema: { type: 'object', additionalProperties: true, properties: { state: { type: 'string', enum: ['a', 'b'] } } },
+    value: { state: 'c' },
+  },
+  {
+    name: 'scalar const value',
+    schema: { type: 'object', additionalProperties: true, properties: { kind: { type: 'string', const: 'a' } } },
+    value: { kind: 'b' },
+  },
+  {
+    name: 'object root wrong type',
+    schema: { type: 'object', additionalProperties: true },
+    value: 1,
+  },
 ]
 
-function loadHost() {
-  const entry = process.env.DSH_TOOLS_ENTRY
+function loadHost(entry) {
   if (!entry) throw new Error('DSH_TOOLS_ENTRY must point at @deepseek-ai/dsh-tools/lib/index.js')
   return import(pathToFileURL(entry).href)
 }
 
 async function collectTools() {
+  ensureRoot()
   const mod = await import('../src/host/index.js')
   const tools = new Map()
   mod.apply({
@@ -95,6 +186,13 @@ function hostVersion(entry) {
   }
 }
 
+function schemaFor(item, tools) {
+  if (item.schema) return item.schema
+  const tool = tools.get(item.tool)
+  assert.ok(tool, 'missing tool ' + item.tool)
+  return tool.output.schema
+}
+
 async function buildFixture(host, entry, tools) {
   const acceptedSchemas = [...tools.keys()].sort()
   for (const [name, tool] of tools) {
@@ -112,10 +210,14 @@ async function buildFixture(host, entry, tools) {
     return { name: item.name, schema: item.schema, hostError }
   })
   const values = valueCases.map((item) => {
-    const tool = tools.get(item.tool)
-    assert.ok(tool, 'missing tool ' + item.tool)
-    const hostErrors = host.validateJsonSchemaValue(tool.output.schema, item.value, '')
-    return { name: item.name, tool: item.tool, value: item.value, hostErrors }
+    const schema = schemaFor(item, tools)
+    const hostErrors = host.validateJsonSchemaValue(schema, item.value, '')
+    const recorded = { name: item.name }
+    if (item.tool) recorded.tool = item.tool
+    if (item.schema) recorded.schema = item.schema
+    recorded.value = item.value
+    recorded.hostErrors = hostErrors
+    return recorded
   })
   return {
     schemaVersion: 1,
@@ -125,7 +227,7 @@ async function buildFixture(host, entry, tools) {
       version: hostVersion(entry),
       validators: ['assertSupportedJsonSchema', 'validateJsonSchemaValue'],
     },
-    note: 'Recorded from the real DSH host; regenerate with node scripts/host-contract.mjs --write and DSH_TOOLS_ENTRY set.',
+    note: 'Recorded from the real DSH host; regenerate with node scripts/host-contract.mjs --write and DSH_TOOLS_ENTRY set. Replay with node scripts/host-fixture.mjs.',
     acceptedSchemas,
     invalidSchemas: invalid,
     values,
@@ -139,28 +241,44 @@ async function checkFixture(host, fixture, tools) {
     host.assertSupportedJsonSchema(tool.output.schema)
   }
   for (const item of fixture.invalidSchemas) {
-    assert.throws(() => host.assertSupportedJsonSchema(item.schema), item.name)
+    let message = ''
+    try {
+      host.assertSupportedJsonSchema(item.schema)
+    } catch (error) {
+      message = error.message
+    }
+    assert.equal(message, item.hostError, item.name)
   }
   for (const item of fixture.values) {
-    const tool = tools.get(item.tool)
-    assert.ok(tool, 'missing tool ' + item.tool)
-    const errors = host.validateJsonSchemaValue(tool.output.schema, item.value, '')
+    const errors = host.validateJsonSchemaValue(schemaFor(item, tools), item.value, '')
     assert.deepEqual(errors, item.hostErrors, item.name)
   }
   console.log('host contract ok: ' + fixture.acceptedSchemas.length + ' schemas, ' + fixture.invalidSchemas.length + ' invalid schemas, ' + fixture.values.length + ' values')
 }
 
-const hostEntry = process.env.DSH_TOOLS_ENTRY
-const host = await loadHost()
-const tools = await collectTools()
-if (process.argv.includes('--write')) {
-  const fixture = await buildFixture(host, hostEntry, tools)
-  const fixturePath = fileURLToPath(fixtureUrl)
-  fs.mkdirSync(path.dirname(fixturePath), { recursive: true })
-  fs.writeFileSync(fixturePath, JSON.stringify(fixture, null, 2) + '\n')
-  console.log('wrote ' + fixturePath)
-} else {
-  const fixture = JSON.parse(fs.readFileSync(fixtureUrl, 'utf8'))
-  await checkFixture(host, fixture, tools)
+async function main() {
+  const hostEntry = process.env.DSH_TOOLS_ENTRY
+  if (!hostEntry) {
+    console.error('DSH_TOOLS_ENTRY must point at @deepseek-ai/dsh-tools/lib/index.js')
+    process.exitCode = 2
+    return
+  }
+  const host = await loadHost(hostEntry)
+  const tools = await collectTools()
+  if (process.argv.includes('--write')) {
+    const fixture = await buildFixture(host, hostEntry, tools)
+    const fixturePath = fileURLToPath(fixtureUrl)
+    fs.mkdirSync(path.dirname(fixturePath), { recursive: true })
+    fs.writeFileSync(fixturePath, JSON.stringify(fixture, null, 2) + '\n')
+    console.log('wrote ' + fixturePath)
+  } else {
+    const fixture = JSON.parse(fs.readFileSync(fixtureUrl, 'utf8'))
+    await checkFixture(host, fixture, tools)
+  }
 }
-fs.rmSync(root, { recursive: true, force: true })
+
+try {
+  await main()
+} finally {
+  if (root !== null) fs.rmSync(root, { recursive: true, force: true })
+}

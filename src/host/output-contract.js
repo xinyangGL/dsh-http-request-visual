@@ -10,6 +10,10 @@
 // and non-finite numbers into null, and rejects values JSON cannot represent
 // (BigInt, functions, symbols, cycles, class instances). The same invariants
 // are exposed as assertLossless()/validateOutput() for contract tests.
+//
+// validateOutput() and assertSupportedOutputSchema() intentionally mirror
+// @deepseek-ai/dsh-tools' JSON Schema subset and diagnostic strings. The
+// recorded host fixture is compared literally against this mirror.
 
 export class OutputContractError extends Error {
   constructor(message, path) {
@@ -24,6 +28,48 @@ function isPlainObject(value) {
   if (value === null || typeof value !== 'object') return false
   const proto = Object.getPrototypeOf(value)
   return proto === Object.prototype || proto === null
+}
+
+function isPlainJsonRecord(value) {
+  if (!isPlainObject(value)) return false
+  try {
+    return Reflect.ownKeys(value).every((key) => typeof key === 'string' && Object.prototype.propertyIsEnumerable.call(value, key))
+  } catch {
+    return false
+  }
+}
+
+function isDenseArray(value) {
+  if (!Array.isArray(value)) return false
+  try {
+    if (Reflect.ownKeys(value).length !== value.length + 1) return false
+    for (let index = 0; index < value.length; index += 1) {
+      if (!Object.hasOwn(value, index)) return false
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
+function isJsonNumber(value) {
+  return typeof value === 'number' && Number.isFinite(value) && !Object.is(value, -0)
+}
+
+function isJsonValue(value, seen = new Set()) {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true
+  if (typeof value === 'number') return isJsonNumber(value)
+  if (typeof value !== 'object') return false
+  if (seen.has(value)) return false
+  seen.add(value)
+  let ok = false
+  if (Array.isArray(value)) {
+    ok = isDenseArray(value) && value.every((entry) => isJsonValue(entry, seen))
+  } else if (isPlainJsonRecord(value)) {
+    ok = Object.keys(value).every((key) => isJsonValue(value[key], seen))
+  }
+  seen.delete(value)
+  return ok
 }
 
 function describe(value) {
@@ -123,208 +169,277 @@ export function assertLossless(value) {
   return sanitizeOutput(value, { strict: true })
 }
 
-function typeMatches(value, type) {
+const SCHEMA_TYPES = ['object', 'array', 'string', 'number', 'integer', 'boolean', 'null']
+const SCHEMA_TYPE_SET = new Set(SCHEMA_TYPES)
+const CONSTRAINT_KEYWORDS = new Set(['type', 'oneOf', 'properties', 'required', 'additionalProperties', 'items', 'enum', 'const'])
+const ANNOTATION_KEYWORDS = new Set(['description', 'title', 'default', 'examples'])
+const ONE_OF_SIBLING_KEYWORDS = ['properties', 'required', 'additionalProperties', 'items', 'enum', 'const']
+
+function scalarMatches(type, value) {
   switch (type) {
-    case 'object':
-      return value !== null && typeof value === 'object' && !Array.isArray(value)
-    case 'array':
-      return Array.isArray(value)
-    case 'string':
-      return typeof value === 'string'
-    case 'boolean':
-      return typeof value === 'boolean'
-    case 'number':
-      return typeof value === 'number' && Number.isFinite(value)
-    case 'integer':
-      return typeof value === 'number' && Number.isInteger(value)
-    case 'null':
-      return value === null
-    default:
-      return true
+    case 'string': return typeof value === 'string'
+    case 'number': return isJsonNumber(value)
+    case 'integer': return isJsonNumber(value) && Number.isInteger(value)
+    case 'boolean': return typeof value === 'boolean'
+    case 'null': return value === null
+    default: return false
   }
 }
 
-function sameJsonValue(left, right) {
-  if (Object.is(left, right)) return true
-  if (left === null || right === null || typeof left !== 'object' || typeof right !== 'object') return false
-  if (Array.isArray(left) !== Array.isArray(right)) return false
-  if (Array.isArray(left)) {
-    return left.length === right.length && left.every((item, index) => sameJsonValue(item, right[index]))
-  }
-  const leftKeys = Object.keys(left)
-  const rightKeys = Object.keys(right)
-  return leftKeys.length === rightKeys.length && leftKeys.every((key) => Object.hasOwn(right, key) && sameJsonValue(left[key], right[key]))
+function typeMatches(value, type) {
+  if (type === 'object') return isPlainJsonRecord(value)
+  if (type === 'array') return Array.isArray(value)
+  if (type === 'string') return typeof value === 'string'
+  if (type === 'number') return isJsonNumber(value)
+  if (type === 'integer') return isJsonNumber(value) && Number.isInteger(value)
+  if (type === 'boolean') return typeof value === 'boolean'
+  if (type === 'null') return value === null
+  return false
 }
 
-function validateNode(value, schema, path, errors) {
-  if (schema === null || schema === undefined || typeof schema !== 'object') return
-  const hasType = Object.hasOwn(schema, 'type')
-  const hasOneOf = Object.hasOwn(schema, 'oneOf')
-  if (hasType && hasOneOf) {
-    errors.push({ path, message: 'cannot declare both type and oneOf' })
-    return
+function propertyPath(path, key) {
+  return path === '' ? key : path + '.' + key
+}
+
+function diagnosticPath(path) {
+  return path === '' ? 'arguments' : path
+}
+
+function checkScalarValue(node, value, path) {
+  const allowed = Object.hasOwn(node, 'enum') ? node.enum : undefined
+  if (allowed !== undefined && !allowed.includes(value)) {
+    return ['"' + diagnosticPath(path) + '" must be one of ' + JSON.stringify(allowed)]
   }
-  const hasConstraint = ['properties', 'required', 'additionalProperties', 'items', 'enum', 'const'].some((key) => Object.hasOwn(schema, key))
-  if (!hasType && !hasOneOf) {
-    if (hasConstraint) errors.push({ path, message: 'must declare type or oneOf' })
-    return
+  if (Object.hasOwn(node, 'const') && value !== node.const) {
+    return ['"' + diagnosticPath(path) + '" must be ' + JSON.stringify(node.const)]
   }
-  if (Array.isArray(schema.type)) {
-    errors.push({ path, message: 'type must be a single string; use oneOf for unions' })
-    return
+  return []
+}
+
+function validateValue(value, node, path) {
+  if (!isPlainJsonRecord(node)) return ['"' + diagnosticPath(path) + '" must be a lossless JSON value']
+
+  const nodeType = Object.hasOwn(node, 'type') ? node.type : undefined
+  if (nodeType !== undefined && !SCHEMA_TYPE_SET.has(nodeType)) {
+    // The host treats an invalid type as an unconstrained node and only checks
+    // that the value itself is lossless.
+    return isJsonValue(value) ? [] : ['"' + diagnosticPath(path) + '" must be a lossless JSON value']
   }
-  if (hasOneOf) {
-    if (!Array.isArray(schema.oneOf)) {
-      errors.push({ path, message: 'oneOf must be an array of at least two schemas' })
-      return
-    }
+
+  if (Object.hasOwn(node, 'oneOf')) {
     let matches = 0
-    for (const branch of schema.oneOf) {
-      const branchErrors = []
-      validateNode(value, branch, path, branchErrors)
-      if (branchErrors.length === 0) matches += 1
+    for (const branch of node.oneOf) {
+      if (validateValue(value, branch, path).length === 0) matches += 1
     }
-    if (matches !== 1) errors.push({ path, message: 'must match exactly one oneOf branch (matched ' + matches + ')' })
-    return
-  }
-  if (typeof schema.type === 'string' && !typeMatches(value, schema.type)) {
-    errors.push({ path, message: 'expected ' + schema.type + ', got ' + describe(value) })
-    return
+    return matches === 1 ? [] : ['"' + diagnosticPath(path) + '" must match exactly one oneOf branch (matched ' + matches + ')']
   }
 
-  if (Array.isArray(schema.enum) && !schema.enum.some((candidate) => candidate === value)) {
-    errors.push({ path, message: 'value is not in enum' })
-  }
-  if (Object.hasOwn(schema, 'const') && !sameJsonValue(value, schema.const)) {
-    errors.push({ path, message: 'must equal ' + describe(schema.const) })
-  }
+  if (nodeType === undefined) return isJsonValue(value) ? [] : ['"' + diagnosticPath(path) + '" must be a lossless JSON value']
 
-  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
-    const properties = schema.properties !== null && typeof schema.properties === 'object' ? schema.properties : {}
-    if (Array.isArray(schema.required)) {
-      for (const key of schema.required) {
-        if (!Object.hasOwn(value, key)) errors.push({ path: pathKey(path, key), message: 'is required' })
+  switch (nodeType) {
+    case 'object': {
+      if (!isPlainJsonRecord(value)) return ['"' + diagnosticPath(path) + '" must be an object']
+      const properties = Object.hasOwn(node, 'properties') ? (node.properties ?? {}) : {}
+      const violations = []
+      const required = Object.hasOwn(node, 'required') ? (node.required ?? []) : []
+      for (const key of required) {
+        if (!Object.hasOwn(value, key) || value[key] === undefined) {
+          violations.push('missing required property "' + propertyPath(path, key) + '"')
+        }
       }
-    }
-    for (const key of Object.keys(properties)) {
-      if (Object.hasOwn(value, key)) validateNode(value[key], properties[key], pathKey(path, key), errors)
-    }
-    if (schema.additionalProperties === false) {
-      for (const key of Object.keys(value)) {
-        if (!Object.hasOwn(properties, key)) errors.push({ path: pathKey(path, key), message: 'is not declared in schema' })
+      for (const key of Object.keys(properties)) {
+        if (!Object.hasOwn(value, key) || value[key] === undefined) continue
+        violations.push(...validateValue(value[key], properties[key], propertyPath(path, key)))
       }
+      if (Object.hasOwn(node, 'additionalProperties') && node.additionalProperties === false) {
+        for (const key of Object.keys(value)) {
+          if (!Object.hasOwn(properties, key)) {
+            violations.push('"' + propertyPath(path, key) + '" is not a declared property (additionalProperties: false)')
+          }
+        }
+      }
+      if (violations.length > 0) return violations
+      return isJsonValue(value) ? [] : ['"' + diagnosticPath(path) + '" must be a lossless JSON object']
     }
-  }
-
-  if (Array.isArray(value) && schema.items !== null && typeof schema.items === 'object') {
-    for (let index = 0; index < value.length; index += 1) {
-      validateNode(value[index], schema.items, path + '[' + index + ']', errors)
+    case 'array': {
+      if (!Array.isArray(value)) return ['"' + diagnosticPath(path) + '" must be an array']
+      const violations = []
+      if (Object.hasOwn(node, 'items')) {
+        const items = node.items
+        for (let index = 0; index < value.length; index += 1) {
+          violations.push(...validateValue(value[index], items, path + '[' + index + ']'))
+        }
+      }
+      if (violations.length > 0) return violations
+      return isJsonValue(value) ? [] : ['"' + diagnosticPath(path) + '" must be a dense lossless JSON array']
     }
+    case 'string':
+      return typeof value === 'string' ? checkScalarValue(node, value, path) : ['"' + diagnosticPath(path) + '" must be a string']
+    case 'number':
+      if (typeof value !== 'number') return ['"' + diagnosticPath(path) + '" must be a number']
+      if (!isJsonNumber(value)) return ['"' + diagnosticPath(path) + '" must be a finite JSON number']
+      return checkScalarValue(node, value, path)
+    case 'integer':
+      return isJsonNumber(value) && Number.isInteger(value)
+        ? checkScalarValue(node, value, path)
+        : ['"' + diagnosticPath(path) + '" must be an integer']
+    case 'boolean':
+      return typeof value === 'boolean' ? checkScalarValue(node, value, path) : ['"' + diagnosticPath(path) + '" must be a boolean']
+    case 'null':
+      return value === null ? checkScalarValue(node, value, path) : ['"' + diagnosticPath(path) + '" must be null']
+    default:
+      return []
   }
 }
 
 /**
  * Return a list of schema violations; an empty list means the value matches.
- * This is a deliberately small JSON-Schema subset (type/properties/required/
- * items/enum/additionalProperties), enough for the eight tool schemas.
+ * This mirrors validateJsonSchemaValue() from @deepseek-ai/dsh-tools, including
+ * its path-qualified diagnostic strings.
  */
 export function validateOutput(value, schema) {
-  const errors = []
-  validateNode(value, schema, '$', errors)
-  return errors
+  return validateValue(value, schema, '')
 }
 
-const SUPPORTED_SCHEMA_TYPES = new Set(['object', 'array', 'string', 'number', 'integer', 'boolean', 'null'])
-const ANNOTATION_KEYWORDS = new Set(['description', 'title', 'default', 'examples'])
-const CONSTRAINT_KEYWORDS = ['type', 'properties', 'required', 'additionalProperties', 'items', 'enum', 'const']
-const SCHEMA_KEYWORDS = new Set([...CONSTRAINT_KEYWORDS, 'oneOf', ...ANNOTATION_KEYWORDS])
-
-function assertSchemaNode(schema, path, errors) {
-  if (schema === null || typeof schema !== 'object' || Array.isArray(schema)) {
-    errors.push({ path, message: 'schema must be an object' })
+function assertSchemaNode(node, path, violations, seen) {
+  if (!isPlainJsonRecord(node)) {
+    violations.push(path + ' must be a schema object')
     return
   }
-  for (const key of Object.keys(schema)) {
-    if (!SCHEMA_KEYWORDS.has(key)) {
-      errors.push({ path: pathKey(path, key), message: 'unsupported schema keyword' })
+  if (seen.has(node)) {
+    violations.push(path + ' is circular')
+    return
+  }
+  seen.add(node)
+
+  for (const key of Object.keys(node)) {
+    if (CONSTRAINT_KEYWORDS.has(key)) continue
+    if (ANNOTATION_KEYWORDS.has(key)) {
+      if (!isJsonValue(node[key])) violations.push(path + '.' + key + ' annotation must be lossless JSON data')
+      continue
     }
+    violations.push(path + '.' + key + ' is not a supported keyword (subset: type/oneOf/properties/required/additionalProperties/items/enum/const + annotations)')
   }
-  if (Object.hasOwn(schema, 'type')) {
-    if (typeof schema.type !== 'string' || !SUPPORTED_SCHEMA_TYPES.has(schema.type)) {
-      errors.push({ path: pathKey(path, 'type'), message: 'type must be one of ' + [...SUPPORTED_SCHEMA_TYPES].join('|') })
+  if (Object.hasOwn(node, 'description') && typeof node.description !== 'string') {
+    violations.push(path + '.description must be a string')
+  }
+  if (Object.hasOwn(node, 'title') && typeof node.title !== 'string') {
+    violations.push(path + '.title must be a string')
+  }
+
+  const hasType = Object.hasOwn(node, 'type')
+  const hasOneOf = Object.hasOwn(node, 'oneOf')
+  if (hasType && hasOneOf) {
+    violations.push(path + ' cannot declare both type and oneOf')
+    seen.delete(node)
+    return
+  }
+  if (!hasType && !hasOneOf) {
+    for (const key of ONE_OF_SIBLING_KEYWORDS) {
+      if (Object.hasOwn(node, key)) violations.push(path + '.' + key + ' requires type or oneOf')
     }
+    seen.delete(node)
+    return
   }
-  const hasConstraint = CONSTRAINT_KEYWORDS.some((key) => Object.hasOwn(schema, key))
-  if (!Object.hasOwn(schema, 'type') && !Object.hasOwn(schema, 'oneOf') && hasConstraint) {
-    errors.push({ path, message: 'schema must declare type or oneOf' })
-  }
-  if (Object.hasOwn(schema, 'type') && Object.hasOwn(schema, 'oneOf')) {
-    errors.push({ path, message: 'cannot declare both type and oneOf' })
-  }
-  if (Object.hasOwn(schema, 'oneOf')) {
-    if (!Array.isArray(schema.oneOf) || schema.oneOf.length < 2) {
-      errors.push({ path: pathKey(path, 'oneOf'), message: 'oneOf must be an array of at least two schemas' })
+
+  if (hasOneOf) {
+    const oneOf = node.oneOf
+    if (!isDenseArray(oneOf) || oneOf.length < 2) {
+      violations.push(path + '.oneOf must be an array of at least two schemas')
     } else {
-      for (let index = 0; index < schema.oneOf.length; index += 1) {
-        assertSchemaNode(schema.oneOf[index], path + '.oneOf[' + index + ']', errors)
+      for (let index = 0; index < oneOf.length; index += 1) {
+        assertSchemaNode(oneOf[index], path + '.oneOf[' + index + ']', violations, seen)
       }
-      for (const key of CONSTRAINT_KEYWORDS) {
-        if (Object.hasOwn(schema, key)) {
-          errors.push({ path: pathKey(path, key), message: 'keywords are not allowed beside oneOf' })
+    }
+    for (const key of ONE_OF_SIBLING_KEYWORDS) {
+      if (Object.hasOwn(node, key)) violations.push(path + '.' + key + ' is not supported beside oneOf')
+    }
+    seen.delete(node)
+    return
+  }
+
+  const type = node.type
+  if (typeof type !== 'string' || !SCHEMA_TYPE_SET.has(type)) {
+    violations.push(Array.isArray(type)
+      ? path + '.type must be a single type string (type arrays are not supported)'
+      : path + '.type must be one of ' + SCHEMA_TYPES.join('/'))
+    seen.delete(node)
+    return
+  }
+
+  const allowedFor = {
+    properties: ['object'],
+    required: ['object'],
+    additionalProperties: ['object'],
+    items: ['array'],
+    enum: ['string', 'number', 'integer', 'boolean', 'null'],
+    const: ['string', 'number', 'integer', 'boolean', 'null'],
+  }
+  for (const [key, types] of Object.entries(allowedFor)) {
+    if (Object.hasOwn(node, key) && !types.includes(type)) {
+      violations.push(path + '.' + key + ' is not supported on type "' + type + '"')
+    }
+  }
+
+  if (type === 'object') {
+    const properties = Object.hasOwn(node, 'properties') ? node.properties : undefined
+    if (Object.hasOwn(node, 'properties')) {
+      if (!isPlainJsonRecord(properties)) {
+        violations.push(path + '.properties must be an object of schemas')
+      } else {
+        for (const [key, child] of Object.entries(properties)) {
+          assertSchemaNode(child, path + '.properties.' + key, violations, seen)
         }
       }
     }
-  }
-  if (Object.hasOwn(schema, 'properties')) {
-    if (schema.properties === null || typeof schema.properties !== 'object' || Array.isArray(schema.properties)) {
-      errors.push({ path: pathKey(path, 'properties'), message: 'properties must be an object' })
-    } else {
-      for (const key of Object.keys(schema.properties)) {
-        assertSchemaNode(schema.properties[key], path + '.properties.' + key, errors)
-      }
-    }
-  }
-  if (Object.hasOwn(schema, 'required')) {
-    if (!Array.isArray(schema.required) || schema.required.some((key) => typeof key !== 'string')) {
-      errors.push({ path: pathKey(path, 'required'), message: 'required must be an array of strings' })
-    } else if (schema.properties !== null && typeof schema.properties === 'object') {
-      for (const key of schema.required) {
-        if (!Object.hasOwn(schema.properties, key)) {
-          errors.push({ path: pathKey(path, 'required'), message: 'required names "' + key + '" which is not in properties' })
+    if (Object.hasOwn(node, 'required')) {
+      const required = node.required
+      if (!isDenseArray(required) || required.some((entry) => typeof entry !== 'string')) {
+        violations.push(path + '.required must be an array of strings')
+      } else {
+        const declared = isPlainJsonRecord(properties) ? properties : {}
+        for (const key of required) {
+          if (!Object.hasOwn(declared, key)) violations.push(path + '.required names "' + key + '" which is not in properties')
         }
       }
     }
-  }
-  if (Object.hasOwn(schema, 'additionalProperties') && typeof schema.additionalProperties !== 'boolean') {
-    errors.push({ path: pathKey(path, 'additionalProperties'), message: 'additionalProperties must be a boolean' })
-  }
-  if (Object.hasOwn(schema, 'type') && schema.type !== 'object') {
-    for (const key of ['properties', 'required', 'additionalProperties']) {
-      if (Object.hasOwn(schema, key)) {
-        errors.push({ path: pathKey(path, key), message: 'is only supported when type is object' })
+    if (Object.hasOwn(node, 'additionalProperties') && typeof node.additionalProperties !== 'boolean') {
+      violations.push(path + '.additionalProperties must be a boolean')
+    }
+  } else if (type === 'array') {
+    if (Object.hasOwn(node, 'items')) {
+      assertSchemaNode(node.items, path + '.items', violations, seen)
+    }
+  } else {
+    const hasEnum = Object.hasOwn(node, 'enum')
+    const allowed = hasEnum ? node.enum : undefined
+    const enumValid = isDenseArray(allowed) && allowed.length > 0 && allowed.every((entry) => scalarMatches(type, entry))
+    if (hasEnum && !enumValid) {
+      violations.push(path + '.enum must be a non-empty array of ' + type + ' values')
+    }
+    const hasConst = Object.hasOwn(node, 'const')
+    const declaredConst = hasConst ? node.const : undefined
+    const constValid = scalarMatches(type, declaredConst)
+    if (hasConst) {
+      if (!constValid) {
+        violations.push(path + '.const must be a ' + type + ' value')
+      } else if (enumValid && !allowed.includes(declaredConst)) {
+        violations.push(path + '.const must be one of ' + path + '.enum when both are declared')
       }
     }
   }
-  if (Object.hasOwn(schema, 'type') && schema.type !== 'array' && Object.hasOwn(schema, 'items')) {
-    errors.push({ path: pathKey(path, 'items'), message: 'is only supported when type is array' })
-  }
-  if (Object.hasOwn(schema, 'items')) {
-    assertSchemaNode(schema.items, path + '.items', errors)
-  }
-  if (Object.hasOwn(schema, 'enum') && !Array.isArray(schema.enum)) {
-    errors.push({ path: pathKey(path, 'enum'), message: 'enum must be an array' })
-  }
+
+  seen.delete(node)
 }
 
 /**
- * Assert that an output schema stays inside the subset the DSH host enforces:
- * one scalar type (or exactly-one oneOf), object properties/required, array
- * items, boolean additionalProperties, enum/const, and annotations. This is a
- * local mirror so contract tests catch unsupported schema constructs early.
+ * Assert that an output schema stays inside the subset the DSH host enforces.
+ * The diagnostic strings are intentionally identical to the host's
+ * assertSupportedJsonSchema() so fixtures can compare them literally.
  */
 export function assertSupportedOutputSchema(schema) {
-  const errors = []
-  assertSchemaNode(schema, '$', errors)
-  if (errors.length > 0) throw new Error('unsupported output schema: ' + errors.map((error) => error.path + ': ' + error.message).join('; '))
+  const violations = []
+  assertSchemaNode(schema, 'schema', violations, new Set())
+  if (violations.length > 0) throw new Error('unsupported JSON schema: ' + violations.join('; '))
   return true
 }

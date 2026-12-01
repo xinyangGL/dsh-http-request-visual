@@ -881,7 +881,7 @@ function publicRunRequest(request, extraSensitive) {
     headers: redactHeaders(request.headers, extraSensitive),
   }
   const assertions = publicAssertions(request.assertions, extraSensitive)
-  if (assertions !== undefined) out.assertions = assertions
+  if (assertions !== undefined && assertions !== null) out.assertions = assertions
   else delete out.assertions
   return out
 }
@@ -907,7 +907,7 @@ export function publicRun(run, store = null) {
           : step.response,
       }
       const assertions = publicAssertions(step.assertions, extraSensitive)
-      if (assertions !== undefined) out.assertions = assertions
+      if (assertions !== undefined && assertions !== null) out.assertions = assertions
       else delete out.assertions
       return out
     }),

@@ -30,7 +30,7 @@ import {
   updateSuite,
 } from './service.js'
 import { createHandler } from './routes.js'
-import { sanitizeOutput } from './output-contract.js'
+import { assertSupportedOutputSchema, sanitizeOutput } from './output-contract.js'
 import {
   createFlow,
   getRunReport,
@@ -1780,6 +1780,7 @@ function makeTestTool(ctx) {
 }
 
 function withOutputContract(tool) {
+  assertSupportedOutputSchema(tool.output.schema)
   const execute = tool.execute
   const repaired = new Set()
   tool.execute = async (args, exec) => sanitizeOutput(await execute.call(tool, args, exec), {

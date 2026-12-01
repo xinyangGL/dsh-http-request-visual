@@ -1,0 +1,70 @@
+// Replay the recorded DSH host contract against the local mirror.
+//
+// No DSH installation is required. This is the CI-friendly counterpart to
+// scripts/host-contract.mjs (which refreshes the fixture from a real host).
+//
+// Usage: node scripts/host-fixture.mjs
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const fixturePath = fileURLToPath(new URL('../test/fixtures/dsh-schema-contract.json', import.meta.url))
+const fixture = JSON.parse(fs.readFileSync(fixturePath, 'utf8'))
+
+fs.mkdirSync(os.tmpdir(), { recursive: true })
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-http-visual-fixture-'))
+process.env.DSH_HTTP_VISUAL_DIR = path.join(root, 'data')
+process.env.DSH_HOME = path.join(root, 'home')
+
+async function collectTools() {
+  const mod = await import('../src/host/index.js')
+  const tools = new Map()
+  mod.apply({
+    effect(fn) {
+      return fn()
+    },
+    tools: {
+      register(tool) {
+        tools.set(tool.name, tool)
+        return () => {}
+      },
+    },
+    inject() {},
+  })
+  return tools
+}
+
+function schemaFor(item, tools) {
+  if (item.schema) return item.schema
+  const tool = tools.get(item.tool)
+  assert.ok(tool, 'missing tool ' + item.tool)
+  return tool.output.schema
+}
+
+try {
+  const contract = await import('../src/host/output-contract.js')
+  const tools = await collectTools()
+  assert.deepEqual(fixture.acceptedSchemas, [...tools.keys()].sort())
+  for (const name of fixture.acceptedSchemas) {
+    contract.assertSupportedOutputSchema(tools.get(name).output.schema)
+  }
+  for (const item of fixture.invalidSchemas) {
+    assert.throws(
+      () => contract.assertSupportedOutputSchema(item.schema),
+      (error) => {
+        assert.equal(error.message, item.hostError, item.name)
+        return true
+      },
+      item.name,
+    )
+  }
+  for (const item of fixture.values) {
+    const localErrors = contract.validateOutput(item.value, schemaFor(item, tools))
+    assert.deepEqual(localErrors, item.hostErrors, item.name)
+  }
+  console.log('host fixture ok: ' + fixture.acceptedSchemas.length + ' schemas, ' + fixture.invalidSchemas.length + ' invalid schemas, ' + fixture.values.length + ' values')
+} finally {
+  fs.rmSync(root, { recursive: true, force: true })
+}

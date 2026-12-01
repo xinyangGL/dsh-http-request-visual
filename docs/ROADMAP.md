@@ -1,3 +1,10 @@
+## 0.14.28（已发布）
+
+- [x] 本地 schema 镜像逐字对齐真实宿主：required/enum/const/注解/循环引用与错位约束
+- [x] 注册期真正执行 `assertSupportedOutputSchema`，`publicRunRequest`/`publicRun` 抑制 null 断言
+- [x] 夹具扩到 8 accepted / 19 rejected / 15 values，`npm run test:fixture` 无需 DSH 且进入双平台 CI
+- [x] `scripts/` 与夹具随包发布；提交 `scripts/e2e.mjs`（46 项检查）替代自报 manifest
+- [x] 契约 25 个、全量 212（自动 213）；bundle `b640141d…`；真实 E2E 46 项；`docs/e2e/0.14.28.json`
 ## 0.14.27（已发布）
 
 - [x] 本地 schema 镜像与真实 DSH 宿主对齐（type+oneOf、单分支 oneOf、错位 properties/items、`const` 深比较）

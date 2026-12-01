@@ -1,3 +1,10 @@
+## 0.14.28 - 2026-12-01
+
+- 本地输出契约镜像重写为与 `@deepseek-ai/dsh-tools` 0.2.2-rc.5 逐字一致：`required`、`enum`、`const`、`description`/`title`/`default`/`examples` 注解、循环引用与错位 `properties`/`items` 全部按宿主规则和文案拒绝。
+- 八个工具注册时真正执行 `assertSupportedOutputSchema`，文档与实现一致；`publicRunRequest` 与 `publicRun` 的步骤断言同时抑制 `null`，schema 声明 object 时不会再收到 null。
+- 宿主夹具扩到 8 个可接受 schema、19 个应拒绝写法与 15 个代表性输出；新增 `npm run test:fixture`，不依赖 DSH 即可在 Windows/Linux 复验，两个 CI job 都会执行。
+- `scripts/` 与夹具进入发布包；新增可提交、可重跑的 `scripts/e2e.mjs`（46 项检查），真实启动 0.14.28 宿主并覆盖 HTTP 发送/dryRun、8 个工具、flow 保存/运行与真实宿主 schema/value 校验。
+- 契约测试 25 个，全量 212 用例（自动发现 213）；bundle 269861 bytes / sha256 `b640141dea6362fa08730d204e072ab8a108efd4b9bd101f5f938c537c563326`；`docs/e2e/0.14.28.json`。
 ## 0.14.27 - 2026-11-30
 
 - 本地 schema 镜像与真实 DSH 宿主对齐：拒绝 type 与 oneOf 并存、单分支 oneOf、缺 type/oneOf 的约束节点，以及错位的 properties/items；`const` 按 JSON 深比较校验。

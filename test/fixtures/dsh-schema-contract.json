@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-11-30T09:50:00.039Z",
+  "generatedAt": "2026-12-01T01:10:19.053Z",
   "host": {
     "module": "@deepseek-ai/dsh-tools",
     "version": "0.2.2-rc.5",
@@ -9,7 +9,7 @@
       "validateJsonSchemaValue"
     ]
   },
-  "note": "Recorded from the real DSH host; regenerate with node scripts/host-contract.mjs --write and DSH_TOOLS_ENTRY set.",
+  "note": "Recorded from the real DSH host; regenerate with node scripts/host-contract.mjs --write and DSH_TOOLS_ENTRY set. Replay with node scripts/host-fixture.mjs.",
   "acceptedSchemas": [
     "http_visual_assets",
     "http_visual_context",
@@ -103,6 +103,117 @@
         }
       },
       "hostError": "unsupported JSON schema: schema.properties requires type or oneOf"
+    },
+    {
+      "name": "required names a missing property",
+      "schema": {
+        "type": "object",
+        "required": [
+          "x"
+        ],
+        "properties": {}
+      },
+      "hostError": "unsupported JSON schema: schema.required names \"x\" which is not in properties"
+    },
+    {
+      "name": "empty scalar enum",
+      "schema": {
+        "type": "string",
+        "enum": []
+      },
+      "hostError": "unsupported JSON schema: schema.enum must be a non-empty array of string values"
+    },
+    {
+      "name": "const of the wrong scalar type",
+      "schema": {
+        "type": "string",
+        "const": 1
+      },
+      "hostError": "unsupported JSON schema: schema.const must be a string value"
+    },
+    {
+      "name": "const outside enum",
+      "schema": {
+        "type": "string",
+        "enum": [
+          "a",
+          "b"
+        ],
+        "const": "c"
+      },
+      "hostError": "unsupported JSON schema: schema.const must be one of schema.enum when both are declared"
+    },
+    {
+      "name": "unknown keyword",
+      "schema": {
+        "type": "string",
+        "format": "email"
+      },
+      "hostError": "unsupported JSON schema: schema.format is not a supported keyword (subset: type/oneOf/properties/required/additionalProperties/items/enum/const + annotations)"
+    },
+    {
+      "name": "description is not a string",
+      "schema": {
+        "type": "string",
+        "description": 1
+      },
+      "hostError": "unsupported JSON schema: schema.description must be a string"
+    },
+    {
+      "name": "additionalProperties is not a boolean",
+      "schema": {
+        "type": "object",
+        "additionalProperties": "yes"
+      },
+      "hostError": "unsupported JSON schema: schema.additionalProperties must be a boolean"
+    },
+    {
+      "name": "properties is not an object",
+      "schema": {
+        "type": "object",
+        "properties": []
+      },
+      "hostError": "unsupported JSON schema: schema.properties must be an object of schemas"
+    },
+    {
+      "name": "oneOf with a sibling constraint",
+      "schema": {
+        "oneOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "properties": {}
+      },
+      "hostError": "unsupported JSON schema: schema.properties is not supported beside oneOf"
+    },
+    {
+      "name": "invalid type string",
+      "schema": {
+        "type": "map"
+      },
+      "hostError": "unsupported JSON schema: schema.type must be one of object/array/string/number/integer/boolean/null"
+    },
+    {
+      "name": "required is not an array",
+      "schema": {
+        "type": "object",
+        "required": "x"
+      },
+      "hostError": "unsupported JSON schema: schema.required must be an array of strings"
+    },
+    {
+      "name": "enum values of wrong scalar type",
+      "schema": {
+        "type": "number",
+        "enum": [
+          "x"
+        ]
+      },
+      "hostError": "unsupported JSON schema: schema.enum must be a non-empty array of number values"
     }
   ],
   "values": [
@@ -194,6 +305,130 @@
         }
       },
       "hostErrors": []
+    },
+    {
+      "name": "nested required property",
+      "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "child": {
+            "type": "object",
+            "required": [
+              "x"
+            ],
+            "properties": {}
+          }
+        }
+      },
+      "value": {
+        "child": {}
+      },
+      "hostErrors": [
+        "missing required property \"child.x\""
+      ]
+    },
+    {
+      "name": "additional property rejected",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "a": {
+            "type": "number"
+          }
+        }
+      },
+      "value": {
+        "a": 1,
+        "b": 2
+      },
+      "hostErrors": [
+        "\"b\" is not a declared property (additionalProperties: false)"
+      ]
+    },
+    {
+      "name": "array item type",
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "number"
+        }
+      },
+      "value": [
+        1,
+        "x"
+      ],
+      "hostErrors": [
+        "\"[1]\" must be a number"
+      ]
+    },
+    {
+      "name": "integer item type",
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "integer"
+        }
+      },
+      "value": [
+        1.5
+      ],
+      "hostErrors": [
+        "\"[0]\" must be an integer"
+      ]
+    },
+    {
+      "name": "scalar enum value",
+      "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "a",
+              "b"
+            ]
+          }
+        }
+      },
+      "value": {
+        "state": "c"
+      },
+      "hostErrors": [
+        "\"state\" must be one of [\"a\",\"b\"]"
+      ]
+    },
+    {
+      "name": "scalar const value",
+      "schema": {
+        "type": "object",
+        "additionalProperties": true,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "a"
+          }
+        }
+      },
+      "value": {
+        "kind": "b"
+      },
+      "hostErrors": [
+        "\"kind\" must be \"a\""
+      ]
+    },
+    {
+      "name": "object root wrong type",
+      "schema": {
+        "type": "object",
+        "additionalProperties": true
+      },
+      "value": 1,
+      "hostErrors": [
+        "\"arguments\" must be an object"
+      ]
     }
   ]
 }
