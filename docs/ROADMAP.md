@@ -1,3 +1,11 @@
+## 0.14.30（已发布）
+
+- [x] `assertionFailures` 在七个公开投影与 history error/details 中同样抑制 null，schema 不再收到未声明的 null
+- [x] 本地镜像补齐非枚举/symbol 键与抛错 getter：有损键在严格模式抛错、修复模式删除并告警；校验文案按 object/array/普通值对齐宿主
+- [x] 宿主夹具扩到 8 accepted / 19 rejected / 18 values，新增非枚举键、symbol 键与抛错 getter，真实宿主逐字一致
+- [x] `scripts/e2e.mjs` 使用工作目录内隔离 profile，host 计数 0→1 显式校验，新增 plain-object 与 finalStoreBytes 检查，`allTrue` 参与 PASS（55 项）
+- [x] 契约 27 个、全量 214（自动 215）；bundle `0d44cee5…`；真实 E2E 55 项；`docs/e2e/0.14.30.json`
+
 ## 0.14.29（已发布）
 
 - [x] 七个公开投影统一抑制 null 断言，store 与工具结果不再出现 `assertions:null`/`assertionFailures:null`

@@ -1,3 +1,10 @@
+## 0.14.30 - 2026-12-01
+
+- 公开投影的 null 清理补到 `assertionFailures`：`publicHistory`、`publicHistoryError`（含 `details`）、`publicRun`、`publicFlow`、`publicSuite` 与 `publicCase` 在断言失败列表缺失时删除该字段，不再把 schema 未声明的 null 交给调用方。
+- 本地输出契约镜像补齐宿主对自有键的要求：非枚举键与 symbol 键按有损处理，`isJsonValue` 不再误判为无损，`sanitizeOutput` 在修复模式删除键并告警、严格模式抛错；抛错 getter 包装为 `OutputContractError`，校验失败按 object/array/普通值分别返回宿主同款 `must be a lossless JSON object` / `dense lossless JSON array` / `lossless JSON value`。
+- 宿主夹具扩到 18 个代表值，新增非枚举键、symbol 键与抛错 getter，本地镜像和真实 `@deepseek-ai/dsh-tools` 0.2.2-rc.5 逐字一致（8 accepted / 19 rejected / 18 values）。
+- `scripts/e2e.mjs` 使用工作目录内的隔离 DSH profile（`work/dsh-home`、junction 到仓库），不再复用或创建真实 `~/.dsh`；host 计数显式校验初始 0、最终 1，新增 `finalStoreBytes`、request 必须为普通对象、tool 默认 request 必须是普通对象，`allTrue` 参与 PASS，复现命令改用 `DSH_BIN`/`DSH_TOOLS_ENTRY`，并新增 `npm run e2e`。
+- 真实 E2E 55 项全通过；契约 27 个、全量 214 用例（自动发现 215）；bundle 269861 bytes / sha256 `0d44cee5f0de1d48e9f6a0d17ca392e05fc5273732e7cd3811e42d5138cae122`；`docs/e2e/0.14.30.json` 含 55 项检查。
 ## 0.14.29 - 2026-12-01
 
 - 公开投影统一清理 null 断言：`publicRequest`、`publicHistory`、`publicFlow`、`publicRunRequest`、`publicRun`、`publicCase`、`publicSuite` 在断言不存在时删除 `assertions`，store 与工具结果不再出现 `assertions:null`/`assertionFailures:null`。

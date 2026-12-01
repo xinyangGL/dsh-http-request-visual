@@ -37,6 +37,30 @@ async function collectTools() {
   return tools
 }
 
+function specialValue(kind) {
+  if (kind === 'nonEnumerable') {
+    const value = {}
+    Object.defineProperty(value, 'hidden', { value: 1, enumerable: false })
+    return value
+  }
+  if (kind === 'symbol') {
+    const value = {}
+    value[Symbol('hidden')] = 1
+    return value
+  }
+  if (kind === 'throwingGetter') {
+    const value = {}
+    Object.defineProperty(value, 'a', {
+      enumerable: true,
+      get() {
+        throw new Error('getter exploded')
+      },
+    })
+    return value
+  }
+  throw new Error('unknown special value kind: ' + kind)
+}
+
 function schemaFor(item, tools) {
   if (item.schema) return item.schema
   const tool = tools.get(item.tool)
@@ -65,7 +89,13 @@ try {
     const localErrors = contract.validateOutput(item.value, schemaFor(item, tools))
     assert.deepEqual(localErrors, item.hostErrors, item.name)
   }
-  console.log('host fixture ok: ' + fixture.acceptedSchemas.length + ' schemas, ' + fixture.invalidSchemas.length + ' invalid schemas, ' + fixture.values.length + ' values')
+  for (const item of fixture.specialValues) {
+    const localErrors = contract.validateOutput(specialValue(item.kind), item.schema)
+    assert.deepEqual(localErrors, item.hostErrors, item.name)
+  }
+  console.log('host fixture ok: ' + fixture.acceptedSchemas.length + ' schemas, '
+    + fixture.invalidSchemas.length + ' invalid schemas, '
+    + (fixture.values.length + fixture.specialValues.length) + ' values')
 } finally {
   fs.rmSync(root, { recursive: true, force: true })
 }

@@ -107,7 +107,10 @@ function isJsonValue(value, seen = new Set()) {
   if (Array.isArray(value)) {
     ok = isPlainJsonArray(value) && value.every((entry) => isJsonValue(entry, seen))
   } else if (isPlainJsonRecord(value)) {
-    ok = Object.keys(value).every((key) => isJsonValue(value[key], seen))
+    // A plain JSON object has own enumerable string keys only, matching the
+    // host isPlainJsonRecord check; non-enumerable and symbol keys are lossy.
+    ok = hasOnlyEnumerableStringKeys(value)
+      && Object.keys(value).every((key) => isJsonValue(value[key], seen))
   }
   seen.delete(value)
   return ok
@@ -174,10 +177,22 @@ export function sanitizeOutput(value, options = {}) {
         out.push(child === undefined ? null : child)
       }
     } else if (isPlainJsonRecord(input)) {
+      // Non-enumerable and symbol keys are invisible to JSON.stringify, so a
+      // copy would silently lose them. Strict mode rejects; repair mode warns.
+      if (!hasOnlyEnumerableStringKeys(input)) repair(path, 'non-enumerable or symbol key')
       out = {}
       for (const key of Object.keys(input)) {
         const childPath = pathKey(path, key)
-        const child = visit(input[key], childPath)
+        let rawChild
+        try {
+          rawChild = input[key]
+        } catch {
+          // A getter cannot be read without side effects or a thrown error, so
+          // there is no lossless repair for this key: fail closed with the
+          // contract error instead of leaking the original exception.
+          throw new OutputContractError('工具输出包含无法无损序列化的值: getter', childPath)
+        }
+        const child = visit(rawChild, childPath)
         if (child === undefined) {
           // visit() already reported the undefined value; omit the key so the
           // object stays lossless instead of carrying an explicit undefined.
@@ -262,7 +277,11 @@ function validateValue(value, node, path) {
     return validateValueNode(value, node, path)
   } catch {
     // The host contains any exception raised while walking one valid schema
-    // node and reports a lossless-value violation at that node's path.
+    // node and reports it at that node's path. Object and array nodes have a
+    // type-specific lossless message instead of the generic value message.
+    const type = isPlainJsonRecord(node) && Object.hasOwn(node, 'type') ? node.type : undefined
+    if (type === 'object') return ['"' + diagnosticPath(path) + '" must be a lossless JSON object']
+    if (type === 'array') return ['"' + diagnosticPath(path) + '" must be a dense lossless JSON array']
     return ['"' + diagnosticPath(path) + '" must be a lossless JSON value']
   }
 }

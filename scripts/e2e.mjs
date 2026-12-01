@@ -41,7 +41,6 @@ const defaultTools = dshBin
   ? path.join(path.dirname(dshBin), '..', 'node_modules', '@deepseek-ai', 'dsh-tools', 'lib', 'index.js')
   : ''
 const hostToolsEntry = process.env.DSH_TOOLS_ENTRY || defaultTools
-const dshHome = process.env.DSH_HOME || path.join(os.homedir(), '.dsh')
 const keep = args.includes('--keep')
 
 if (dshBin === '') {
@@ -55,6 +54,10 @@ if (hostToolsEntry === '') {
 
 const port = Number(arg('--port', process.env.E2E_PORT || '61028'))
 const work = path.resolve(arg('--work', path.join(repo, '.tmp-e2e-' + version)))
+// Keep the DSH home inside the disposable work directory unless the caller
+// explicitly points DSH_HOME elsewhere. Reusing the real ~/.dsh would mix the
+// E2E profile and credentials with the user's desktop profile.
+const dshHome = process.env.DSH_HOME || path.join(work, 'dsh-home')
 const dataDir = path.join(work, 'data')
 const toolData = path.join(work, 'tool-data')
 const workspace = path.join(work, 'workspace')
@@ -63,10 +66,27 @@ const toolHome = path.join(work, 'home')
 const resultFile = path.resolve(arg('--result', work + '-result.json'))
 const baseUrl = 'http://127.0.0.1:' + port
 
-for (const dir of [dataDir, toolData, workspace, toolWorkspace, toolHome]) {
+for (const dir of [dataDir, toolData, workspace, toolWorkspace, toolHome, dshHome]) {
   fs.rmSync(dir, { recursive: true, force: true })
   fs.mkdirSync(dir, { recursive: true })
 }
+
+// Give the disposable home its own profile that links this checkout. The
+// profile is never shared with the user's desktop home.
+const profileDir = path.join(dshHome, 'profiles', 'http-visual-e2e')
+fs.mkdirSync(path.join(profileDir, 'node_modules'), { recursive: true })
+fs.writeFileSync(path.join(profileDir, 'package.json'), JSON.stringify({
+  name: 'dsh-profile-http-visual-e2e',
+  private: true,
+  dependencies: { 'dsh-http-request-visual': 'link:' + repo },
+  dsh: {
+    profile: {
+      bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-http-request-visual'],
+    },
+  },
+}, null, 2) + '\n')
+const profileLink = path.join(profileDir, 'node_modules', 'dsh-http-request-visual')
+if (!fs.existsSync(profileLink)) fs.symlinkSync(repo, profileLink, 'junction')
 if (keep) console.log('keep: ' + work)
 
 const emptyStore = {
@@ -153,7 +173,7 @@ try {
   if (fixture.status !== 0) console.log(fixture.stdout + fixture.stderr)
 
   host = spawn(node, [dshBin, '--profile', 'http-visual-e2e', '--host', '127.0.0.1', '--port', String(port), '--no-open'], {
-    cwd: repo,
+    cwd: work,
     env: { ...process.env, DSH_HOME: dshHome, DSH_HTTP_VISUAL_DIR: dataDir },
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
@@ -181,6 +201,9 @@ try {
     projects: health.store?.projects,
     history: health.store?.history,
   }
+  check('hostStoreBytes', typeof evidence.host.storeBytes, 'number')
+  check('hostProjects', evidence.host.projects, 0)
+  check('hostHistory', evidence.host.history, 0)
 
   const boot = await api('/api/dsh-http-visual/bootstrap?ensure=1&cwd=' + encodeURIComponent(workspace))
   check('bootstrapStatus', boot.status, 200)
@@ -203,6 +226,9 @@ try {
   check('httpSendStatus', httpSend.status, 200)
   check('httpSendOk', httpSend.body.ok, true)
   check('httpHistoryId', typeof httpSend.body.historyId, 'string')
+  check('httpRequestObject', httpSend.body.result?.request !== null
+    && typeof httpSend.body.result?.request === 'object'
+    && !Array.isArray(httpSend.body.result.request), true)
   check('httpRequestHasNoAssertionsKey', Object.hasOwn(httpSend.body.result?.request || {}, 'assertions'), false)
   evidence.httpHistoryId = httpSend.body.historyId
 
@@ -262,7 +288,10 @@ try {
   contract.assertSupportedOutputSchema(tools.get('http_visual_send').output.schema)
   const toolSchemaErrors = hostSchema.validateJsonSchemaValue(tools.get('http_visual_send').output.schema, toolSend, '')
   check('toolDefaultOk', toolSend.ok, true)
-  check('toolDefaultRequestObject', toolSend.result?.request !== null && typeof toolSend.result?.request === 'object', true)
+  check('toolDefaultRequestObject', toolSend.result?.request !== null
+    && typeof toolSend.result?.request === 'object'
+    && !Array.isArray(toolSend.result.request)
+    && Object.getPrototypeOf(toolSend.result.request) === Object.prototype, true)
   check('toolDefaultObjectAssertions', Object.hasOwn(toolSend.result?.request || {}, 'assertions'), false)
   check('toolDefaultSchemaErrors', toolSchemaErrors.length, 0)
   check('toolDefaultHistoryId', typeof toolSend.historyId, 'string')
@@ -326,6 +355,12 @@ try {
 
   const toolStore = fs.readFileSync(path.join(toolData, 'store.json'), 'utf8')
   const storedValue = JSON.parse(toolStore)
+  evidence.toolRevision = storedValue.revision
+  evidence.toolProjects = storedValue.projects.length
+  evidence.toolHistory = storedValue.history.length
+  evidence.toolFlowRuns = storedValue.flowRuns.length
+  evidence.toolRequests = storedValue.requests.length
+  evidence.toolFlows = storedValue.flows.length
   function findNullKey(value, key, at = '$') {
     if (Array.isArray(value)) {
       for (let index = 0; index < value.length; index += 1) {
@@ -345,9 +380,13 @@ try {
   check('storeHasNoNullAssertions', findNullKey(storedValue, 'assertions'), null)
   check('storeHasNoNullAssertionFailures', findNullKey(storedValue, 'assertionFailures'), null)
 
-  const allTrue = Object.values(checks).every(Boolean)
-  evidence.finalStoreBytes = (await api('/api/dsh-http-visual/health')).body.storeBytes
+  const endHealth = await api('/api/dsh-http-visual/health')
+  evidence.finalStoreBytes = endHealth.body.store?.bytes
+  check('finalStoreBytes', typeof evidence.finalStoreBytes, 'number')
+  check('finalProjects', endHealth.body.store?.projects, 1)
+  check('finalHistory', endHealth.body.store?.history, 1)
   evidence.toolStoreBytes = fs.statSync(path.join(toolData, 'store.json')).size
+  const allTrue = Object.values(checks).every(Boolean)
   const result = {
     version,
     generatedAt: new Date().toISOString(),
@@ -361,8 +400,8 @@ try {
     evidence,
     reproduction: [
       'npm run test:fixture',
-      'DSH_BIN=<dsh/lib/bin.js> node scripts/e2e.mjs',
-      'node scripts/host-contract.mjs --check (DSH_TOOLS_ENTRY set)',
+      'DSH_BIN=<dsh/lib/bin.js> npm run e2e -- --port 61028',
+      'DSH_TOOLS_ENTRY=<dsh-tools/lib/index.js> npm run test:host',
     ],
     bundle: {
       bytes: fs.statSync(path.join(repo, 'client.js')).size,
@@ -376,10 +415,22 @@ try {
   exitCode = allTrue ? 0 : 1
 } finally {
   if (host !== null) {
+    const exited = new Promise((resolve) => {
+      if (host.exitCode !== null || host.signalCode !== null) return resolve()
+      host.once('exit', resolve)
+      setTimeout(resolve, 5000)
+    })
     try { host.kill('SIGKILL') } catch {}
+    await exited
   }
   target.closeAllConnections()
   target.close()
-  if (!keep) fs.rmSync(work, { recursive: true, force: true })
+  if (!keep) {
+    try {
+      fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+    } catch (error) {
+      console.warn('warning: could not remove work directory ' + work + ': ' + error.message)
+    }
+  }
 }
 process.exit(exitCode)

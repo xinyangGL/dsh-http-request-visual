@@ -409,24 +409,45 @@ test('local mirror handles sparse arrays, cross-realm records, and throwing gett
   })
   assert.deepEqual(
     contract.validateOutput(throwing, { type: 'object', additionalProperties: true }),
-    ['"arguments" must be a lossless JSON value'],
+    ['"arguments" must be a lossless JSON object'],
   )
+  assert.throws(() => contract.sanitizeOutput(throwing), (error) => {
+    assert.equal(error.code, 'invalid_tool_output')
+    assert.equal(error.path, '$.a')
+    return true
+  })
+  const hidden = {}
+  Object.defineProperty(hidden, 'hidden', { value: 1, enumerable: false })
+  assert.deepEqual(
+    contract.validateOutput(hidden, { type: 'object', additionalProperties: true }),
+    ['"arguments" must be a lossless JSON object'],
+  )
+  assert.throws(() => contract.assertLossless(hidden), /non-enumerable or symbol key/)
+  const symbolic = {}
+  symbolic[Symbol('hidden')] = 1
+  assert.deepEqual(
+    contract.validateOutput(symbolic, { type: 'object', additionalProperties: true }),
+    ['"arguments" must be a lossless JSON object'],
+  )
+  assert.throws(() => contract.assertLossless(symbolic), /non-enumerable or symbol key/)
 })
 
 test('store projections omit null assertions at every level', () => {
   const values = [
-    store.publicRequest({ id: 'r', name: 'n', method: 'GET', url: 'http://example.test', assertions: null }),
+    store.publicRequest({ id: 'r', name: 'n', method: 'GET', url: 'http://example.test', assertions: null, assertionFailures: null }),
     store.publicHistory({
       id: 'h',
       projectId: 'p',
       request: { method: 'GET', url: 'http://example.test', assertions: null },
       response: { status: 200 },
       assertions: null,
+      assertionFailures: null,
+      error: { code: 'assertion_failed', assertionFailures: null, details: { assertionFailures: null } },
     }),
-    store.publicFlow({ id: 'f', name: 'n', steps: [{ id: 's', assertions: null }] }),
-    store.publicRun({ id: 'run', flowId: 'f', steps: [{ id: 's', status: 'passed', assertions: null }] }),
-    store.publicCase({ id: 'c', name: 'n', assertions: null }),
-    store.publicSuite({ id: 's', name: 'n', steps: [{ caseId: 'c', assertions: null }] }),
+    store.publicFlow({ id: 'f', name: 'n', assertionFailures: null, steps: [{ id: 's', assertions: null, assertionFailures: null }] }),
+    store.publicRun({ id: 'run', flowId: 'f', assertionFailures: null, steps: [{ id: 's', status: 'passed', assertions: null, assertionFailures: null }] }),
+    store.publicCase({ id: 'c', name: 'n', assertions: null, assertionFailures: null }),
+    store.publicSuite({ id: 's', name: 'n', assertionFailures: null, steps: [{ caseId: 'c', assertions: null, assertionFailures: null }] }),
   ]
   function scan(value, at) {
     if (Array.isArray(value)) {
@@ -456,5 +477,32 @@ test('local schema mirror agrees with the recorded DSH host contract', () => {
   for (const item of hostFixture.values) {
     const schema = item.schema ?? tools.get(item.tool).output.schema
     assert.deepEqual(contract.validateOutput(item.value, schema), item.hostErrors, item.name)
+  }
+  function specialValue(kind) {
+    if (kind === 'nonEnumerable') {
+      const value = {}
+      Object.defineProperty(value, 'hidden', { value: 1, enumerable: false })
+      return value
+    }
+    if (kind === 'symbol') {
+      const value = {}
+      value[Symbol('hidden')] = 1
+      return value
+    }
+    const value = {}
+    Object.defineProperty(value, 'a', {
+      enumerable: true,
+      get() {
+        throw new Error('getter exploded')
+      },
+    })
+    return value
+  }
+  for (const item of hostFixture.specialValues) {
+    assert.deepEqual(
+      contract.validateOutput(specialValue(item.kind), item.schema),
+      item.hostErrors,
+      item.name,
+    )
   }
 })

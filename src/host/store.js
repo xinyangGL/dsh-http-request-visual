@@ -640,11 +640,22 @@ export function publicAssertions(value, extraSensitive) {
 // Public projections must not carry assertions: null. The output schema for
 // assertion fields is an object, and an explicit null would fail the host's
 // schema check just like an explicit undefined used to.
+// assertionFailures is the failure-side twin of assertions: a legacy or
+// imported store may still carry an explicit null, which the output schema
+// does not accept. Drop it from every public projection too.
+function dropNullAssertionFailures(out) {
+  if (isObject(out) && Object.hasOwn(out, 'assertionFailures')
+    && (out.assertionFailures === undefined || out.assertionFailures === null)) {
+    delete out.assertionFailures
+  }
+  return out
+}
+
 function attachPublicAssertions(out, source, extraSensitive) {
   const assertions = publicAssertions(source, extraSensitive)
   if (assertions === undefined || assertions === null) delete out.assertions
   else out.assertions = assertions
-  return out
+  return dropNullAssertionFailures(out)
 }
 
 // Assertion failures produced by the engine carry only index/type/op/expected/
@@ -730,12 +741,12 @@ function publicHistoryError(error, extraSensitive, ...contexts) {
     }
     return publicAssertion(item, extraSensitive)
   }
-  const out = { ...error }
+  const out = dropNullAssertionFailures({ ...error })
   if (Array.isArray(out.failedAssertions)) {
     out.failedAssertions = out.failedAssertions.map(mask)
   }
   if (isObject(out.details)) {
-    out.details = { ...out.details }
+    out.details = dropNullAssertionFailures({ ...out.details })
     if (Array.isArray(out.details.failedAssertions)) {
       out.details.failedAssertions = out.details.failedAssertions.map(mask)
     }
@@ -807,7 +818,7 @@ export function publicHistory(entry, store = null) {
 export function publicFlow(flow, store = null) {
   if (!isObject(flow)) return flow
   const extraSensitive = store !== null && flow.projectId ? sensitiveHeadersFor(store, flow.projectId) : []
-  return {
+  return dropNullAssertionFailures({
     ...flow,
     steps: (Array.isArray(flow.steps) ? flow.steps : []).map((step) => attachPublicAssertions({
       ...step,
@@ -818,7 +829,7 @@ export function publicFlow(flow, store = null) {
         : [],
       extract: Array.isArray(step.extract) ? step.extract.map((item) => ({ ...item })) : [],
     }, step.assertions, extraSensitive)),
-  }
+  })
 }
 
 export function publicRunSummary(run) {
@@ -893,7 +904,7 @@ function publicRunRequest(request, extraSensitive) {
 export function publicRun(run, store = null) {
   if (!isObject(run)) return run
   const extraSensitive = store !== null && run.projectId ? sensitiveHeadersFor(store, run.projectId) : []
-  return {
+  return dropNullAssertionFailures({
     ...run,
     variables: redactVariables(run.variables),
     steps: (Array.isArray(run.steps) ? run.steps : []).map((step) => {
@@ -912,7 +923,7 @@ export function publicRun(run, store = null) {
       }
       return attachPublicAssertions(out, step.assertions, extraSensitive)
     }),
-  }
+  })
 }
 
 export function publicCase(item, store = null) {
@@ -939,7 +950,7 @@ export function publicCase(item, store = null) {
 export function publicSuite(item, store = null) {
   if (!isObject(item)) return item
   const extraSensitive = store !== null && item.projectId ? sensitiveHeadersFor(store, item.projectId) : []
-  return {
+  return dropNullAssertionFailures({
     ...item,
     variables: Array.isArray(item.variables)
       ? item.variables.map((variable) => (isObject(variable) && variable.secret === true
@@ -956,7 +967,7 @@ export function publicSuite(item, store = null) {
       extract: Array.isArray(step.extract) ? step.extract.map((row) => ({ ...row })) : [],
     }, step.assertions, extraSensitive)),
     notes: Array.isArray(item.notes) ? item.notes.map((row) => ({ ...row })) : [],
-  }
+  })
 }
 
 export function publicStore(store) {

@@ -152,6 +152,48 @@ const valueCases = [
   },
 ]
 
+const specialValueCases = [
+  {
+    name: 'non-enumerable own key',
+    kind: 'nonEnumerable',
+    schema: { type: 'object', additionalProperties: true },
+  },
+  {
+    name: 'symbol own key',
+    kind: 'symbol',
+    schema: { type: 'object', additionalProperties: true },
+  },
+  {
+    name: 'throwing enumerable getter',
+    kind: 'throwingGetter',
+    schema: { type: 'object', additionalProperties: true },
+  },
+]
+
+function specialValue(kind) {
+  if (kind === 'nonEnumerable') {
+    const value = {}
+    Object.defineProperty(value, 'hidden', { value: 1, enumerable: false })
+    return value
+  }
+  if (kind === 'symbol') {
+    const value = {}
+    value[Symbol('hidden')] = 1
+    return value
+  }
+  if (kind === 'throwingGetter') {
+    const value = {}
+    Object.defineProperty(value, 'a', {
+      enumerable: true,
+      get() {
+        throw new Error('getter exploded')
+      },
+    })
+    return value
+  }
+  throw new Error('unknown special value kind: ' + kind)
+}
+
 function loadHost(entry) {
   if (!entry) throw new Error('DSH_TOOLS_ENTRY must point at @deepseek-ai/dsh-tools/lib/index.js')
   return import(pathToFileURL(entry).href)
@@ -208,6 +250,10 @@ async function buildFixture(host, entry, tools) {
     assert.notEqual(hostError, '', item.name + ' must be rejected by the DSH host')
     return { name: item.name, schema: item.schema, hostError }
   })
+  const specialValues = specialValueCases.map((item) => {
+    const hostErrors = host.validateJsonSchemaValue(item.schema, specialValue(item.kind), '')
+    return { name: item.name, kind: item.kind, schema: item.schema, hostErrors }
+  })
   const values = valueCases.map((item) => {
     const schema = schemaFor(item, tools)
     const hostErrors = host.validateJsonSchemaValue(schema, item.value, '')
@@ -230,6 +276,7 @@ async function buildFixture(host, entry, tools) {
     acceptedSchemas,
     invalidSchemas: invalid,
     values,
+    specialValues,
   }
 }
 
@@ -252,7 +299,13 @@ async function checkFixture(host, fixture, tools) {
     const errors = host.validateJsonSchemaValue(schemaFor(item, tools), item.value, '')
     assert.deepEqual(errors, item.hostErrors, item.name)
   }
-  console.log('host contract ok: ' + fixture.acceptedSchemas.length + ' schemas, ' + fixture.invalidSchemas.length + ' invalid schemas, ' + fixture.values.length + ' values')
+  for (const item of fixture.specialValues) {
+    const errors = host.validateJsonSchemaValue(item.schema, specialValue(item.kind), '')
+    assert.deepEqual(errors, item.hostErrors, item.name)
+  }
+  console.log('host contract ok: ' + fixture.acceptedSchemas.length + ' schemas, '
+    + fixture.invalidSchemas.length + ' invalid schemas, '
+    + (fixture.values.length + fixture.specialValues.length) + ' values')
 }
 
 async function main() {

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-01T01:10:19.053Z",
+  "generatedAt": "2026-12-01T02:53:48.474Z",
   "host": {
     "module": "@deepseek-ai/dsh-tools",
     "version": "0.2.2-rc.5",
@@ -428,6 +428,41 @@
       "value": 1,
       "hostErrors": [
         "\"arguments\" must be an object"
+      ]
+    }
+  ],
+  "specialValues": [
+    {
+      "name": "non-enumerable own key",
+      "kind": "nonEnumerable",
+      "schema": {
+        "type": "object",
+        "additionalProperties": true
+      },
+      "hostErrors": [
+        "\"arguments\" must be a lossless JSON object"
+      ]
+    },
+    {
+      "name": "symbol own key",
+      "kind": "symbol",
+      "schema": {
+        "type": "object",
+        "additionalProperties": true
+      },
+      "hostErrors": [
+        "\"arguments\" must be a lossless JSON object"
+      ]
+    },
+    {
+      "name": "throwing enumerable getter",
+      "kind": "throwingGetter",
+      "schema": {
+        "type": "object",
+        "additionalProperties": true
+      },
+      "hostErrors": [
+        "\"arguments\" must be a lossless JSON object"
       ]
     }
   ]
