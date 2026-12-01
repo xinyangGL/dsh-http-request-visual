@@ -7,24 +7,29 @@
 //
 // Usage:
 //   node scripts/e2e.mjs [--port 61028] [--work C:/workspace/.tmp-e2e] \
-//     [--result <path>] [--keep]
+//     [--result <path>] [--evidence <path>] [--keep]
 //
 // Environment overrides:
 //   DSH_BIN          path to the DSH lib/bin.js
 //   DSH_TOOLS_ENTRY  path to @deepseek-ai/dsh-tools/lib/index.js
-//   DSH_HOME         DSH home (profiles and credentials)
+//   DSH_HOME         ignored; the runner always uses <work>/dsh-home
 //   E2E_PORT         default port when --port is absent
 
 import fs from 'node:fs'
 import http from 'node:http'
-import os from 'node:os'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { assertInsideWork, assertSafeWorkDir, isMarkedWorkDir } from './e2e-safety.mjs'
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const pkg = JSON.parse(fs.readFileSync(path.join(repo, 'package.json'), 'utf8'))
+
+function portable(target) {
+  const relative = path.relative(repo, target)
+  return (relative === '' ? '.' : relative).split(path.sep).join('/')
+}
 const version = pkg.version
 const node = process.execPath
 const args = process.argv.slice(2)
@@ -54,19 +59,31 @@ if (hostToolsEntry === '') {
 
 const port = Number(arg('--port', process.env.E2E_PORT || '61028'))
 const work = path.resolve(arg('--work', path.join(repo, '.tmp-e2e-' + version)))
-// Keep the DSH home inside the disposable work directory unless the caller
-// explicitly points DSH_HOME elsewhere. Reusing the real ~/.dsh would mix the
-// E2E profile and credentials with the user's desktop profile.
-const dshHome = process.env.DSH_HOME || path.join(work, 'dsh-home')
+// Never reuse an inherited DSH_HOME: the runner always creates its own home
+// inside work. The work directory is cleaned only after the safety guard has
+// proven that it is absent, empty, or already marked as disposable.
+const dshHome = path.join(work, 'dsh-home')
 const dataDir = path.join(work, 'data')
 const toolData = path.join(work, 'tool-data')
 const workspace = path.join(work, 'workspace')
 const toolWorkspace = path.join(work, 'tool-workspace')
 const toolHome = path.join(work, 'home')
 const resultFile = path.resolve(arg('--result', work + '-result.json'))
+const verificationFile = arg('--evidence', '')
+const verification = verificationFile === ''
+  ? {}
+  : JSON.parse(fs.readFileSync(path.resolve(verificationFile), 'utf8'))
 const baseUrl = 'http://127.0.0.1:' + port
 
+try {
+  assertSafeWorkDir(work, { repo })
+} catch (error) {
+  console.error((error.code || 'unsafe_work_dir') + ': ' + error.message)
+  process.exit(2)
+}
+
 for (const dir of [dataDir, toolData, workspace, toolWorkspace, toolHome, dshHome]) {
+  assertInsideWork(work, dir)
   fs.rmSync(dir, { recursive: true, force: true })
   fs.mkdirSync(dir, { recursive: true })
 }
@@ -103,7 +120,8 @@ const emptyStore = {
     migrate: null,
   },
 }
-fs.writeFileSync(path.join(dataDir, 'store.json'), JSON.stringify(emptyStore, null, 2))
+const hostStoreFile = path.join(dataDir, 'store.json')
+fs.writeFileSync(hostStoreFile, JSON.stringify(emptyStore, null, 2))
 
 const target = http.createServer((req, res) => {
   if (req.url.startsWith('/fail')) {
@@ -201,7 +219,8 @@ try {
     projects: health.store?.projects,
     history: health.store?.history,
   }
-  check('hostStoreBytes', typeof evidence.host.storeBytes, 'number')
+  check('hostStoreBytes', evidence.host.storeBytes, fs.statSync(hostStoreFile).size)
+  check('hostStoreBytesPositive', typeof evidence.host.storeBytes === 'number' && evidence.host.storeBytes > 0, true)
   check('hostProjects', evidence.host.projects, 0)
   check('hostHistory', evidence.host.history, 0)
 
@@ -210,7 +229,7 @@ try {
   const project = boot.body.ensured.project
   check('projectCreated', typeof project.id, 'string')
   evidence.projectId = project.id
-  evidence.demo = { projectId: project.id, targetBaseUrl: targetBase, workspace }
+  evidence.demo = { projectId: project.id, targetBaseUrl: targetBase, workspace: portable(workspace) }
 
   const httpSend = await api('/api/dsh-http-visual/send', {
     method: 'POST',
@@ -228,7 +247,8 @@ try {
   check('httpHistoryId', typeof httpSend.body.historyId, 'string')
   check('httpRequestObject', httpSend.body.result?.request !== null
     && typeof httpSend.body.result?.request === 'object'
-    && !Array.isArray(httpSend.body.result.request), true)
+    && !Array.isArray(httpSend.body.result.request)
+    && Object.getPrototypeOf(httpSend.body.result.request) === Object.prototype, true)
   check('httpRequestHasNoAssertionsKey', Object.hasOwn(httpSend.body.result?.request || {}, 'assertions'), false)
   evidence.httpHistoryId = httpSend.body.historyId
 
@@ -382,25 +402,35 @@ try {
 
   const endHealth = await api('/api/dsh-http-visual/health')
   evidence.finalStoreBytes = endHealth.body.store?.bytes
-  check('finalStoreBytes', typeof evidence.finalStoreBytes, 'number')
+  check('finalStoreBytes', evidence.finalStoreBytes, fs.statSync(hostStoreFile).size)
+  check('finalStoreBytesPositive', typeof evidence.finalStoreBytes === 'number' && evidence.finalStoreBytes > 0, true)
   check('finalProjects', endHealth.body.store?.projects, 1)
   check('finalHistory', endHealth.body.store?.history, 1)
   evidence.toolStoreBytes = fs.statSync(path.join(toolData, 'store.json')).size
+  check('toolRevision', typeof evidence.toolRevision === 'number' && evidence.toolRevision > 0, true)
+  check('toolProjects', evidence.toolProjects, 1)
+  check('toolHistory', evidence.toolHistory, 2)
+  check('toolFlowRuns', evidence.toolFlowRuns, 1)
+  check('toolRequests', evidence.toolRequests, 2)
+  check('toolFlows', evidence.toolFlows, 1)
+  check('toolStoreBytes', typeof evidence.toolStoreBytes === 'number' && evidence.toolStoreBytes > 0, true)
   const allTrue = Object.values(checks).every(Boolean)
   const result = {
     version,
     generatedAt: new Date().toISOString(),
     baseUrl,
-    dataDir,
-    toolData,
+    dataDir: portable(dataDir),
+    toolData: portable(toolData),
     host: evidence.host,
     demo: evidence.demo,
+    tests: verification.tests ?? null,
+    smoke: verification.smoke ?? null,
     checks,
     checkCount: Object.keys(checks).length,
     evidence,
     reproduction: [
       'npm run test:fixture',
-      'DSH_BIN=<dsh/lib/bin.js> npm run e2e -- --port 61028',
+      'DSH_BIN=<dsh/lib/bin.js> npm run e2e -- --port 61028 --evidence <verification.json>',
       'DSH_TOOLS_ENTRY=<dsh-tools/lib/index.js> npm run test:host',
     ],
     bundle: {
@@ -427,6 +457,7 @@ try {
   target.close()
   if (!keep) {
     try {
+      if (!isMarkedWorkDir(work)) throw new Error('work directory no longer carries the E2E marker')
       fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
     } catch (error) {
       console.warn('warning: could not remove work directory ' + work + ': ' + error.message)

@@ -1,6 +1,6 @@
 {
   "name": "dsh-http-request-visual",
-  "version": "0.14.30",
+  "version": "0.14.31",
   "description": "Visual HTTP API testing workbench for DeepSeek Harness: spaces, environments, named requests, assertions, replayable flows, case data rows, memory suggestions, a headless suite runner with JSON/JUnit/HTML reports, a native right-sidebar live activity panel for agent calls, and eight agent-callable tools including read-only evidence lookup, asset management, session evidence reports and a deterministic workspace export for CI.",
   "type": "module",
   "license": "MIT",

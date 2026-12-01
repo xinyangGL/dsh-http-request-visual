@@ -168,6 +168,31 @@ const specialValueCases = [
     kind: 'throwingGetter',
     schema: { type: 'object', additionalProperties: true },
   },
+  {
+    name: 'array extra own key',
+    kind: 'arrayExtraKey',
+    schema: { type: 'array', items: { type: 'string' } },
+  },
+  {
+    name: 'array non-enumerable own key',
+    kind: 'arrayNonEnumerableKey',
+    schema: { type: 'array', items: { type: 'string' } },
+  },
+  {
+    name: 'array symbol own key',
+    kind: 'arraySymbolKey',
+    schema: { type: 'array', items: { type: 'string' } },
+  },
+  {
+    name: 'array throwing index getter',
+    kind: 'arrayThrowingGetter',
+    schema: { type: 'array', items: { type: 'string' } },
+  },
+  {
+    name: 'array null prototype',
+    kind: 'arrayNullPrototype',
+    schema: { type: 'array', items: { type: 'string' } },
+  },
 ]
 
 function specialValue(kind) {
@@ -189,6 +214,36 @@ function specialValue(kind) {
         throw new Error('getter exploded')
       },
     })
+    return value
+  }
+  if (kind === 'arrayExtraKey') {
+    const value = ['a']
+    value.extra = 'x'
+    return value
+  }
+  if (kind === 'arrayNonEnumerableKey') {
+    const value = ['a']
+    Object.defineProperty(value, 'hidden', { value: 1, enumerable: false })
+    return value
+  }
+  if (kind === 'arraySymbolKey') {
+    const value = ['a']
+    value[Symbol('hidden')] = 1
+    return value
+  }
+  if (kind === 'arrayThrowingGetter') {
+    const value = ['a']
+    Object.defineProperty(value, '0', {
+      enumerable: true,
+      get() {
+        throw new Error('index exploded')
+      },
+    })
+    return value
+  }
+  if (kind === 'arrayNullPrototype') {
+    const value = ['a']
+    Object.setPrototypeOf(value, null)
     return value
   }
   throw new Error('unknown special value kind: ' + kind)

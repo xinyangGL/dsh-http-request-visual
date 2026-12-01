@@ -3,10 +3,10 @@
 ## 运行
 
 ```bash
-npm test          # node --test，13 个文件 214 个用例（`node --test` 自动发现时还会把 test/smoke.mjs 算作 1 个，共 215）
+npm test          # node --test，13 个文件 215 个用例（`node --test` 自动发现时还会把 test/smoke.mjs 算作 1 个，共 216）
 npm run smoke     # 用 fake ctx 验证插件契约（8 工具 + 1 条 prefix 路由）
 npm run build     # esbuild 打包 src/client/index.jsx -> client.js
-npm run test:fixture # 无需 DSH，逐字复验 8 个 accepted / 19 个 rejected / 18 个 values
+npm run test:fixture # 无需 DSH，逐字复验 8 个 accepted / 19 个 rejected / 23 个 values
 npm run test:host   # 需 DSH_TOOLS_ENTRY 指向真实 @deepseek-ai/dsh-tools/lib/index.js
 ```
 
@@ -28,7 +28,7 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 | test/live-bridge.test.mjs | 4 | bridge：只对当前会话的 request start 与 agent run.start 打开右侧栏（step/end 不抢焦点）、同一会话第二次 start 不再抢焦点而新会话再展开一次、canOpen=false 时等 mounted 再打开、openTab 首次抛错后 400ms 重试成功、页面常驻 entry 通过 openLivePanel 重新打开 |
 | test/sse.test.mjs | 4 | SSE writer 的 `event:`/`data:` 格式、`res.write` 返回 false 后的队列与 `drain` 刷新、队列超过 64KB 时回调 `onOverflow` 并拒绝入队 |
 | test/event-stream.test.mjs | 2 | 单 EventSource 按类型 fan-out、最后一个退订关闭；`reconnecting` → `offline` 状态通知 |
-| test/contract.test.mjs | 27 | 工具输出契约：sanitizer 删除 undefined 对象键、数组洞转 null、NaN/Infinity 转 null，strict 模式抛出带 JSON path 的 `invalid_tool_output`，并拒绝 bigint/循环引用/类实例；`validateOutput` 覆盖 required/type/additionalProperties/const/oneOf；send 默认/select/fields/断言失败/网络错误/dryRun/幂等、history project=all 与分页、list/context、save/assets、flow save 与 summary/full、flow/test list 全部用 `assertLossless` + schema 校验；本地 schema 镜像与真实 DSH 宿主夹具逐字一致（8 个 accepted、19 个 rejected、18 个 values）；稀疏数组、跨 realm 普通对象、抛错 getter 与七个公开投影的 null 断言清理 |
+| test/contract.test.mjs | 28 | 工具输出契约：sanitizer 删除 undefined 对象键、数组洞转 null、NaN/Infinity 转 null，strict 模式抛出带 JSON path 的 `invalid_tool_output`，并拒绝 bigint/循环引用/类实例；`validateOutput` 覆盖 required/type/additionalProperties/const/oneOf；send 默认/select/fields/断言失败/网络错误/dryRun/幂等、history project=all 与分页、list/context、save/assets、flow save 与 summary/full、flow/test list 全部用 `assertLossless` + schema 校验；本地 schema 镜像与真实 DSH 宿主夹具逐字一致（8 个 accepted、19 个 rejected、23 个 values）；稀疏数组、跨 realm 普通对象、抛错 getter、数组额外/非枚举/symbol 键、索引 getter、null 原型、七个公开投影的 null 断言清理与 E2E 工作目录守卫 |
 
 0.12.2 新增覆盖：store 的外部锁 409、环境 rev 与 history provenance 重载保留；engine 的 environment trace、失败 details/failure、time 拒绝 `eq`；routes 的 `Last-Event-ID` resync、复跑环境变更/删除 409；tools 的 body wrapper（form/urlencoded/formdata/binaryBase64）、binary 非法 base64、失败摘要与 `failure` 顶层字段、test 工具的 replay/promote/case/suite CRUD；sse 的 `id:` 行。
 
@@ -74,9 +74,11 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 
 0.14.16 新增覆盖：删除全部断言 `id` 后，旧库首次加载在跨进程锁内补随机 `a_` id 并写回；并发 mutation 与另一个 CLI 导出不会覆盖或回退 revision，迁移后的 id 在 `/requests`、raw store、导出和重启后一致；写回失败返回 503 `assertion_id_persist_failed`。0.14.16 E2E 证据：`docs/e2e/0.14.16.json` 钉住 28 项锁内迁移、并发 mutation、并发导出、重启与 lock 清理检查。
 
+0.14.31 新增覆盖：数组输出契约补齐：额外/非枚举/symbol 键、索引 getter 与 null 原型数组在严格模式抛 `invalid_tool_output`、修复模式删除并告警，`validateOutput` 的 dense/generic 文案与宿主一致；夹具新增 5 类数组边界，总计 8 accepted / 19 rejected / 23 values，契约 28 个。`scripts/e2e.mjs` 只使用工作目录内隔离的 `DSH_HOME`，新增安全守卫拒绝未标记非空目录、根目录、home 与仓库，host store 文件字节数、tool store 的 revision/projects/history/requests/flows/flowRuns 计数全部显式断言，`--evidence` 让 manifest 与 runner 输出同构（64 项，相对路径，含 `allTrue`）。0.14.31 E2E 证据：`docs/e2e/0.14.31.json` 含 64 项检查。
+
 0.14.30 新增覆盖：`publicHistory`、`publicHistoryError`（含 `details`）、`publicRun`、`publicFlow`、`publicSuite` 与 `publicCase` 在 `assertionFailures` 缺失时删除该字段，tools 与 history 投影不再出现 null 失败断言；本地镜像把非枚举键和 symbol 键判为有损，严格模式抛 `invalid_tool_output`、修复模式删除键并告警，抛错 getter 归为 object 的 `must be a lossless JSON object`；宿主夹具扩到 18 个代表值并与真实宿主逐字一致。`scripts/e2e.mjs` 使用工作目录内隔离 DSH profile，按 `DSH_BIN`/`DSH_TOOLS_ENTRY` 启动，host store 计数 0→1 显式断言，新增 finalStoreBytes 与 plain-object 检查，55 项全部通过。0.14.30 E2E 证据：`docs/e2e/0.14.30.json` 含 55 项检查。
 
-0.14.29 新增覆盖：`publicRequest`、`publicHistory`、`publicFlow`、`publicRunRequest`、`publicRun`、`publicCase`、`publicSuite` 在断言缺失时删除 `assertions`，store 与工具结果不再出现 `assertions:null`/`assertionFailures:null`；本地镜像把跨 realm 普通对象按 object 处理，稀疏数组先跳过空洞再报宿主 dense 文案，抛错 getter 归为 lossless JSON 错误；`scripts/e2e.mjs` 支持 `DSH_BIN`/`DSH_TOOLS_ENTRY`/`--keep` 与 repo-local 工作目录，host 计数读 `health.store`，递归扫描 raw store 的 null 断言并新增 flow save/step 检查（48 项）。0.14.29 E2E 证据：`docs/e2e/0.14.29.json` 含 48 项检查。
+0.14.29 新增覆盖：`publicRequest`、`publicHistory`、`publicFlow`、`publicRunRequest`、`publicRun`、`publicCase`、`publicSuite` 在断言缺失时删除 `assertions`，store 与工具结果不再出现 `assertions:null`（`assertionFailures` 的清理在 0.14.30 补上）；本地镜像把跨 realm 普通对象按 object 处理，稀疏数组先跳过空洞再报宿主 dense 文案，抛错 getter 归为 lossless JSON 错误；`scripts/e2e.mjs` 支持 `DSH_BIN`/`--keep` 与 repo-local 工作目录（`DSH_TOOLS_ENTRY` 从 0.14.30 起支持），host 计数读 `health.store`，递归扫描 raw store 的 null 断言并新增 flow save/step 检查（48 项）。0.14.29 E2E 证据：`docs/e2e/0.14.29.json` 含 48 项检查。
 
 0.14.28 新增覆盖：本地 schema 镜像逐字对齐真实宿主，required、enum、const、description/title/default/examples 注解、循环引用与错位 properties/items 均按宿主规则和文案拒绝；注册期真正调用 assertSupportedOutputSchema；publicRunRequest 与 publicRun 的步骤断言同时抑制 null。夹具扩到 8 个可接受 schema、19 个应拒绝写法与 15 个代表性输出，npm run test:fixture 不依赖 DSH 即可逐字复验，Windows/Linux 两个 CI job 都执行；scripts/host-contract.mjs 的临时目录改为按需创建并在 finally 清理。新增可提交的 scripts/e2e.mjs，真实启动 0.14.28 宿主，覆盖 HTTP 发送/dryRun、8 个工具 schema 与 value 校验、flow 保存/运行以及 store 中不存在 null 断言字段。0.14.28 E2E 证据：docs/e2e/0.14.28.json 含 46 项检查。
 0.14.27 新增覆盖：本地 schema 镜像与真实 DSH 宿主对齐，拒绝 type 与 oneOf 并存、单分支 oneOf、缺 type/oneOf 的约束节点以及错位的 properties/items；`const` 按 JSON 深比较校验。`test/fixtures/dsh-schema-contract.json` 记录 @deepseek-ai/dsh-tools 0.2.2-rc.5 的 8 个可接受 schema、7 个应拒绝写法与 8 个代表性输出，`scripts/host-contract.mjs --check` 在真实宿主上复验，契约用例增至 25 个。`publicSendResult` 同时抑制 null 断言字段。0.14.27 E2E 证据：`docs/e2e/0.14.27.json` 含 32 项检查，覆盖 8 个工具 schema、工具默认发送、dryRun、断言失败、HTTP 默认发送与 dryRun。
@@ -279,9 +281,14 @@ Windows 下 `npm test` 显式列出文件，避免 cmd 不展开 glob。
 150. 0.14.28 宿主夹具：`npm run test:fixture` 在无 DSH 环境逐字复验 8 个 accepted schema、19 个 rejected 写法与 15 个 values；`npm run test:host` 在真实 `@deepseek-ai/dsh-tools` 0.2.2-rc.5 上复验同一夹具；注册期 `assertSupportedOutputSchema`、`publicRunRequest`/`publicRun` 的 null 抑制由契约用例覆盖。
 151. 0.14.28 证据：`docs/e2e/0.14.28.json` 可解析，checks 46 项全为 true，bundle 269861 bytes / sha256 `b640141d…`；契约 25 个，全量 212 用例（自动发现 213）；`scripts/e2e.mjs` 可重跑并生成同一结构的证据 JSON。
 
-152. 0.14.30 断言失败投影：seed 一条 `error.assertionFailures:null` 的历史并构造 `publicHistoryError`，再检查 `publicHistory`、`publicFlow`、`publicRun`、`publicCase`、`publicSuite` 的顶层与步骤级输出，均不得出现 `assertionFailures:null`；非枚举键、symbol 键与抛错 getter 在严格/修复模式的行为由 `test/contract.test.mjs` 覆盖。
-153. 0.14.30 证据：`docs/e2e/0.14.30.json` 可解析，checks 55 项全为 true，bundle 269861 bytes / sha256 `0d44cee5…`；契约 27 个，全量 214 用例（自动发现 215）；`npm run test:fixture` 复验 8/19/18，`npm run e2e` 使用隔离 profile 生成同结构证据。
-
 152. 0.14.29 投影与镜像边界：请求/历史/流程/运行/用例/套件投影在断言缺失时不再输出 `assertions:null`；契约测试用稀疏数组、跨 realm 对象与抛错 getter 校验本地镜像和宿主文案一致。
 
 153. 0.14.29 证据：`docs/e2e/0.14.29.json` 可解析，checks 48 项全为 true，bundle 269861 bytes / sha256 `c8c1c2cf…`；契约 27 个，全量 214 用例（自动发现 215）；`scripts/e2e.mjs` 使用 repo-local 工作目录，递归扫描 store 中不存在 null 断言字段。
+
+154. 0.14.30 断言失败投影：seed 一条 `error.assertionFailures:null` 的历史并构造 `publicHistoryError`，再检查 `publicHistory`、`publicFlow`、`publicRun`、`publicCase`、`publicSuite` 的顶层与步骤级输出，均不得出现 `assertionFailures:null`；非枚举键、symbol 键与抛错 getter 在严格/修复模式的行为由 `test/contract.test.mjs` 覆盖。
+
+155. 0.14.30 证据：`docs/e2e/0.14.30.json` 可解析，checks 55 项全为 true，bundle 269861 bytes / sha256 `0d44cee5…`；契约 27 个，全量 214 用例（自动发现 215）；`npm run test:fixture` 复验 8/19/18，`npm run e2e` 使用隔离 profile 生成同结构证据。
+
+156. 0.14.31 数组与 E2E 安全：额外/非枚举/symbol 键、索引 getter 与 null 原型数组在 `sanitizeOutput`/assertLossless 中按对象同款规则处理；`scripts/e2e-safety.mjs` 拒绝未标记非空目录、根目录、home 与仓库，继承的 `DSH_HOME` 不再被使用或清理。
+
+157. 0.14.31 证据：`docs/e2e/0.14.31.json` 由 runner 原样生成，checks 64 项全为 true，bundle 269861 bytes / sha256 `4097e820…`；契约 28 个，全量 215 用例（自动发现 216）；`npm run test:fixture` 复验 8/19/23，真实宿主同。

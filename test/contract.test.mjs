@@ -32,6 +32,7 @@ const hostFixture = JSON.parse(fs.readFileSync(new URL('./fixtures/dsh-schema-co
 const mod = await import('../src/host/index.js')
 const contract = await import('../src/host/output-contract.js')
 const store = await import('../src/host/store.js')
+const safety = await import('../scripts/e2e-safety.mjs')
 const tools = new Map()
 const ctx = {
   effect(fn) {
@@ -430,6 +431,77 @@ test('local mirror handles sparse arrays, cross-realm records, and throwing gett
     ['"arguments" must be a lossless JSON object'],
   )
   assert.throws(() => contract.assertLossless(symbolic), /non-enumerable or symbol key/)
+
+  const arrayWithExtra = ['a']
+  arrayWithExtra.extra = 'x'
+  assert.deepEqual(
+    contract.validateOutput(arrayWithExtra, { type: 'array', items: { type: 'string' } }),
+    ['"arguments" must be a dense lossless JSON array'],
+  )
+  assert.throws(() => contract.assertLossless(arrayWithExtra), /non-enumerable or extra array key/)
+  let repairs = []
+  assert.deepEqual(contract.sanitizeOutput(arrayWithExtra, { onRepair: (info) => repairs.push(info) }), ['a'])
+  assert.deepEqual(repairs.map((info) => info.path + ':' + info.kind), ['$:non-enumerable or extra array key'])
+
+  const arrayWithHidden = ['a']
+  Object.defineProperty(arrayWithHidden, 'hidden', { value: 1, enumerable: false })
+  assert.deepEqual(
+    contract.validateOutput(arrayWithHidden, { type: 'array', items: { type: 'string' } }),
+    ['"arguments" must be a dense lossless JSON array'],
+  )
+  assert.throws(() => contract.assertLossless(arrayWithHidden), /non-enumerable or extra array key/)
+
+  const arrayWithGetter = ['a']
+  Object.defineProperty(arrayWithGetter, '0', {
+    enumerable: true,
+    get() {
+      throw new Error('index exploded')
+    },
+  })
+  assert.deepEqual(
+    contract.validateOutput(arrayWithGetter, { type: 'array', items: { type: 'string' } }),
+    ['"arguments" must be a lossless JSON value'],
+  )
+  assert.throws(() => contract.sanitizeOutput(arrayWithGetter), (error) => {
+    assert.equal(error.code, 'invalid_tool_output')
+    assert.equal(error.path, '$[0]')
+    return true
+  })
+
+  const arrayWithoutPrototype = ['a']
+  Object.setPrototypeOf(arrayWithoutPrototype, null)
+  assert.deepEqual(
+    contract.validateOutput(arrayWithoutPrototype, { type: 'array', items: { type: 'string' } }),
+    ['"arguments" must be a lossless JSON value'],
+  )
+  assert.throws(() => contract.assertLossless(arrayWithoutPrototype), /array prototype/)
+  assert.deepEqual(contract.sanitizeOutput(arrayWithoutPrototype, { onRepair() {} }), ['a'])
+  assert.equal(Object.getPrototypeOf(contract.sanitizeOutput(arrayWithoutPrototype, { onRepair() {} })), Array.prototype)
+})
+
+test('E2E work guard refuses unmarked non-empty directories and outside paths', () => {
+  const unsafe = path.join(root, 'unsafe-work')
+  fs.mkdirSync(unsafe, { recursive: true })
+  fs.writeFileSync(path.join(unsafe, 'keep.txt'), 'keep')
+  assert.throws(
+    () => safety.assertSafeWorkDir(unsafe, { repo: repoRoot }),
+    (error) => error.code === 'unsafe_work_dir',
+  )
+  assert.equal(fs.readFileSync(path.join(unsafe, 'keep.txt'), 'utf8'), 'keep')
+  assert.equal(fs.existsSync(path.join(unsafe, safety.E2E_WORK_MARKER)), false)
+
+  const safe = path.join(root, 'safe-work')
+  safety.assertSafeWorkDir(safe, { repo: repoRoot })
+  assert.equal(fs.existsSync(path.join(safe, safety.E2E_WORK_MARKER)), true)
+  fs.writeFileSync(path.join(safe, 'scratch.txt'), 'scratch')
+  assert.equal(safety.assertSafeWorkDir(safe, { repo: repoRoot }), safe)
+  assert.equal(safety.assertInsideWork(safe, path.join(safe, 'dsh-home')), path.join(safe, 'dsh-home'))
+  assert.throws(
+    () => safety.assertInsideWork(safe, path.join(safe, '..', 'outside')),
+    (error) => error.code === 'outside_work',
+  )
+  assert.throws(() => safety.assertSafeWorkDir(repoRoot, { repo: repoRoot }), (error) => error.code === 'unsafe_work_dir')
+  assert.throws(() => safety.assertSafeWorkDir(path.parse(repoRoot).root, { repo: repoRoot }), (error) => error.code === 'unsafe_work_dir')
 })
 
 test('store projections omit null assertions at every level', () => {
@@ -487,6 +559,36 @@ test('local schema mirror agrees with the recorded DSH host contract', () => {
     if (kind === 'symbol') {
       const value = {}
       value[Symbol('hidden')] = 1
+      return value
+    }
+    if (kind === 'arrayExtraKey') {
+      const value = ['a']
+      value.extra = 'x'
+      return value
+    }
+    if (kind === 'arrayNonEnumerableKey') {
+      const value = ['a']
+      Object.defineProperty(value, 'hidden', { value: 1, enumerable: false })
+      return value
+    }
+    if (kind === 'arraySymbolKey') {
+      const value = ['a']
+      value[Symbol('hidden')] = 1
+      return value
+    }
+    if (kind === 'arrayThrowingGetter') {
+      const value = ['a']
+      Object.defineProperty(value, '0', {
+        enumerable: true,
+        get() {
+          throw new Error('index exploded')
+        },
+      })
+      return value
+    }
+    if (kind === 'arrayNullPrototype') {
+      const value = ['a']
+      Object.setPrototypeOf(value, null)
       return value
     }
     const value = {}

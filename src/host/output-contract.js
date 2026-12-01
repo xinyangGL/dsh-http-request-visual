@@ -68,6 +68,19 @@ function hasOnlyEnumerableStringKeys(value) {
   }
 }
 
+function hasOnlyArrayIndexKeys(value) {
+  try {
+    const keys = Reflect.ownKeys(value)
+    for (const key of keys) {
+      if (key === 'length') continue
+      if (typeof key !== 'string' || !/^(0|[1-9]\d*)$/.test(key) || Number(key) >= value.length) return false
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
 function isJsonSchemaRecord(value) {
   return isPlainJsonRecord(value) && hasOnlyEnumerableStringKeys(value)
 }
@@ -171,9 +184,27 @@ export function sanitizeOutput(value, options = {}) {
     seen.add(input)
     let out
     if (Array.isArray(input)) {
+      // Arrays have the same lossless rules as objects: extra, non-enumerable
+      // and symbol keys are invisible to JSON.stringify, while an index getter
+      // cannot be read safely. Strict mode rejects; repair mode copies only the
+      // indexed values. A null or foreign prototype is also repaired by copying
+      // into this realm's ordinary array.
+      try {
+        if (Object.getPrototypeOf(input) !== Array.prototype) repair(path, 'array prototype')
+        else if (!hasOnlyArrayIndexKeys(input)) repair(path, 'non-enumerable or extra array key')
+      } catch (error) {
+        if (error instanceof OutputContractError) throw error
+        throw new OutputContractError('工具输出包含无法无损序列化的值: array prototype', path)
+      }
       out = []
       for (let index = 0; index < input.length; index += 1) {
-        const child = visit(input[index], path + '[' + index + ']')
+        let rawChild
+        try {
+          rawChild = input[index]
+        } catch {
+          throw new OutputContractError('工具输出包含无法无损序列化的值: getter', path + '[' + index + ']')
+        }
+        const child = visit(rawChild, path + '[' + index + ']')
         out.push(child === undefined ? null : child)
       }
     } else if (isPlainJsonRecord(input)) {
@@ -261,6 +292,10 @@ function diagnosticPath(path) {
   return path === '' ? 'arguments' : path
 }
 
+function losslessValueViolation(path) {
+  return ['"' + diagnosticPath(path) + '" must be a lossless JSON value']
+}
+
 function checkScalarValue(node, value, path) {
   const allowed = Object.hasOwn(node, 'enum') ? node.enum : undefined
   if (allowed !== undefined && !allowed.includes(value)) {
@@ -338,10 +373,26 @@ function validateValueNode(value, node, path) {
         const items = node.items
         // The host builds item frames with Array.prototype.flatMap, which skips
         // holes. A sparse array is therefore reported by the final density
-        // check, not as an item-type error at a hole.
+        // check, not as an item-type error at a hole. An index getter, a null
+        // prototype, or any prototype without flatMap throws while the host
+        // builds those frames, and the host reports the generic lossless-value
+        // violation for the array node.
+        let prototype
+        try {
+          prototype = Object.getPrototypeOf(value)
+        } catch {
+          return losslessValueViolation(path)
+        }
+        if (prototype === null || typeof prototype.flatMap !== 'function') return losslessValueViolation(path)
         for (let index = 0; index < value.length; index += 1) {
           if (!Object.hasOwn(value, index)) continue
-          violations.push(...validateValue(value[index], items, path + '[' + index + ']'))
+          let entry
+          try {
+            entry = value[index]
+          } catch {
+            return losslessValueViolation(path)
+          }
+          violations.push(...validateValue(entry, items, path + '[' + index + ']'))
         }
       }
       if (violations.length > 0) return violations

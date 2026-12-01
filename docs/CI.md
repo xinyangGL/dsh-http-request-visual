@@ -75,7 +75,7 @@ dsh-http-visual-export-workspace --project api-bench --out workspace.json --verb
 
 仓库自带 `.github/workflows/ci.yml`，与上面的"运行你的套件"示例分开：
 
-- `windows-latest`：`npm ci` → `npm test`（13 个文件 214 用例）→ `npm run test:fixture`（无需 DSH 的 8/19/18 夹具复验）→ `npm run smoke` → `npm run build`，最后 `git diff --exit-code -- client.js`，确保提交的 bundle 与源码一致。
+- `windows-latest`：`npm ci` → `npm test`（13 个文件 215 用例）→ `npm run test:fixture`（无需 DSH 的 8/19/23 夹具复验）→ `npm run smoke` → `npm run build`，最后 `git diff --exit-code -- client.js`，确保提交的 bundle 与源码一致。
 - `ubuntu-latest`：`npm ci` → `npm run test:fixture` → `node --test test/contract.test.mjs`，覆盖夹具与工具输出契约。
 - 两个 job 都有一项可选的 `real host contract` 步骤，只有在仓库变量 `DSH_TOOLS_ENTRY` 指向本机 `@deepseek-ai/dsh-tools/lib/index.js` 时执行 `npm run test:host`；未配置时跳过，CI 不依赖宿主私有包。
 

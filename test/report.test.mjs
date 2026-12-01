@@ -185,6 +185,8 @@ test('shipped E2E manifests are valid JSON with pinned provenance', () => {
     const auto = manifest.tests.autoDiscovered ?? manifest.tests.autoDiscoveryCases ?? manifest.tests.autoDiscovery?.total
     if (auto !== undefined) assert.equal(auto, total + 1, file + ' auto-discovered count')
 
+    if (manifest.allTrue !== undefined) assert.equal(manifest.allTrue, true, file + ' allTrue')
+
     assert.ok(Array.isArray(manifest.reproduction) && manifest.reproduction.length > 0, file + ' reproduction')
   }
 })

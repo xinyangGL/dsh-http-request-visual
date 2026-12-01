@@ -1,3 +1,11 @@
+## 0.14.31（已发布）
+
+- [x] 数组输出契约与对象分支对齐：额外/非枚举/symbol 键、索引 getter 与 null 原型按宿主 lossless 规则处理，严格/修复模式行为与对象一致
+- [x] 宿主夹具新增 5 类数组边界，总计 8 accepted / 19 rejected / 23 values；契约 28 个，真实宿主与无 DSH 复验一致
+- [x] E2E 工作目录安全：`scripts/e2e-safety.mjs` 拒绝根目录/home/仓库/未标记非空目录，继承的 `DSH_HOME` 不再被使用或删除，只清理带标记的工作目录
+- [x] E2E 校验 host 文件字节数、tool store 全部计数与 plain object；`--evidence` 让提交的 manifest 成为 runner 原样输出（64 项，相对路径，含 `allTrue`）
+- [x] 全量 215（自动 216）；bundle `4097e820…`；真实 E2E 64 项；`docs/e2e/0.14.31.json`
+
 ## 0.14.30（已发布）
 
 - [x] `assertionFailures` 在七个公开投影与 history error/details 中同样抑制 null，schema 不再收到未声明的 null

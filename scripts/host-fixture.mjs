@@ -58,6 +58,36 @@ function specialValue(kind) {
     })
     return value
   }
+  if (kind === 'arrayExtraKey') {
+    const value = ['a']
+    value.extra = 'x'
+    return value
+  }
+  if (kind === 'arrayNonEnumerableKey') {
+    const value = ['a']
+    Object.defineProperty(value, 'hidden', { value: 1, enumerable: false })
+    return value
+  }
+  if (kind === 'arraySymbolKey') {
+    const value = ['a']
+    value[Symbol('hidden')] = 1
+    return value
+  }
+  if (kind === 'arrayThrowingGetter') {
+    const value = ['a']
+    Object.defineProperty(value, '0', {
+      enumerable: true,
+      get() {
+        throw new Error('index exploded')
+      },
+    })
+    return value
+  }
+  if (kind === 'arrayNullPrototype') {
+    const value = ['a']
+    Object.setPrototypeOf(value, null)
+    return value
+  }
   throw new Error('unknown special value kind: ' + kind)
 }
 

@@ -1,3 +1,11 @@
+## 0.14.31 - 2026-12-01
+
+- 数组输出契约与对象分支对齐：`sanitizeOutput` 检查数组原型、非索引自有键与索引 getter，严格模式抛 `invalid_tool_output`、修复模式删除额外键并告警，null 原型数组与非法 getter 归为无损校验错误；`validateOutput` 对稀疏/额外键报宿主同款 `dense lossless JSON array`，对 null 原型或 getter 报 `lossless JSON value`。
+- 宿主夹具新增 5 类数组边界（额外键、非枚举键、symbol 键、索引 getter、null 原型），总计 8 个 accepted schema、19 个 rejected 写法与 23 个代表值；契约用例增至 28 个，真实宿主与 `npm run test:fixture` 逐字一致。
+- `scripts/e2e.mjs` 只使用工作目录内隔离的 `DSH_HOME`，不再删除调用方传入的 `DSH_HOME` 或未标记目录；新增 `scripts/e2e-safety.mjs`：拒绝根目录、home、仓库和非空且无标记的工作目录，每次删除前校验目标位于工作目录内，只清理带 `.dsh-http-request-visual-e2e-work` 标记的工作目录。
+- E2E 新增 host store 字节数与文件大小相等、final store 字节数、tool store 的 revision/projects/history/requests/flows/flowRuns 计数检查；`--evidence` 把测试与 smoke 摘要写入结果，提交的 manifest 就是 runner 原样输出（64 项检查，相对路径，含 `allTrue`）。
+- 验证：契约 28 个、全量 215 用例（自动发现 216）；`npm run test:fixture` 8/19/23，真实宿主同；bundle 269861 bytes / sha256 `4097e820bde329b9a49295d5d0dadeff4be1c2a3742b970533224b18947f0742`；`docs/e2e/0.14.31.json` 含 64 项检查。
+
 ## 0.14.30 - 2026-12-01
 
 - 公开投影的 null 清理补到 `assertionFailures`：`publicHistory`、`publicHistoryError`（含 `details`）、`publicRun`、`publicFlow`、`publicSuite` 与 `publicCase` 在断言失败列表缺失时删除该字段，不再把 schema 未声明的 null 交给调用方。
@@ -7,9 +15,9 @@
 - 真实 E2E 55 项全通过；契约 27 个、全量 214 用例（自动发现 215）；bundle 269861 bytes / sha256 `0d44cee5f0de1d48e9f6a0d17ca392e05fc5273732e7cd3811e42d5138cae122`；`docs/e2e/0.14.30.json` 含 55 项检查。
 ## 0.14.29 - 2026-12-01
 
-- 公开投影统一清理 null 断言：`publicRequest`、`publicHistory`、`publicFlow`、`publicRunRequest`、`publicRun`、`publicCase`、`publicSuite` 在断言不存在时删除 `assertions`，store 与工具结果不再出现 `assertions:null`/`assertionFailures:null`。
+- 公开投影统一清理 null 断言：`publicRequest`、`publicHistory`、`publicFlow`、`publicRunRequest`、`publicRun`、`publicCase`、`publicSuite` 在断言不存在时删除 `assertions`，store 与工具结果不再出现 `assertions:null`（`assertionFailures` 的清理在 0.14.30 补上）。
 - 本地输出契约镜像补齐宿主边界：跨 realm 普通对象按 object 处理；稀疏数组先跳过空洞再按宿主文案报 `must be a dense lossless JSON array`；抛错 getter 归为 `must be a lossless JSON value`，不再误抛内部异常。
-- `scripts/e2e.mjs` 可移植：`DSH_BIN`/`DSH_TOOLS_ENTRY` 或参数覆盖，默认 repo-local 工作目录，`--keep` 生效，host 计数改读 `health.store`，递归扫描 raw store 的 null 断言，并新增 flow save/step 检查（48 项）。
+- `scripts/e2e.mjs` 可移植：`DSH_BIN` 或参数覆盖（`DSH_TOOLS_ENTRY` 从 0.14.30 起支持），默认 repo-local 工作目录，`--keep` 生效，host 计数改读 `health.store`，递归扫描 raw store 的 null 断言，并新增 flow save/step 检查（48 项）。
 - 安装包内可运行测试：`test/` 与 `build.mjs` 随包发布；宿主夹具脚本改用 repo-local 临时目录，不再依赖可写的 OS temp；CI 两个平台都执行 `test:fixture`，配置 `DSH_TOOLS_ENTRY` 后额外跑真实宿主校验。
 - 契约测试 27 个（新增稀疏数组、跨 realm、抛错 getter、公开投影 null），全量 214 用例（自动发现 215）；bundle 269861 bytes / sha256 `c8c1c2cf16cb40bb7c59ec7146d98242e904fc7dff1d171b22e3b5d79ae53708`；`docs/e2e/0.14.29.json` 48 项检查。
 ## 0.14.28 - 2026-12-01
