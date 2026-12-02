@@ -1,0 +1,67 @@
+name: Bug report
+description: 报告一个可复现的缺陷
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先确认这是**可复现的缺陷**。安全漏洞不要在这里公开，请按 SECURITY.md 私下上报。
+  - type: input
+    id: version
+    attributes:
+      label: 插件版本
+      description: package.json 里的 version，或界面显示的版本
+      placeholder: 0.14.32
+    validations:
+      required: true
+  - type: input
+    id: dsh
+    attributes:
+      label: DeepSeek Harness 版本
+      placeholder: 0.2.2-rc.5
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: 操作系统
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 尽量最小化；涉及 agent 调用时贴出工具名与参数
+      placeholder: |
+        1. 打开「接口台」，选中项目 X
+        2. 新建请求，URL 填 ...
+        3. 点发送
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际行为
+      description: 贴出错误码、界面提示或工具返回（去掉 token、密码等敏感值）
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志或补充信息
+      description: 相关日志、截图、store 规模（脱敏后）
+      render: text
+    validations:
+      required: false

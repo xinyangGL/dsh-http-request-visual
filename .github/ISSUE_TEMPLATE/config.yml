@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全漏洞（私下上报）
+    url: https://github.com/xinyangGL/dsh-http-request-visual/security/advisories/new
+    about: 请勿用公开 issue 披露安全问题
+  - name: 使用指南
+    url: https://github.com/xinyangGL/dsh-http-request-visual/blob/main/docs/USAGE.md
+    about: 安装、请求、流程、用例、CLI 与排错

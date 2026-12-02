@@ -2,6 +2,8 @@
 
 Visual HTTP request testing for DeepSeek Harness. Requests get names, spaces follow your DSH workspace, environments hold layered variables, and responses, headers and assertions render side by side. Chain saved requests into ordered flows, extract variables between steps, and replay the whole run as a timeline. Each run keeps a step-by-step timeline, and recent runs can be reopened without resending. Agents use the same engine through eight structured tools.
 
+Repository: [`xinyangGL/dsh-http-request-visual`](https://github.com/xinyangGL/dsh-http-request-visual) · Usage guide: [docs/USAGE.md](docs/USAGE.md) · Changelog: [CHANGELOG.md](CHANGELOG.md) · Issues: [GitHub](https://github.com/xinyangGL/dsh-http-request-visual/issues)
+
 ## Screenshots
 
 ![Live requests: masked evidence and body sample](docs/marketplace-live-0140.png)
@@ -121,6 +123,16 @@ See [docs/TOOLS.md](docs/TOOLS.md) for the full contract and error codes, and [d
 
 `~/.dsh/http-request-visual/store.json` (override with `DSH_HTTP_VISUAL_DIR`). The plugin migrates the old `~/.dsh/postman-desktop/store.json` once and keeps a `.v1.bak` copy; schema v4→v5 keeps a `.v4.bak` before adding cases, suites and memory fields. Writes are atomic and asynchronous; an 8MB soft cap trims the oldest history (minimum 50) and runs (minimum 20), and a 16MB hard cap may trim below those floors before returning 413 `store_too_large`. An unreadable file or a newer schema returns 503 (`store_unreadable` / `store_schema_unsupported`) and keeps the original file. The store lock carries a token and a 10s heartbeat. No telemetry, no network calls except the requests you send.
 
+## Documentation
+
+- [Usage guide](docs/USAGE.md) — install, first request, flows, cases, CLI and troubleshooting
+- [Documentation index](docs/README.md) — every doc in one page
+- [Agent tools](docs/TOOLS.md) · [Routes](docs/ROUTES.md) · [Data model](docs/DATA-MODEL.md)
+- [Testing](docs/TESTING.md) · [CI integration](docs/CI.md) · [Benchmark](docs/BENCHMARK.md)
+- [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md) · [Changelog](CHANGELOG.md)
+
+The host half is pure Node built-ins with no runtime dependencies, and the panel ships pre-bundled in `client.js`.
+
 ## Development
 
 ```bash
@@ -130,7 +142,7 @@ npm test
 npm run smoke
 ```
 
-Host code lives in `src/host/`, the panel in `src/client/` (bundled to `client.js` by esbuild). The only build dependency is esbuild; the bundle is about 258KB, and installs never build it.
+Host code lives in `src/host/`, the panel in `src/client/` (bundled to `client.js` by esbuild). The only build dependency is esbuild; the bundle is about 264KB (269,861 bytes), and installs never build it.
 
 ## License
 

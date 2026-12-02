@@ -4,6 +4,14 @@
   "description": "Visual HTTP API testing workbench for DeepSeek Harness: spaces, environments, named requests, assertions, replayable flows, case data rows, memory suggestions, a headless suite runner with JSON/JUnit/HTML reports, a native right-sidebar live activity panel for agent calls, and eight agent-callable tools including read-only evidence lookup, asset management, session evidence reports and a deterministic workspace export for CI.",
   "type": "module",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xinyangGL/dsh-http-request-visual.git"
+  },
+  "homepage": "https://github.com/xinyangGL/dsh-http-request-visual#readme",
+  "bugs": {
+    "url": "https://github.com/xinyangGL/dsh-http-request-visual/issues"
+  },
   "main": "src/host/index.js",
   "exports": {
     ".": "./src/host/index.js",
@@ -26,6 +34,8 @@
     "cordis.patch.yml",
     "LICENSE",
     "NOTICE",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
     "README.md",
     "README.en.md",
     "CHANGELOG.md",
@@ -71,6 +81,9 @@
     "api",
     "testing",
     "postman",
-    "rest"
+    "rest",
+    "curl",
+    "api-testing",
+    "regression-testing"
   ]
 }

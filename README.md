@@ -4,6 +4,8 @@ DeepSeek Harness 的可视化 HTTP 接口测试台。把「每轮对话里重写
 
 > 不是 Postman 的替代品，而是 agent 开发期的接口工作台：人看得到 agent 调了什么，agent 用得上人存好的接口。
 
+> 仓库：[`xinyangGL/dsh-http-request-visual`](https://github.com/xinyangGL/dsh-http-request-visual) · 使用指南：[docs/USAGE.md](docs/USAGE.md) · 更新日志：[CHANGELOG.md](CHANGELOG.md) · 反馈：[Issues](https://github.com/xinyangGL/dsh-http-request-visual/issues)
+
 ## 界面
 
 ![实时接口：脱敏证据与正文样本](docs/marketplace-live-0140.png)
@@ -166,6 +168,8 @@ Host 半在 `src/host/`，纯 node: 内置模块，无运行时依赖。客户�
 
 ## 文档
 
+- [使用指南](docs/USAGE.md)：安装、第一个请求、现象定位到排错
+- [文档索引](docs/README.md)：所有文档一页导航
 - [产品说明](docs/PRODUCT.md)
 - [数据模型](docs/DATA-MODEL.md)
 - [工具契约](docs/TOOLS.md)
@@ -175,6 +179,10 @@ Host 半在 `src/host/`，纯 node: 内置模块，无运行时依赖。客户�
 - [效率评估](docs/BENCHMARK.md)
 - [开源方案调研](docs/INSPIRATION.md)
 - [路线图](docs/ROADMAP.md)
+- [贡献指南](CONTRIBUTING.md)
+- [安全策略](SECURITY.md)
+- [更新日志](CHANGELOG.md)
+- [GitHub Actions 集成示例](examples/ci/github-actions.yml)
 
 ## 许可
 

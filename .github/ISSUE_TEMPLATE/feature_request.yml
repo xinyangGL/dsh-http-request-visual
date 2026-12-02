@@ -1,0 +1,46 @@
+name: Feature request
+description: 提出功能建议或改进
+title: "[feat] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        接口台有明确的非目标（脚本沙箱、低代码分支/并行、云同步、Mock Server 等，见 docs/PRODUCT.md 的「非目标」）。
+        提交前请先确认建议不落在这些边界内。
+  - type: textarea
+    id: problem
+    attributes:
+      label: 你遇到的问题
+      description: 描述真实场景，而不是直接给方案
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 你期望的做法
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 你试过的替代方案
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: 涉及区域
+      options:
+        - 请求与断言
+        - 环境与变量
+        - 流程
+        - 用例 / 套件 / 数据行
+        - 报告与基线
+        - CLI / CI
+        - 右侧栏实时证据
+        - Agent 工具
+        - 文档
+        - 其他
+    validations:
+      required: true
