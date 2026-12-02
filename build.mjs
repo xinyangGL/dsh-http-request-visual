@@ -13,6 +13,20 @@ const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const watch = process.argv.includes('--watch')
 const outName = (process.argv.find((arg) => arg.startsWith('--out=')) || '').slice(6) || 'client.js'
 
+// Normalize CRLF before esbuild reads a source file: the committed bundle must be
+// byte-identical no matter how the checkout converted line endings.
+const normalizePlugin = {
+  name: 'normalize-eol',
+  setup(b) {
+    b.onLoad({ filter: /[\\/]src[\\/]client[\\/].*\.(jsx|js|css)$/ }, async (args) => {
+      const text = readFileSync(args.path, 'utf8').replace(/\r\n/g, '\n')
+      const ext = args.path.slice(args.path.lastIndexOf('.'))
+      const loader = ext === '.css' ? 'text' : ext === '.jsx' ? 'jsx' : 'js'
+      return { contents: text, loader }
+    })
+  },
+}
+
 const options = {
   entryPoints: [join(root, 'src/client/index.jsx')],
   bundle: true,
@@ -28,6 +42,7 @@ const options = {
   loader: { '.css': 'text' },
   minify: true,
   legalComments: 'none',
+  plugins: [normalizePlugin],
   logLevel: 'info',
   banner: { js: '/* ' + pkg.name + ' ' + pkg.version + ' */' },
 }
