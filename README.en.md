@@ -20,7 +20,7 @@ See [docs/MARKETPLACE.md](docs/MARKETPLACE.md) for the full listing copy and sec
 | --- | --- |
 | DSH | **>= 0.2.2-rc.5** (`engines.dsh`); verified on desktop **0.2.2-rc.5** (bundled `@deepseek-ai/dsh` 0.2.2-rc.5) |
 | Development / CI | Node.js 22; the host half uses only Node built-ins and has no runtime dependencies |
-| Platforms | Windows 11 runs the unit suite and E2E checks; Linux CI runs the fixture, contract and smoke jobs |
+| Platforms | Windows 11 runs the unit suite and E2E checks; Linux CI runs the fixture and contract jobs |
 | Network | `http(s)` only; loopback is allowed by default, private networks need host `DSH_HTTP_VISUAL_ALLOW_PRIVATE_NETWORK=1` plus `allowPrivateNetwork` on the request |
 | Writes | Panel writes require the plugin header and a local Host by default; secrets stay `***` in the UI, tool output, history and exports |
 

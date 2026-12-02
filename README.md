@@ -22,7 +22,7 @@ DeepSeek Harness 的可视化 HTTP 接口测试台。把「每轮对话里重写
 | --- | --- |
 | DSH | **>= 0.2.2-rc.5**（`package.json` 的 `engines.dsh`）；当前在桌面版 **0.2.2-rc.5**（内置 `@deepseek-ai/dsh` 0.2.2-rc.5）通过全量验证 |
 | 开发 / CI | Node.js 22；宿主半只用 Node 内置模块，无运行时依赖 |
-| 平台 | Windows 11 跑单测与 E2E；Linux CI 跑夹具、契约与冒烟 |
+| 平台 | Windows 11 跑单测与 E2E；Linux CI 跑夹具与契约 |
 | 网络 | 仅 `http(s)`；默认只放行回环地址，内网需宿主设置 `DSH_HTTP_VISUAL_ALLOW_PRIVATE_NETWORK=1` 且请求带 `allowPrivateNetwork` |
 | 写入 | 面板写操作要求插件请求头并默认只接受本机 Host；secret 在界面、工具输出、历史与导出中显示为 `***` |
 
@@ -200,7 +200,8 @@ dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.14.
 ```bash
 npm install          # 只装 esbuild（构建期）
 npm run build        # src/client/*.jsx -> client.js
-npm test             # node:test 单测与 smoke
+npm test             # node:test 单测（215 项）
+npm run smoke        # 插件契约冒烟（8 工具 + 1 条路由）
 ```
 
 Host 半在 `src/host/`，纯 node: 内置模块，无运行时依赖。客户端产物 `client.js` 入库，安装时无需构建；唯一构建依赖是 esbuild；当前 `client.js` 约 269KB。
