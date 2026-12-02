@@ -15,6 +15,10 @@ See [docs/MARKETPLACE.md](docs/MARKETPLACE.md) for the full listing copy and sec
 ## Install
 
 ```bash
+# from GitHub (public repo: clone, then link)
+git clone https://github.com/xinyangGL/dsh-http-request-visual.git
+dsh plugin --profile desktop add link:/absolute/path/to/dsh-http-request-visual
+
 # from this checkout
 dsh plugin --profile desktop add link:C:/workspace/dsh-http-request-visual
 

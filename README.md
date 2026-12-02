@@ -17,6 +17,10 @@ DeepSeek Harness 的可视化 HTTP 接口测试台。把「每轮对话里重写
 ## 安装
 
 ```bash
+# 从 GitHub 安装（公开仓库：clone 后 link）
+git clone https://github.com/xinyangGL/dsh-http-request-visual.git
+dsh plugin --profile desktop add link:/absolute/path/to/dsh-http-request-visual
+
 # 本地开发（link 安装）
 dsh plugin --profile desktop add link:C:/workspace/dsh-http-request-visual
 

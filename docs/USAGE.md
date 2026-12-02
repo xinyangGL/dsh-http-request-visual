@@ -10,10 +10,14 @@
 前置：DeepSeek Harness >= 0.2.2-rc.5（当前按桌面版 0.2.2-rc.5 验证）。
 
 ```bash
-# 方式一：本地 link（开发调试，改代码即时生效）
+# 方式一：从 GitHub 安装（公开仓库：clone 后 link）
+git clone https://github.com/xinyangGL/dsh-http-request-visual.git
+dsh plugin --profile desktop add link:/absolute/path/to/dsh-http-request-visual
+
+# 方式二：本地 link（开发调试，改代码即时生效）
 dsh plugin --profile desktop add link:C:/path/to/dsh-http-request-visual
 
-# 方式二：tar包（先 npm pack 出 tgz，安装命令用绝对路径，在 profile 目录执行）
+# 方式三：tar包（先 npm pack 出 tgz，安装命令用绝对路径，在 profile 目录执行）
 npm pack
 dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.14.32.tgz
 ```
