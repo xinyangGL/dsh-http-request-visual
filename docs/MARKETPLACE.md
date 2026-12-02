@@ -72,7 +72,7 @@ Agent 用 curl 调接口，结果只留在对话里：看不到请求长什么�
 
 ## 安装
 
-在 DSH 插件市场安装「接口台」，或：
+在 DSH 内置市场 dshmarket 安装「接口台」，或：
 
 ```bash
 dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.14.32.tgz

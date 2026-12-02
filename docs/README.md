@@ -13,6 +13,7 @@
 | [开源方案调研](INSPIRATION.md) | 贡献者 | 借鉴来源与未采纳项 |
 | [路线图](ROADMAP.md) | 所有人 | 版本历史与后续方向 |
 | [市场文案](MARKETPLACE.md) | 分发 | 上架用介绍、截图与安全边界 |
+| [dshmarket 上架材料](awesome-plugin-submission.md) | 分发 | 条目文件、提交前核对与 PR 正文 |
 | [E2E 证据](e2e/) | 审查者 | 每个版本的真实宿主检查结果 |
 
 仓库根目录：[README](../README.md)（中文）/ [README.en.md](../README.en.md)（English）/ [CHANGELOG](../CHANGELOG.md) / [CONTRIBUTING](../CONTRIBUTING.md) / [SECURITY](../SECURITY.md) / [LICENSE](../LICENSE)。

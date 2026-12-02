@@ -5,5 +5,6 @@ node_modules/
 .codegraph/
 .install-backup/
 .tmp-*/
+.dsh-progress/
 %SystemDrive%/
 .DS_Store

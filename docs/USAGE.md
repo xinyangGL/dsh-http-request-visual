@@ -7,22 +7,36 @@
 
 ## 1. 安装
 
-前置：DeepSeek Harness >= 0.2.2-rc.5（当前按桌面版 0.2.2-rc.5 验证）。
+前置：DeepSeek Harness **>= 0.2.2-rc.5**；当前在桌面版 **0.2.2-rc.5**（内置 `@deepseek-ai/dsh` 0.2.2-rc.5）通过全量验证。低于该版本的宿主缺少本插件依赖的插件加载与工具契约，不保证可用。
 
 ```bash
-# 方式一：从 GitHub 安装（公开仓库：clone 后 link）
+# 方式一：DSH 内置市场 dshmarket（条目上架后）
+# 在 DSH 内置市场搜索「接口台」或 dsh-http-request-visual，一键安装
+
+# 方式二：GitHub Release 包（无需 clone；从 https://github.com/xinyangGL/dsh-http-request-visual/releases 下载 tgz）
+dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.14.32.tgz
+
+# 方式三：从 GitHub 安装（公开仓库：clone 后 link）
 git clone https://github.com/xinyangGL/dsh-http-request-visual.git
 dsh plugin --profile desktop add link:/absolute/path/to/dsh-http-request-visual
 
-# 方式二：本地 link（开发调试，改代码即时生效）
+# 方式四：本地 link（开发调试，改代码即时生效）
 dsh plugin --profile desktop add link:C:/path/to/dsh-http-request-visual
 
-# 方式三：tar包（先 npm pack 出 tgz，安装命令用绝对路径，在 profile 目录执行）
+# 方式五：本地打包
 npm pack
 dsh plugin --profile desktop add /absolute/path/to/dsh-http-request-visual-0.14.32.tgz
 ```
 
 装完重启 DeepSeek Harness，侧边栏出现「接口台」。
+
+**DSH 版本适配**
+
+| 宿主版本 | 状态 |
+| --- | --- |
+| 0.2.2-rc.5（桌面版） | 全量验证：215 项单测、28 项契约、30 值宿主夹具、64 项 E2E |
+| 高于 0.2.2-rc.5 | 未逐版验证；升级后建议先跑 `npm test`，工具契约以宿主实际注册为准 |
+| 低于 0.2.2-rc.5 | 不支持（`engines.dsh` 要求 `>=0.2.2-rc.5`） |
 
 **装不上时的检查顺序**
 
