@@ -130,6 +130,7 @@ function requestForExport(request, store) {
     description: String(request.description || ''),
     purpose: String(request.purpose || ''),
     expectation: String(request.expectation || ''),
+    contract: redactBodyText(String(request.contract || ''), extra),
     key: String(request.key || ''),
     tags: Array.isArray(request.tags) ? request.tags.map(String) : [],
     status: String(request.status || 'active'),

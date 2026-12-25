@@ -133,6 +133,9 @@ export function FlowRunPanel({ app }) {
         h('span', { className: 'hv-muted' }, t('runVariables') + ':'),
         variableKeys.map((key) => h('span', { key, className: 'hv-chip hv-chip-var' }, key + '=' + String(variables[key]))))
       : null,
+    run.truncated === true || run.stepsTruncated === true
+      ? h('div', { className: 'hv-hint hv-run-truncated' }, t('runOutputLimit', { total: String(run.stepsTotal || (run.steps || []).length) }))
+      : null,
     tab === 'steps'
       ? h('div', { className: 'hv-timeline' }, (run.steps || []).map((step, index) => {
         const isOpen = open[index] === true

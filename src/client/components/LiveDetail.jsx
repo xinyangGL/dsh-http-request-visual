@@ -3,6 +3,7 @@ import { Icon } from './ui.jsx'
 import { formatMs } from '../model.js'
 import { phaseKey, phaseTone } from '../liveStatus.js'
 import { t } from '../i18n.js'
+import { api } from '../api.js'
 
 const h = React.createElement
 
@@ -207,6 +208,7 @@ function StepList(props) {
       step.ms !== null && step.ms !== undefined ? h('span', { className: 'hv-detail-step-ms' }, formatMs(step.ms)) : null,
     )))
 }
+
 
 export function LiveDetail(props) {
   const detail = props.detail

@@ -78,8 +78,13 @@ export function RequestEditor({ app }) {
             if (event.key === 'Enter' && (event.metaKey || event.ctrlKey || event.altKey)) actions.send()
           },
         })),
-      h('button', { type: 'button', className: 'hv-primary-btn hv-send-btn', title: String(draft.url).trim() === '' ? t('urlRequiredHint') : '', disabled: app.sending || String(draft.url).trim() === '', onClick: actions.send },
-        h(Icon, { name: 'send', size: 14 }), app.sending ? t('sending') : t('send')),
+      h('button', {
+        type: 'button',
+        className: 'hv-primary-btn hv-send-btn' + (app.sending ? ' hv-send-cancel' : ''),
+        title: app.sending ? t('cancelSend') : (String(draft.url).trim() === '' ? t('urlRequiredHint') : ''),
+        disabled: !app.sending && String(draft.url).trim() === '',
+        onClick: app.sending ? actions.cancelSend : actions.send,
+      }, h(Icon, { name: app.sending ? 'close' : 'send', size: 14 }), app.sending ? t('cancelSend') : t('send')),
       h('button', { type: 'button', className: 'hv-secondary-btn', disabled: app.sending || String(draft.url).trim() === '', onClick: actions.save }, h(Icon, { name: 'save', size: 14 }), t('save')),
     ),
     String(draft.url).trim() === ''
@@ -91,7 +96,7 @@ export function RequestEditor({ app }) {
       h(TextInput, {
         className: 'hv-name-input',
         value: draft.name,
-        placeholder: t('name'),
+        placeholder: t('namePlaceholder'),
         onChange: (event) => actions.updateDraft({ name: event.target.value }),
       }),
       draft.visibility === 'shared' ? h('span', { className: 'hv-badge hv-badge-soft' }, t('shared')) : null,
@@ -105,7 +110,7 @@ export function RequestEditor({ app }) {
         : null,
       app.dirty ? h('span', { className: 'hv-badge hv-badge-dirty' }, t('unsaved')) : null,
       h('button', { type: 'button', className: 'hv-ghost-btn hv-meta-toggle', onClick: () => setShowMeta(!showMeta) },
-        h(Icon, { name: showMeta ? 'chevronDown' : 'chevronRight', size: 12 }), t('description')),
+        h(Icon, { name: showMeta ? 'chevronDown' : 'chevronRight', size: 12 }), t('metaDoc')),
     ),
     showMeta
       ? h(
@@ -134,6 +139,15 @@ export function RequestEditor({ app }) {
         h(Field, { label: t('testRuns') }, h('span', { className: 'hv-hint' }, draft.stats && draft.stats.runs > 0
           ? String(draft.stats.runs) + ' · p95 ' + String(draft.stats.p95Ms || 0) + ' ms' + (draft.stats.failed > 0 ? ' · ' + t('runFailedCount', { n: draft.stats.failed }) : '')
           : t('noTestRuns'))),
+        h(Field, { label: t('contract'), hint: t('contractHint'), wide: true }, h('textarea', {
+          className: 'hv-textarea',
+          rows: 8,
+          maxLength: 20000,
+          spellCheck: false,
+          value: draft.contract || '',
+          placeholder: t('contractPlaceholder'),
+          onChange: (event) => actions.updateDraft({ contract: event.target.value }),
+        })),
         h('div', { className: 'hv-field-wide' }, h(MemoryNotes, { rows: draft.notes || [], onChange: (rows) => actions.updateDraft({ notes: rows }) })),
       )
       : null,
@@ -169,7 +183,7 @@ export function RequestEditor({ app }) {
           }),
           h('div', { className: 'hv-hint' }, t('variablesHint')))
         : null,
-      tab === 'body' ? renderBody(draft, bodyOptions, setBody) : null,
+      tab === 'body' ? renderBody(draft, bodyOptions, setBody, actions.notify) : null,
       tab === 'auth' ? renderAuth(draft, authOptions, setAuth) : null,
       tab === 'variables'
         ? h('div', null,
@@ -209,7 +223,7 @@ export function RequestEditor({ app }) {
   )
 }
 
-function renderBody(draft, bodyOptions, setBody) {
+function renderBody(draft, bodyOptions, setBody, notify) {
   const body = draft.body
   return h(
     'div',
@@ -248,7 +262,7 @@ function renderBody(draft, bodyOptions, setBody) {
           try {
             setBody({ raw: JSON.stringify(JSON.parse(body.raw || '{}'), null, 2) })
           } catch {
-            /* invalid JSON: keep the original text */
+            notify(t('invalidJson'), 'warn')
           }
         },
       }, t('pretty'))

@@ -46,6 +46,7 @@ import {
 import { parseCurl, toCurl } from './curl.js'
 import { buildSessionReport, collectEvidence, sessionReportHtml, sessionReportMarkdown } from './session-report.js'
 import { buildWorkspaceExport, serializeWorkspaceExport } from './workspace-export.js'
+import { buildContractMarkdown } from './contract-doc.js'
 import { findProject } from './projects.js'
 import {
   cancelRun,
@@ -97,6 +98,7 @@ function writeText(res, status, body, contentType, extraHeaders = {}) {
   })
   res.end(body)
 }
+
 
 function safeFileName(value, fallback) {
   const text = String(value || '').replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '')
@@ -592,6 +594,18 @@ export function createHandler(options = {}) {
         return
       }
 
+      if (suffix === '/environments/active') {
+        if (method !== 'DELETE') {
+          methodNotAllowed(res, 'DELETE')
+          return
+        }
+        const projectId = url.searchParams.get('projectId') || ''
+        if (projectId === '') throw new StoreError('project_required', 'projectId 不能为空', 400)
+        const cleared = await activateEnvironment(projectId, '')
+        writeJson(res, 200, { ok: true, ...cleared })
+        return
+      }
+
       match = /^\/environments\/([^/]+)\/activate$/.exec(suffix)
       if (match !== null) {
         if (method !== 'POST') {
@@ -745,6 +759,19 @@ export function createHandler(options = {}) {
         const name = 'workspace-' + safeFileName(resolved.name || resolved.id, 'project') + '.json'
         writeText(res, 200, body, 'application/json; charset=utf-8', {
           'content-disposition': 'attachment; filename="' + name + '"',
+        })
+        return
+      }
+
+      if (suffix === '/contract/export' && method === 'GET') {
+        const store = loadStore()
+        const ref = query.get('projectId') || query.get('project') || ''
+        if (ref === '') throw new StoreError('project_required', '导出接口文档需要 projectId 或 project', 400)
+        const project = findProject(store, ref)
+        if (project === null) throw new StoreError('project_not_found', '项目不存在: ' + ref, 404)
+        const doc = buildContractMarkdown(store, { projectId: project.id })
+        writeText(res, 200, doc.markdown, 'text/markdown; charset=utf-8', {
+          'content-disposition': 'attachment; filename="' + doc.filename + '"',
         })
         return
       }
@@ -990,6 +1017,7 @@ export function createHandler(options = {}) {
         return
       }
 
+
       if (suffix === '/context') {
         if (method !== 'GET') {
           methodNotAllowed(res, 'GET')
@@ -1226,9 +1254,10 @@ export function createHandler(options = {}) {
 
       writeJson(res, 404, { ok: false, error: 'not found', code: 'not_found', path: suffix })
     } catch (error) {
-      const status = error instanceof StoreError ? error.status : 500
-      const code = error instanceof StoreError ? error.code : 'internal_error'
-      const details = error instanceof StoreError ? error.details : null
+      const known = error instanceof StoreError
+      const status = known ? error.status : 500
+      const code = known ? error.code : 'internal_error'
+      const details = known ? error.details : null
       if (!res.headersSent) {
         writeJson(res, status, {
           ok: false,

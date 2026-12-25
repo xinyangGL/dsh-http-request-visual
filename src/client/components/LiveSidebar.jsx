@@ -79,12 +79,16 @@ function errorMessage(value) {
 
 function historyNode(entry) {
   const request = entry && entry.request !== null && typeof entry.request === 'object' ? entry.request : {}
+  const rawName = typeof request.name === 'string' ? request.name.trim() : ''
+  const name = rawName !== '' && rawName !== '未命名请求'
+    ? rawName
+    : (String(entry.method || 'GET').toUpperCase() + ' ' + String(entry.url || '')).trim()
   return {
     kind: 'request',
     key: entry.id,
     id: entry.requestId,
     method: entry.method,
-    name: request.name || entry.url,
+    name,
     url: entry.url,
     status: entry.status,
     ms: entry.ms,
@@ -708,6 +712,7 @@ export function LiveSidebar(props) {
     notice ? h('div', { className: 'hv-live-notice', role: 'status' }, notice) : null,
     detail === null ? null : h(LiveDetail, {
       detail,
+      projectId,
       onClose: closeDetail,
       onReplay: detail.type === 'history' ? () => onReplay(detail.item) : null,
       onPromote: detail.type === 'history' ? () => onPromote(detail.item) : null,

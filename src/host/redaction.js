@@ -32,31 +32,113 @@ export function assertionSensitive(assertion, extraHeaders = []) {
     .some((part) => sensitiveKey(part, extra) || isSensitiveHeader(part, extra))
 }
 
-function maskJsonValue(value, inheritedSensitive = false, extra = []) {
-  if (Array.isArray(value)) {
-    return value.map((item) => {
-      if (typeof item === 'string') return inheritedSensitive ? redactHeaderValue(item) : maskLooseText(item, extra)
-      return maskJsonValue(item, inheritedSensitive, extra)
-    })
+// Mask JSON values in place so an export keeps the author's formatting, key
+// order and escaping. Only the tokens that actually change are replaced; the
+// rest of the document is copied byte for byte.
+function jsonMaskEdits(text, extra) {
+  const edits = []
+  let index = 0
+  const fail = () => { throw new Error('invalid json') }
+  const skipWhitespace = () => {
+    while (index < text.length && ' \t\r\n'.includes(text[index])) index += 1
   }
-  if (value === null || typeof value !== 'object') {
-    if (typeof value !== 'string') return value
-    return inheritedSensitive ? redactHeaderValue(value) : maskLooseText(value)
+  const readString = () => {
+    const start = index
+    if (text[index] !== '"') fail()
+    index += 1
+    while (index < text.length) {
+      const char = text[index]
+      if (char === '\\') {
+        index += 2
+        continue
+      }
+      index += 1
+      if (char === '"') {
+        return { start, end: index, value: JSON.parse(text.slice(start, index)) }
+      }
+    }
+    fail()
   }
-  const out = {}
-  for (const [key, item] of Object.entries(value)) {
-    const sensitive = inheritedSensitive || sensitiveKey(key, extra)
-    if (sensitive && (typeof item === 'string' || typeof item === 'number')) {
-      out[key] = redactHeaderValue(String(item))
-    } else if (typeof item === 'string') {
-      // JSON string values can carry a Bearer token or `token=...` even when
-      // their own key is harmless (for example {"message":"Bearer abc"}).
-      out[key] = maskLooseText(item, extra)
-    } else {
-      out[key] = maskJsonValue(item, sensitive, extra)
+  const maskString = (token, sensitive) => {
+    const masked = sensitive ? redactHeaderValue(token.value) : maskLooseText(token.value, extra)
+    if (masked !== token.value) edits.push({ start: token.start, end: token.end, text: JSON.stringify(masked) })
+  }
+  const readValue = (sensitive, inArray) => {
+    skipWhitespace()
+    const char = text[index]
+    if (char === '{') {
+      readObject(sensitive)
+      return
+    }
+    if (char === '[') {
+      readArray(sensitive)
+      return
+    }
+    if (char === '"') {
+      maskString(readString(), sensitive)
+      return
+    }
+    const start = index
+    while (index < text.length && !',]} \t\r\n'.includes(text[index])) index += 1
+    if (index === start) fail()
+    const token = text.slice(start, index)
+    if (sensitive && !inArray && token !== 'null' && token !== 'true' && token !== 'false') {
+      edits.push({ start, end: index, text: '"***"' })
     }
   }
-  return out
+  const readObject = (inherited) => {
+    index += 1
+    skipWhitespace()
+    if (text[index] === '}') {
+      index += 1
+      return
+    }
+    while (index < text.length) {
+      skipWhitespace()
+      const key = readString()
+      skipWhitespace()
+      if (text[index] !== ':') fail()
+      index += 1
+      readValue(inherited || sensitiveKey(key.value, extra), false)
+      skipWhitespace()
+      if (text[index] === ',') {
+        index += 1
+        continue
+      }
+      if (text[index] === '}') {
+        index += 1
+        return
+      }
+      fail()
+    }
+    fail()
+  }
+  const readArray = (inherited) => {
+    index += 1
+    skipWhitespace()
+    if (text[index] === ']') {
+      index += 1
+      return
+    }
+    while (index < text.length) {
+      readValue(inherited, true)
+      skipWhitespace()
+      if (text[index] === ',') {
+        index += 1
+        continue
+      }
+      if (text[index] === ']') {
+        index += 1
+        return
+      }
+      fail()
+    }
+    fail()
+  }
+  readValue(false, false)
+  skipWhitespace()
+  if (index !== text.length) fail()
+  return edits
 }
 
 function maskXmlAttributes(attributes, force, extra = []) {
@@ -117,9 +199,10 @@ function maskLooseText(text, extra = []) {
 
 }
 
-// Returns the original string when nothing needed masking. JSON bodies are
-// re-serialized only when a sensitive key was found, so an export stays stable
-// for workspaces that contain no body secrets.
+// Returns the original string when nothing needed masking. JSON bodies keep
+// their original formatting: only the masked tokens are rewritten, so a body
+// without body secrets round-trips byte for byte and a masked export is still
+// diffable against the stored sample.
 export function redactBodyText(value, extraSensitive = []) {
   const text = String(value === undefined || value === null ? '' : value)
   if (text === '') return text
@@ -127,14 +210,18 @@ export function redactBodyText(value, extraSensitive = []) {
   try {
     const parsed = JSON.parse(text)
     if (parsed !== null && typeof parsed === 'object') {
-      const masked = maskJsonValue(parsed, false, extra)
-      const next = JSON.stringify(masked, null, 2)
-      return next === JSON.stringify(parsed, null, 2) && !text.trim().startsWith('{') && !text.trim().startsWith('[')
-        ? maskLooseText(text, extra)
-        : (JSON.stringify(masked) === JSON.stringify(parsed) ? text : next)
+      const edits = jsonMaskEdits(text, extra)
+      if (edits.length === 0) return text
+      let out = text
+      for (let position = edits.length - 1; position >= 0; position -= 1) {
+        const edit = edits[position]
+        out = out.slice(0, edit.start) + edit.text + out.slice(edit.end)
+      }
+      return out
     }
   } catch {
-    // Not JSON: fall through to the conservative key/value scan.
+    // Not JSON, or a token stream that cannot be walked: fall through to the
+    // conservative key/value scan.
   }
   return maskLooseText(text, extra)
 }

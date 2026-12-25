@@ -12,13 +12,9 @@
   "note": "Recorded from the real DSH host; regenerate with node scripts/host-contract.mjs --write and DSH_TOOLS_ENTRY set. Replay with node scripts/host-fixture.mjs.",
   "acceptedSchemas": [
     "http_visual_assets",
-    "http_visual_context",
-    "http_visual_flow",
     "http_visual_history",
-    "http_visual_list",
-    "http_visual_save",
-    "http_visual_send",
-    "http_visual_test"
+    "http_visual_run",
+    "http_visual_send"
   ],
   "invalidSchemas": [
     {

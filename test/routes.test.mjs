@@ -4,8 +4,9 @@ import http from 'node:http'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { makeTempRoot } from './helpers.mjs'
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-http-visual-routes-'))
+const root = makeTempRoot('dsh-http-visual-routes-')
 process.env.DSH_HTTP_VISUAL_DIR = path.join(root, 'data')
 process.env.DSH_HOME = path.join(root, 'home')
 const workspace = path.join(root, 'workspace')

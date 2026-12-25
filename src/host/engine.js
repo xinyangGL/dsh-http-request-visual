@@ -8,6 +8,7 @@ import { URL } from 'node:url'
 import { lookup } from 'node:dns/promises'
 import { createHash, randomBytes } from 'node:crypto'
 import { performance } from 'node:perf_hooks'
+import { promisify } from 'node:util'
 import { evaluateAssertions } from './assertions.js'
 import { VERSION } from './version.js'
 import {
@@ -40,6 +41,13 @@ export const DEFAULT_TIMEOUT_MS = 30000
 export const MAX_TIMEOUT_MS = 120000
 export const MAX_REDIRECTS = 5
 const USER_AGENT = 'dsh-http-request-visual/' + VERSION
+// Decompression runs off the main thread (libuv pool) and is capped at the same
+// byte budget as the wire body: a small compressed payload must not inflate into
+// an unbounded buffer that stalls the host process.
+const gunzipAsync = promisify(zlib.gunzip)
+const inflateAsync = promisify(zlib.inflate)
+const brotliDecompressAsync = promisify(zlib.brotliDecompress)
+const COMPRESSED_ENCODINGS = new Set(['gzip', 'x-gzip', 'deflate', 'br'])
 
 // Raw response headers are needed by flow extractors (a Set-Cookie or x-auth
 // value must not become "***" before the next step uses it). Keep them out of
@@ -73,6 +81,15 @@ function isPrivateIpv4(host) {
   if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return true
   if (parts[0] === 192 && parts[1] === 168) return true
   if (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127) return true
+  // Reserved and special-use blocks are not public targets either. Keeping them
+  // on the private side means a public policy cannot be used to probe protocol
+  // assignment space, benchmarking ranges or the TEST-NET documentation blocks.
+  if (parts[0] === 192 && parts[1] === 0 && parts[2] === 0) return true
+  if (parts[0] === 192 && parts[1] === 0 && parts[2] === 2) return true
+  if (parts[0] === 198 && (parts[1] === 18 || parts[1] === 19)) return true
+  if (parts[0] === 198 && parts[1] === 51 && parts[2] === 100) return true
+  if (parts[0] === 203 && parts[1] === 0 && parts[2] === 113) return true
+  if (parts[0] >= 240) return true
   return false
 }
 
@@ -192,8 +209,15 @@ async function networkPolicyBlock(target, policy) {
       if (hasPrivate && !(policy === 'loopback' && onlyLoopback)) {
         return { error: new EngineError('private_network_blocked', '目标 ' + host + ' 解析到内网地址，' + hint), addresses: [] }
       }
-    } catch {
-      /* the request itself reports DNS failures */
+    } catch (error) {
+      // Fail closed: with no resolved addresses there is nothing to pin, and a
+      // later connection-level lookup could succeed against a different
+      // resolver answer. Refusing here keeps the policy check authoritative.
+      const reason = String(error?.code || error?.message || 'lookup failed')
+      return {
+        error: new EngineError('dns', '无法解析主机 ' + host + '（DNS 预检失败: ' + reason + '），已拒绝发出请求'),
+        addresses: [],
+      }
     }
   }
   return { error: null, addresses }
@@ -417,18 +441,25 @@ function decodeBody(buffer, contentType) {
   return decoded
 }
 
-function decompress(buffer, encoding) {
+async function inflateBody(buffer, encoding) {
   const value = String(encoding || '').toLowerCase().trim()
   if (value === '' || value === 'identity') return buffer
   if (buffer.length === 0) return buffer
+  if (!COMPRESSED_ENCODINGS.has(value)) return buffer
+  const options = { maxOutputLength: MAX_RESPONSE_BYTES }
   try {
-    if (value === 'gzip' || value === 'x-gzip') return zlib.gunzipSync(buffer)
-    if (value === 'deflate') return zlib.inflateSync(buffer)
-    if (value === 'br') return zlib.brotliDecompressSync(buffer)
-  } catch {
-    return buffer
+    if (value === 'gzip' || value === 'x-gzip') return await gunzipAsync(buffer, options)
+    if (value === 'deflate') return await inflateAsync(buffer, options)
+    return await brotliDecompressAsync(buffer, options)
+  } catch (error) {
+    const raw = String(error?.code || '')
+    const tooLarge = raw === 'ERR_BUFFER_TOO_LARGE' || raw === 'ERR_OUT_OF_RANGE'
+      || /maxOutputLength|larger than/i.test(String(error?.message || ''))
+    if (tooLarge) {
+      throw new EngineError('response_too_large', '解压后的响应超过 ' + Math.round(MAX_RESPONSE_BYTES / (1024 * 1024)) + 'MB 上限，已停止解压（疑似压缩炸弹）')
+    }
+    throw new EngineError('decompress_failed', '响应声明 Content-Encoding: ' + value + '，但解压失败: ' + String(error?.message || error))
   }
-  return buffer
 }
 
 function errorCode(error) {
@@ -455,6 +486,9 @@ function describeNetworkError(error, url) {
 
 function sanitizeTemplate(request, usedSecrets, extraSensitive = []) {
   const template = JSON.parse(JSON.stringify(request))
+  // The long-form contract is documentation only. Never duplicate it into
+  // every history row or run-step snapshot.
+  delete template.contract
   let masked = usedSecrets.length > 0
   const mask = (value) => maskSecretsInText(String(value || ''), usedSecrets)
   const maskSensitive = (value) => {
@@ -523,9 +557,23 @@ function maskBodyPreview(buffer, usedSecrets) {
   return truncateText(maskSecretsInText(buffer.toString('utf8'), [...secrets, ...encodedSecretVariants(secrets)]), 2000).text
 }
 
+const VALIDATION_CODES = new Set([
+  'missing_variables',
+  'invalid_url',
+  'invalid_arguments',
+  'private_network_blocked',
+  'dns',
+  'unsupported_protocol',
+])
+
 function buildResultError(code, message, extra = {}) {
+  const sent = extra.sent === true
+  // Validation failures happen before any bytes leave the process; calling
+  // them "transport" makes callers think the network is at fault.
+  const failureKind = extra.failureKind || (sent ? 'decode' : (VALIDATION_CODES.has(code) ? 'validation' : 'transport'))
   return {
     ok: false,
+    sent,
     code,
     message,
     request: extra.request || null,
@@ -538,6 +586,7 @@ function buildResultError(code, message, extra = {}) {
     // A failure is the actionable part of the result: callers should not need
     // to dig through the full response object to learn what went wrong.
     failure: extra.failure || {
+      kind: failureKind,
       code,
       message,
       status: extra.status ?? null,
@@ -615,6 +664,7 @@ export async function executeRequest(options) {
   const headers = headerRowsToObject(resolvedInfo.request.headers)
   const prepared = prepareBody(resolvedInfo.request.body, headers)
   if (prepared.contentType !== null) setHeader(headers, 'Content-Type', prepared.contentType)
+  if (prepared.buffer !== null && prepared.buffer.length > 0) setHeader(headers, 'Content-Length', String(prepared.buffer.length))
   setHeader(headers, 'User-Agent', USER_AGENT)
   setHeader(headers, 'Accept', '*/*')
   setHeader(headers, 'Accept-Encoding', 'gzip, deflate, br')
@@ -652,6 +702,7 @@ export async function executeRequest(options) {
     // exact method/URL/headers/body it would send.
     return {
       ok: true,
+      sent: false,
       dryRun: true,
       code: null,
       message: 'dry run',
@@ -725,7 +776,9 @@ export async function executeRequest(options) {
           to: redactUrl(nextUrl.toString(), extraSensitive),
         })
         if (nextUrl.host !== current.host) warnings.push('重定向跨主机: ' + current.host + ' -> ' + nextUrl.host)
-        if (response.status === 303 || ((response.status === 301 || response.status === 302) && method !== 'HEAD')) {
+        // 303 turns any non-HEAD method into GET. 301/302 only rewrite POST
+        // (Fetch and curl keep PUT/PATCH/DELETE and their bodies).
+        if (response.status === 303 ? method !== 'HEAD' : ((response.status === 301 || response.status === 302) && method === 'POST')) {
           method = 'GET'
           body = null
           delete headers['Content-Type']
@@ -774,7 +827,50 @@ export async function executeRequest(options) {
   const ms = Math.round(performance.now() - start)
   const rawResponseHeaders = headersFromRaw(response.headers)
   const contentEncoding = rawResponseHeaders.find((row) => row.key.toLowerCase() === 'content-encoding')?.value
-  const decodedBuffer = decompress(response.body, contentEncoding)
+  let decodedBuffer
+  try {
+    decodedBuffer = await inflateBody(response.body, contentEncoding)
+  } catch (error) {
+    // A body that cannot be decoded is a real failure, not a text preview of
+    // compressed garbage: report it with the HTTP context that produced it.
+    const code = error instanceof EngineError ? error.code : 'decompress_failed'
+    const message = error instanceof EngineError ? error.message : String(error?.message || error)
+    warnings.push(message)
+    const decodedFailure = buildResultError(code, message, { warnings, historyRequest: historyTemplate, trace, sent: true, failureKind: 'decode' })
+    decodedFailure.timing.ms = ms
+    decodedFailure.request = {
+      method,
+      url: redactUrl(finalUrl.toString(), extraSensitive),
+      headers: redactHeaders(Object.entries(headers).map(([key, value]) => ({ key, value, enabled: true })), extraSensitive),
+      bodyPreview: maskBodyPreview(body, resolvedInfo.usedSecrets),
+      bodyBytes: body === null ? 0 : body.length,
+    }
+    decodedFailure.response = {
+      status: response.status,
+      statusText: response.statusText,
+      headers: redactResponseHeaders(rawResponseHeaders, extraSensitive),
+      bodyText: '',
+      bodyBase64: '',
+      binary: false,
+      contentType: rawResponseHeaders.find((row) => row.key.toLowerCase() === 'content-type')?.value || '',
+      size: response.size,
+      ms,
+      truncated: true,
+      redirects,
+    }
+    decodedFailure.failure = {
+      code,
+      message,
+      status: response.status,
+      statusText: response.statusText,
+      url: redactUrl(finalUrl.toString(), extraSensitive),
+      bodyPreview: '',
+      bodyBase64: '',
+      assertionFailures: [],
+    }
+    rawHeadersByResult.set(decodedFailure, rawResponseHeaders)
+    return decodedFailure
+  }
   const contentType = rawResponseHeaders.find((row) => row.key.toLowerCase() === 'content-type')?.value || ''
   const decoded = decodeBody(decodedBuffer, contentType)
   if (response.truncated) warnings.push('响应超过 8MB，已截断。')
@@ -827,6 +923,7 @@ export async function executeRequest(options) {
   const failure = ok
     ? null
     : {
+      kind: hasAssertions && !assertionsOk ? 'assertion' : 'http_status',
       code: outcomeCode,
       message: outcomeMessage,
       status: response.status,
@@ -838,6 +935,7 @@ export async function executeRequest(options) {
     }
   const result = {
     ok,
+    sent: true,
     verdict,
     httpOk,
     expectedHttpFailure,

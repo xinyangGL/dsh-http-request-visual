@@ -6,5 +6,6 @@ node_modules/
 .install-backup/
 .tmp-*/
 .dsh-progress/
+.client-build-check.js
 %SystemDrive%/
 .DS_Store

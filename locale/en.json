@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "API Bench",
-    "description": "Visual HTTP API testing bench: spaces derived from workspaces, environments, named requests and assertions, replayable flows, a native right-sidebar live activity panel for agent calls, and six agent tools on the same send path."
+    "description": "Visual HTTP API testing bench: spaces derived from workspaces, environments, named requests and assertions, replayable flows, a native right-sidebar live activity panel for agent calls, and eight agent tools on the same send path."
   },
   "nav": "API Bench",
   "panelTitle": "API Bench",
@@ -121,7 +121,14 @@
   "shared": "Shared",
   "private": "Private",
   "name": "Name",
+  "namePlaceholder": "Name this request, e.g. Login to get a token (left blank, it is named METHOD host/path)",
   "description": "Description",
+  "metaDoc": "Docs & contract",
+  "contract": "API contract (Markdown)",
+  "contractPlaceholder": "Describe response fields, errors and examples; Markdown supported",
+  "contractHint": "Up to 20000 characters; included under this request in exported docs. Do not paste real secrets.",
+  "exportContract": "Export API docs",
+  "exportContractTitle": "Export this space's API contract as Markdown",
   "currentDirectory": "Current directory",
   "orphanProject": "Unfiled",
   "storePath": "Data file",

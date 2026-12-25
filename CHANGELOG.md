@@ -1,3 +1,44 @@
+## 0.15.0 - 2026-12-25
+
+### 破坏性变更：Agent 工具面从 8 个收敛为 4 个
+
+本次不再保留旧工具别名，旧提示词、技能与脚本需要按表迁移。这是 0.x 阶段的单次收口，旧版本可继续固定 0.14.32。
+
+| 旧调用 | 新调用 |
+| --- | --- |
+| `http_visual_context { project }` | `http_visual_assets { action: "overview", project }`（省略 project 时仍自动登记当前工作区） |
+| `http_visual_save { project, name, ...fields }` | `http_visual_assets { kind: "request", action: "save", project, input: { name, ...fields } }`；`mode` 移入 `input.mode` |
+| `http_visual_list { project, query, tag, status, stale, limit }` | `http_visual_assets { kind: "request", action: "list", project, q, tag, status, stale, limit }`（长 `contract` 只在 `get` 返回） |
+| `http_visual_assets kind=flow save/update` | 现在直接支持；`input: { name, description, stopOnFailure, steps }`，`action: "update"` 需 `id`（id/key/名称） |
+| `http_visual_flow { action: "save" \| "list" "\|" "run", steps, flow }` | 定义与列表走 `http_visual_assets kind=flow`；运行走 `http_visual_run { target: "flow", ref: <id\|key\|名称> }` |
+| `http_visual_test { suite, case, select, tag, caseId, runId }` | `http_visual_run { target: "suite" \| "case", ref: <id\|key\|名称>, select, tag, caseId, runId }`；`action=report` 不变 |
+| `http_visual_flow { verbosity: "steps" \| "full" }` / `http_visual_test { verbosity: "failures" \| "full" }` | `http_visual_run` 统一 `verbosity: "summary" \| "steps" \| "full"` |
+
+### Agent 工具与行为
+
+- 四个工具职责唯一：`http_visual_send`（发送/复跑/保存）、`http_visual_assets`（资产与项目概览）、`http_visual_run`（运行与报告）、`http_visual_history`（只读证据）；描述与参数文本合计控制在约 1 万字符以内，单个描述不超过 220 字符，移除版本历史说明。
+- 通用 `overview` 返回单一 `summary`（≤2000 字符）并删除重复的 `text`；资产列表支持 `tag`/`status`/`stale` 过滤；请求 `save` 保留 `input.mode=create/update/upsert` 与按补丁更新；`flow` 的 get/update/delete 支持 id、key 或名称。
+- 项目范围统一：只有 `overview` 省略项目时自动登记当前工作区；其他资产动作与 `http_visual_run` 的 run/report 必须先解析到明确项目；仅 list 允许 `project=all`，不再有「找不到就列全部项目」的隐式回退。
+- 未知的显式 `action`/`kind` 返回 400 `invalid_arguments`，不再回落到默认动作。
+- 流程/用例/套件的 `dryRun` 真正零副作用：不写运行记录、不更新 `lastRun`/`lastVerifiedAt`、不发 live 事件，`revision` 为 `null`。
+- `http_visual_run` 支持 `maxRunMs`（1000–600000，默认 180000）：到点中止在途请求与重试、后续步骤标 `notRun` 且 `reason=deadline_exceeded`，运行以 `cancelled` 保存并返回 `run_deadline_exceeded`；正常取消仍为 `cancelled`。
+
+### 引擎与正确性修复
+
+- 301/302 现在仅把 POST 改写为 GET；PUT/PATCH/DELETE 保留原方法与正文；303 仍将非 HEAD 改为 GET并移除正文；307/308 保持原方法。
+- 有请求体的请求统一补 `Content-Length`，避免依赖 chunked 传输导致部分服务（含 Node HTTP 对 DELETE 的分块请求）返回 400。
+- 修复 `flows.startRun` 在 dry-run 后仍写最终运行记录并更新验证时间的问题。
+- `store.js` 头部 schema 注释与常量统一为 schemaVersion 6。
+
+### 结构、文档与非商业清理
+
+- 宿主工具代码拆入 `src/host/tools/{shared,send,assets,run,history}.js`，`src/host/index.js` 只负责注册 4 个工具与 Web 路由。
+- 删除旧的市场提交草稿（`MARKETPLACE.md`、`awesome-plugin-entry.yml`、`awesome-plugin-submission.md`）与逐版本兼容长文（`COMPATIBILITY*.md`、`ROADMAP.md`）；README 只保留安装、上手、四工具速查、能力、安全与文档索引；历史版本记录仅保留在本文件。
+- 删除旧版本 E2E 清单与多余的市场截图，仅保留两张核心界面截图；`screenshots.json` 指向仓库内现有的 `docs/screenshot-live.png` 与 `docs/screenshot-requests.png`，供社区插件市场收录使用。
+- 发布与安装说明：README、README.en 与 `docs/USAGE.md` 补充从 GitHub 直接安装和从 GitHub Releases 下载 `dsh-http-request-visual-0.15.0.tgz` 安装的方式，保留本地源码构建与 `link:` 开发方式。
+- 验证：`npm test` 251/251、`npm run test:fixture`、`npm run smoke`、`npm run build` 均通过；真实宿主 E2E 在 DSH 0.4.0-alpha.1 上 99/99 项检查通过，真实宿主契约检查 4 schemas / 19 invalid schemas / 30 values 通过。
+- 新增 `test/docs.test.mjs`（链接、工具名白名单、版本一致性、数字漂移守卫）、`test/optimization.test.mjs`（预算、scope、dry-run、deadline、flow CRUD）与重定向/文档迁移测试。
+
 ## 0.14.32 - 2026-12-01
 
 - 数组输出契约的原生原型判断改为 realm 无关：`hasPlainArrayPrototype` 与宿主 `json-schema.js` 同语义，严格模式接受 `vm.runInNewContext` 等跨 realm 的普通数组，仍拒绝 null/外来原型；Proxy 的抛错 `length` getter 在修复模式也包装为 `OutputContractError`（`invalid_tool_output`，path `$`），不再泄漏原始 Error；对象 `ownKeys` trap 的抛错也在严格/修复/assertLossless 三条路径包成同一 `OutputContractError`（path `$`）。

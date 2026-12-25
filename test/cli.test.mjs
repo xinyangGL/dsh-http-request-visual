@@ -4,9 +4,10 @@ import http from 'node:http'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { makeTempRoot } from './helpers.mjs'
 import { execFile } from 'node:child_process'
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-http-visual-cli-'))
+const root = makeTempRoot('dsh-http-visual-cli-')
 const dataDir = path.join(root, 'data')
 process.env.DSH_HTTP_VISUAL_DIR = dataDir
 process.env.DSH_HOME = path.join(root, 'home')
@@ -175,7 +176,7 @@ test('export-workspace serializes concurrent legacy assertion id migration', asy
 })
 
 test('export-workspace serializes concurrent v1 legacy migration', async () => {
-  const legacyRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-http-visual-v1-'))
+  const legacyRoot = makeTempRoot('dsh-http-visual-v1-')
   const home = path.join(legacyRoot, 'home')
   const legacyData = path.join(legacyRoot, 'data')
   const legacyDir = path.join(home, 'postman-desktop')

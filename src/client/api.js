@@ -93,6 +93,9 @@ export const api = {
   eventsUrl(projectId) {
     return ROUTE_PREFIX + '/events' + query({ projectId })
   },
+  contractExportUrl(projectId) {
+    return ROUTE_PREFIX + '/contract/export' + query({ projectId })
+  },
   bootstrap(cwd, ensure = false) {
     return request('/bootstrap' + query({ cwd, ensure: ensure ? '1' : '' }))
   },
@@ -138,8 +141,8 @@ export const api = {
   duplicateRequest(id, name) {
     return request('/requests/' + encodeURIComponent(id) + '/duplicate', { method: 'POST', body: { name } })
   },
-  send(payload) {
-    return request('/send', { method: 'POST', body: payload })
+  send(payload, options = {}) {
+    return request('/send', { method: 'POST', body: payload, signal: options.signal })
   },
   history(projectId, limit, filters = {}) {
     return request('/history' + query({ projectId, limit, ...filters }))
@@ -173,6 +176,9 @@ export const api = {
   },
   activateEnvironment(id, projectId) {
     return request('/environments/' + encodeURIComponent(id) + '/activate', { method: 'POST', body: { projectId } })
+  },
+  clearActiveEnvironment(projectId) {
+    return request('/environments/active' + query({ projectId }), { method: 'DELETE' })
   },
   parseCurl(command) {
     return request('/curl', { method: 'POST', body: { command } })

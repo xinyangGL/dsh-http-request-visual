@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import { t } from './i18n.js'
 import { useApp } from './state.js'
 import { api } from './api.js'
@@ -24,6 +24,25 @@ export function App() {
   const [curlOpen, setCurlOpen] = useState(false)
   const [postmanOpen, setPostmanOpen] = useState(false)
   const [suggestOpen, setSuggestOpen] = useState(false)
+  const [split, setSplit] = useState(52)
+  const mainRef = useRef(null)
+  const startSplitDrag = (event) => {
+    event.preventDefault()
+    const main = mainRef.current
+    if (!main) return
+    const rect = main.getBoundingClientRect()
+    const move = (moveEvent) => {
+      const pct = ((moveEvent.clientY - rect.top) / rect.height) * 100
+      setSplit(Math.min(85, Math.max(18, Math.round(pct))))
+    }
+    const stop = () => {
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', stop)
+    }
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', stop)
+  }
+
 
   if (app.booting) {
     return h('div', { className: 'hv-app hv-app-center' }, h(Spinner, { label: t('loading') }))
@@ -73,7 +92,7 @@ export function App() {
           className: 'hv-env-select',
           value: app.activeEnvironmentId || '',
           options: [{ value: '', label: t('environment') }].concat(environmentOptions),
-          onChange: (event) => { if (event.target.value) app.actions.activateEnvironment(event.target.value) },
+          onChange: (event) => app.actions.activateEnvironment(event.target.value),
         }),
         h('button', { type: 'button', className: 'hv-iconbtn', title: t('environments'), onClick: () => setEnvOpen(true) }, h(Icon, { name: 'settings', size: 14 })),
       ),
@@ -87,18 +106,40 @@ export function App() {
         }, h(Icon, { name: 'info', size: 13 }), t('suggestions')),
         h('button', { type: 'button', className: 'hv-ghost-btn', onClick: () => setCurlOpen(true) }, h(Icon, { name: 'terminal', size: 13 }), t('curlImport')),
         h('button', { type: 'button', className: 'hv-ghost-btn', onClick: () => setPostmanOpen(true) }, h(Icon, { name: 'upload', size: 13 }), t('importPostman')),
+        h('button', {
+          type: 'button',
+          className: 'hv-ghost-btn',
+          disabled: !app.projectId,
+          title: t('exportContractTitle'),
+          onClick: () => {
+            if (!app.projectId) return
+            window.location.href = api.contractExportUrl(app.projectId)
+          },
+        }, h(Icon, { name: 'download', size: 13 }), t('exportContract')),
         h('button', { type: 'button', className: 'hv-iconbtn', title: t('refresh'), onClick: app.actions.refresh }, h(Icon, { name: 'refresh', size: 14 })),
       ),
     ),
     app.error
-      ? h('div', { className: 'hv-error-bar' }, h(Icon, { name: 'alert', size: 14 }), String(app.error),
+      ? h('div', { className: 'hv-error-bar', role: 'alert' }, h(Icon, { name: 'alert', size: 14 }), h('span', { className: 'hv-error-text' }, String(app.error)),
+        h('button', {
+          type: 'button',
+          className: 'hv-link-btn',
+          onClick: async () => {
+            try {
+              await navigator.clipboard.writeText(String(app.error))
+              app.actions.notify(t('copied'))
+            } catch {
+              app.actions.notify(t('copyFailed'), 'warn')
+            }
+          },
+        }, t('copy')),
         h('button', { type: 'button', className: 'hv-link-btn', onClick: app.actions.refresh }, t('retry')))
       : null,
     h(
       'div',
       { className: 'hv-body' },
       h(Sidebar, { app, onManageEnvironments: () => setEnvOpen(true), onCreateProject: () => setProjectOpen(true) }),
-      h('div', { className: 'hv-main' },
+      h('div', { className: 'hv-main', ref: mainRef },
         app.mode === 'cases'
           ? h('div', { className: 'hv-test-main' }, h(CasesView, { app }))
           : app.mode === 'suites'
@@ -107,11 +148,39 @@ export function App() {
               ? h('div', { className: 'hv-test-main' }, h(ReportsView, { app }))
               : app.mode === 'flows'
                 ? [
-                  h('div', { key: 'upper', className: 'hv-main-upper hv-flow-upper' }, h(FlowEditor, { app })),
+                  h('div', { key: 'upper', className: 'hv-main-upper hv-flow-upper', style: { flexBasis: split + '%' } }, h(FlowEditor, { app })),
+                  h('div', {
+                    key: 'split',
+                    className: 'hv-splitter',
+                    role: 'separator',
+                    'aria-orientation': 'horizontal',
+                    'aria-valuenow': split,
+                    tabIndex: 0,
+                    onMouseDown: startSplitDrag,
+                    onKeyDown: (event) => {
+                      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+                      event.preventDefault()
+                      setSplit((current) => Math.min(85, Math.max(18, current + (event.key === 'ArrowDown' ? 2 : -2))))
+                    },
+                  }),
                   h('div', { key: 'lower', className: 'hv-main-lower hv-flow-lower' }, h(FlowRunPanel, { app, key: app.activeRun ? app.activeRun.id : 'no-run' })),
                 ]
             : [
-              h('div', { key: 'upper', className: 'hv-main-upper' }, h(RequestEditor, { app })),
+              h('div', { key: 'upper', className: 'hv-main-upper', style: { flexBasis: split + '%' } }, h(RequestEditor, { app })),
+              h('div', {
+                key: 'split',
+                className: 'hv-splitter',
+                role: 'separator',
+                'aria-orientation': 'horizontal',
+                'aria-valuenow': split,
+                tabIndex: 0,
+                onMouseDown: startSplitDrag,
+                onKeyDown: (event) => {
+                  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+                  event.preventDefault()
+                  setSplit((current) => Math.min(85, Math.max(18, current + (event.key === 'ArrowDown' ? 2 : -2))))
+                },
+              }),
               h('div', { key: 'lower', className: 'hv-main-lower' }, h(ResponsePanel, { app })),
             ],
       ),
@@ -169,7 +238,7 @@ function CurlModal({ app, open, onClose }) {
     try {
       const out = await api.parseCurl(command)
       const request = out.request || out
-      app.actions.updateDraft({ ...fromServer({ ...request, projectId: app.projectId }), id: '', name: request.name || 'Imported' })
+      app.actions.updateDraft({ ...fromServer({ ...request, projectId: app.projectId }), id: '', name: request.name || t('importedName') })
       app.actions.notify(t('savedAs'))
       setCommand('')
       onClose()
@@ -221,7 +290,7 @@ function PostmanModal({ app, open, onClose }) {
   }
   return h(Modal, {
     title: t('importPostman'),
-    subtitle: 'Postman Collection v2 JSON',
+    subtitle: t('postmanSubtitle'),
     onClose,
     width: 720,
     footer: h(React.Fragment, null,

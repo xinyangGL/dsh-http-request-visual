@@ -4,8 +4,9 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { makeTempRoot } from './helpers.mjs'
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-http-visual-smoke-'))
+const root = makeTempRoot('dsh-http-visual-smoke-')
 process.env.DSH_HOME = path.join(root, 'home')
 process.env.DSH_HTTP_VISUAL_DIR = path.join(root, 'data')
 
@@ -53,8 +54,8 @@ const ctx = {
 
 mod.apply(ctx)
 
-assert.equal(tools.length, 8)
-assert.deepEqual(tools.map((tool) => tool.name).sort(), ['http_visual_assets', 'http_visual_context', 'http_visual_flow', 'http_visual_history', 'http_visual_list', 'http_visual_save', 'http_visual_send', 'http_visual_test'])
+assert.equal(tools.length, 4)
+assert.deepEqual(tools.map((tool) => tool.name).sort(), ['http_visual_assets', 'http_visual_history', 'http_visual_run', 'http_visual_send'])
 for (const tool of tools) {
   assert.equal(typeof tool.description, 'string')
   assert.equal(tool.parameters.type, 'object')
@@ -76,4 +77,4 @@ for (const dispose of disposers) {
 }
 
 fs.rmSync(root, { recursive: true, force: true })
-console.log('smoke ok: 8 tools, 1 web route at ' + ROUTE_PREFIX)
+console.log('smoke ok: 4 tools, 1 web route at ' + ROUTE_PREFIX)

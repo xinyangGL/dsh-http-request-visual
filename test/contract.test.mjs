@@ -223,71 +223,108 @@ test('history get and pagination are lossless', async () => {
   assert.ok(page.next === null || typeof page.next === 'object')
 })
 
-test('list and context stay lossless', async () => {
-  const list = await tools.get('http_visual_list').execute({ project: workspace }, exec)
-  check('http_visual_list', list)
+test('overview and list stay lossless', async () => {
+  const assets = tools.get('http_visual_assets')
+  const list = await assets.execute({ project: workspace }, exec)
+  check('http_visual_assets', list)
   assert.equal(typeof list.total, 'number')
 
-  const context = await tools.get('http_visual_context').execute({ project: workspace }, exec)
-  check('http_visual_context', context)
-  assert.ok(context.counts)
+  const overview = await assets.execute({ project: workspace, action: 'overview' }, exec)
+  check('http_visual_assets', overview)
+  assert.ok(overview.counts)
+  assert.equal(overview.text, undefined)
 })
 
 test('save and assets list stay lossless', async () => {
-  const saved = await tools.get('http_visual_save').execute({
+  const assets = tools.get('http_visual_assets')
+  const saved = await assets.execute({
     project: workspace,
-    name: 'Contract request',
-    method: 'GET',
-    url: targetBase + '/ok?save=1',
-    key: 'contract-request',
+    kind: 'request',
+    action: 'save',
+    input: {
+      name: 'Contract request',
+      method: 'GET',
+      url: targetBase + '/ok?save=1',
+      key: 'contract-request',
+    },
   }, exec)
-  check('http_visual_save', saved)
+  check('http_visual_assets', saved)
   assert.equal(saved.ok, true)
 
-  const assets = await tools.get('http_visual_assets').execute({ project: workspace, kind: 'request' }, exec)
-  check('http_visual_assets', assets)
-  assert.ok(assets.total >= 1)
+  const listed = await assets.execute({ project: workspace, kind: 'request' }, exec)
+  check('http_visual_assets', listed)
+  assert.ok(listed.total >= 1)
+})
+
+test('requestRef send, save upsert and assets get by key stay lossless', async () => {
+  const send = tools.get('http_visual_send')
+  const assets = tools.get('http_visual_assets')
+  const reused = await send.execute({ project: workspace, requestRef: 'contract-request' }, exec)
+  check('http_visual_send', reused)
+  assert.equal(reused.ok, true)
+  const renamed = await send.execute({ project: workspace, requestRef: 'contract-request', method: 'POST', body: { a: 1 }, save: true, saveName: 'Contract request renamed' }, exec)
+  check('http_visual_send', renamed)
+  assert.equal(renamed.ok, true, JSON.stringify(renamed).slice(0, 600))
+  assert.equal(reused.savedRequest, null)
+  const listedBefore = await assets.execute({ project: workspace, kind: 'request', q: 'contract-request' }, exec)
+  check('http_visual_assets', listedBefore)
+  const original = listedBefore.requests.find((row) => row.key === 'contract-request')
+  assert.ok(original)
+  assert.equal(renamed.savedRequest.id, original.id)
+  assert.equal(renamed.savedRequest.name, 'Contract request renamed')
+  const byKey = await assets.execute({ project: workspace, kind: 'request', action: 'get', id: 'contract-request' }, exec)
+  check('http_visual_assets', byKey)
+  assert.equal(byKey.request.id, original.id)
+  const listed = await assets.execute({ project: workspace, kind: 'request' }, exec)
+  check('http_visual_assets', listed)
 })
 
 test('flow save and both run verbosities stay lossless', async () => {
-  const saved = await tools.get('http_visual_flow').execute({
+  const assets = tools.get('http_visual_assets')
+  const run = tools.get('http_visual_run')
+  const saved = await assets.execute({
     project: workspace,
+    kind: 'flow',
     action: 'save',
-    name: 'Contract flow',
-    steps: [{
-      name: 'first',
-      request: {
-        key: 'contract-inline',
-        name: 'Contract inline',
-        method: 'GET',
-        url: targetBase + '/ok?flow=1',
-        assertions: [{ type: 'status', op: 'eq', expected: '200' }],
-      },
-    }],
+    input: {
+      name: 'Contract flow',
+      steps: [{
+        name: 'first',
+        request: {
+          key: 'contract-inline',
+          name: 'Contract inline',
+          method: 'GET',
+          url: targetBase + '/ok?flow=1',
+          assertions: [{ type: 'status', op: 'eq', expected: '200' }],
+        },
+      }],
+    },
   }, exec)
-  check('http_visual_flow', saved)
+  check('http_visual_assets', saved)
   assert.equal(saved.ok, true)
   flowId = saved.flow.id
 
-  const summary = await tools.get('http_visual_flow').execute({ project: workspace, flow: flowId }, exec)
-  check('http_visual_flow', summary)
+  const summary = await run.execute({ project: workspace, target: 'flow', ref: flowId }, exec)
+  check('http_visual_run', summary)
   assert.equal(summary.ok, true)
   assert.equal(summary.run.status, 'passed')
   assert.equal(summary.run.steps[0].request, undefined)
 
-  const full = await tools.get('http_visual_flow').execute({ project: workspace, flow: flowId, verbosity: 'full' }, exec)
-  check('http_visual_flow', full)
+  const full = await run.execute({ project: workspace, target: 'flow', ref: flowId, verbosity: 'full' }, exec)
+  check('http_visual_run', full)
   assert.equal(full.verbosity, 'full')
   assert.equal(full.run.steps[0].response.status, 200)
 })
 
-test('flow list and test list stay lossless', async () => {
-  const flows = await tools.get('http_visual_flow').execute({ project: workspace, action: 'list' }, exec)
-  check('http_visual_flow', flows)
+test('flow list and run list stay lossless', async () => {
+  const assets = tools.get('http_visual_assets')
+  const run = tools.get('http_visual_run')
+  const flows = await assets.execute({ project: workspace, kind: 'flow', action: 'list' }, exec)
+  check('http_visual_assets', flows)
   assert.ok(flows.flows.some((flow) => flow.id === flowId))
 
-  const runs = await tools.get('http_visual_test').execute({ project: workspace, action: 'list', limit: 5 }, exec)
-  check('http_visual_test', runs)
+  const runs = await run.execute({ project: workspace, action: 'list', limit: 5 }, exec)
+  check('http_visual_run', runs)
 })
 
 test('sanitizer rejects a top-level undefined result', () => {

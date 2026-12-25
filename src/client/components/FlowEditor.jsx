@@ -90,9 +90,18 @@ export function FlowEditor({ app }) {
       h('div', { className: 'hv-spacer' }),
       h('button', { type: 'button', className: 'hv-ghost-btn', onClick: addStep }, h(Icon, { name: 'plus', size: 14 }), t('addStep')),
       h('button', { type: 'button', className: 'hv-ghost-btn', onClick: save, disabled: busy }, h(Icon, { name: 'save', size: 14 }), t('saveFlow')),
-      h('button', { type: 'button', className: 'hv-primary-btn', onClick: run, disabled: busy || app.running || flow.id === '' }, h(Icon, { name: 'play', size: 14 }), app.running ? t('runningFlow') : t('runFlow')),
+      h('button', { type: 'button', className: 'hv-primary-btn', onClick: run, disabled: busy || app.running || steps.length === 0 }, h(Icon, { name: 'play', size: 14 }), app.running ? t('runningFlow') : t('runFlow')),
+      app.running && app.activeRun && app.activeRun.status !== 'cancelled'
+        ? h('button', {
+          type: 'button',
+          className: 'hv-secondary-btn hv-danger-text',
+          onClick: () => app.actions.cancelRun(app.activeRun.id),
+        }, h(Icon, { name: 'close', size: 14 }), t('cancelRun'))
+        : null,
     ),
-    flow.id === '' ? h('div', { className: 'hv-hint' }, t('saveFirst')) : null,
+    flow.id === ''
+      ? h('div', { className: 'hv-hint' }, t('saveFirst') + ' · ' + t('flowRunAutoSave'))
+      : null,
     h(
       'div',
       { className: 'hv-flow-steps' },

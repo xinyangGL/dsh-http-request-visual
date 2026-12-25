@@ -35,6 +35,22 @@ export function normalizeMethod(value) {
   return /^[A-Z]+$/.test(method) ? method : 'GET'
 }
 
+// Readable fallback title for a request that was sent inline without a name.
+// Keeps the host and path (or the {{variable}} template prefix) but never the
+// query string, which is the most likely place to carry a token or secret.
+export function defaultRequestName(method, url) {
+  const verb = normalizeMethod(method)
+  const text = str(url, '').trim()
+  if (text === '') return verb
+  try {
+    const parsed = new URL(text)
+    return verb + ' ' + parsed.host + parsed.pathname
+  } catch {
+    const base = text.split(/[?#]/)[0].replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
+    return verb + ' ' + (base || text)
+  }
+}
+
 export function normalizeRows(rows, options = {}) {
   if (!Array.isArray(rows)) return []
   const out = []

@@ -3,8 +3,9 @@ import assert from 'node:assert/strict'
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { makeTempRoot } from './helpers.mjs'
 
-const root = mkdtempSync(join(tmpdir(), 'hrv-store-'))
+const root = makeTempRoot('hrv-store-')
 process.env.DSH_HOME = join(root, 'dsh')
 process.env.DSH_HTTP_VISUAL_DIR = join(root, 'data')
 mkdirSync(process.env.DSH_HTTP_VISUAL_DIR, { recursive: true })
@@ -897,7 +898,7 @@ test('assertion ids are random and never collide after an expected edit', async 
 })
 
 test('legacy v1 store migrates into an unpinned project with backup', () => {
-  const legacyRoot = mkdtempSync(join(tmpdir(), 'hrv-legacy-'))
+  const legacyRoot = makeTempRoot('hrv-legacy-')
   process.env.DSH_HOME = join(legacyRoot, 'dsh')
   process.env.DSH_HTTP_VISUAL_DIR = join(legacyRoot, 'data')
   const legacyDir = join(legacyRoot, 'dsh', 'postman-desktop')
@@ -934,7 +935,7 @@ test('legacy v1 store migrates into an unpinned project with backup', () => {
 })
 
 test('v1 migration fails closed when the store cannot be written', () => {
-  const blockedRoot = mkdtempSync(join(tmpdir(), 'hrv-v1-blocked-'))
+  const blockedRoot = makeTempRoot('hrv-v1-blocked-')
   process.env.DSH_HOME = join(blockedRoot, 'dsh')
   process.env.DSH_HTTP_VISUAL_DIR = join(blockedRoot, 'data')
   const legacyDir = join(blockedRoot, 'dsh', 'postman-desktop')
@@ -959,7 +960,7 @@ test('v1 migration fails closed when the store cannot be written', () => {
 })
 
 test('schema v2 store upgrades to v6 with empty flow state', async () => {
-  const v2Root = mkdtempSync(join(tmpdir(), 'hrv-v2-'))
+  const v2Root = makeTempRoot('hrv-v2-')
   process.env.DSH_HOME = join(v2Root, 'dsh')
   process.env.DSH_HTTP_VISUAL_DIR = join(v2Root, 'data')
   mkdirSync(process.env.DSH_HTTP_VISUAL_DIR, { recursive: true })
@@ -1025,7 +1026,7 @@ test('schema v2 store upgrades to v6 with empty flow state', async () => {
 })
 
 test('schema v3 store upgrades to v6 with a backup and space metadata', async () => {
-  const v3Root = mkdtempSync(join(tmpdir(), 'hrv-v3-'))
+  const v3Root = makeTempRoot('hrv-v3-')
   process.env.DSH_HOME = join(v3Root, 'dsh')
   process.env.DSH_HTTP_VISUAL_DIR = join(v3Root, 'data')
   mkdirSync(process.env.DSH_HTTP_VISUAL_DIR, { recursive: true })
@@ -1627,7 +1628,7 @@ test('a held store lock reports store_busy with a retry hint', async () => {
 })
 
 test('schema v4 store upgrades to v6 with a backup and memory defaults', async () => {
-  const v4Root = mkdtempSync(join(tmpdir(), 'hrv-v4-'))
+  const v4Root = makeTempRoot('hrv-v4-')
   process.env.DSH_HOME = join(v4Root, 'dsh')
   process.env.DSH_HTTP_VISUAL_DIR = join(v4Root, 'data')
   mkdirSync(process.env.DSH_HTTP_VISUAL_DIR, { recursive: true })
@@ -1688,7 +1689,7 @@ test('schema v4 store upgrades to v6 with a backup and memory defaults', async (
 })
 
 test('schema v5 stores migrate to v6 with a backup and default settings', () => {
-  const v5Root = mkdtempSync(join(tmpdir(), 'hrv-v5-'))
+  const v5Root = makeTempRoot('hrv-v5-')
   process.env.DSH_HOME = join(v5Root, 'dsh')
   process.env.DSH_HTTP_VISUAL_DIR = join(v5Root, 'data')
   mkdirSync(process.env.DSH_HTTP_VISUAL_DIR, { recursive: true })
@@ -1729,4 +1730,119 @@ test('schema v5 stores migrate to v6 with a backup and default settings', () => 
   assert.equal(migrated.history[0].requestFingerprint, '')
   assert.equal(store.takeNotices().some((notice) => notice.code === 'migrated_v5'), true)
   assert.equal(existsSync(store.storeFile() + '.v5.bak'), true)
+})
+
+test('schema v7 store downgrades to v6 with a backup and drops findings', () => {
+  const v7Root = makeTempRoot('hrv-v7-')
+  process.env.DSH_HOME = join(v7Root, 'dsh')
+  process.env.DSH_HTTP_VISUAL_DIR = join(v7Root, 'data')
+  mkdirSync(process.env.DSH_HTTP_VISUAL_DIR, { recursive: true })
+
+  const legacy = store.emptyStore()
+  legacy.schemaVersion = 7
+  legacy.revision = 23
+  legacy.projects = [{
+    id: 'p-v7',
+    key: 'c:/workspace/v7',
+    path: 'C:/workspace/v7',
+    name: 'v7 空间',
+    alias: null,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    lastSeenAt: '2026-01-01T00:00:00.000Z',
+    rev: 1,
+  }]
+  legacy.requests = [{
+    id: 'r-v7',
+    projectId: 'p-v7',
+    name: '旧请求',
+    method: 'GET',
+    url: 'https://example.com/v7',
+    rev: 1,
+  }]
+  legacy.history = [{
+    id: 'h-v7',
+    projectId: 'p-v7',
+    callId: 'call-v7',
+    source: 'panel',
+    method: 'GET',
+    url: 'https://example.com/v7',
+    status: 200,
+    verdict: 'passed',
+    createdAt: '2026-01-01T00:00:00.000Z',
+  }]
+  legacy.flows = [{
+    id: 'f-v7',
+    projectId: 'p-v7',
+    name: '旧流程',
+    steps: [],
+    rev: 1,
+  }]
+  legacy.flowRuns = [{
+    id: 'run-v7',
+    flowId: 'f-v7',
+    flowName: '旧流程',
+    projectId: 'p-v7',
+    status: 'passed',
+    steps: [],
+  }]
+  legacy.findings = [{
+    id: 'fd-v7',
+    projectId: 'p-v7',
+    title: '旧发现',
+    severity: 'high',
+    status: 'open',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  }]
+  writeFileSync(store.storeFile(), JSON.stringify(legacy), 'utf8')
+
+  store.resetStoreForTests()
+  const migrated = store.loadStore()
+  assert.equal(migrated.schemaVersion, 6)
+  assert.equal(migrated.revision, 23)
+  assert.equal(migrated.projects.length, 1)
+  assert.equal(migrated.requests.length, 1)
+  assert.equal(migrated.history.length, 1)
+  assert.equal(migrated.flows.length, 1)
+  assert.equal(migrated.flowRuns.length, 1)
+  assert.equal(migrated.findings, undefined)
+  assert.equal(store.takeNotices().some((notice) => notice.code === 'migrated_v7'), true)
+
+  const backup = store.storeFile() + '.v7.bak'
+  assert.equal(existsSync(backup), true)
+  const backupStore = JSON.parse(readFileSync(backup, 'utf8'))
+  assert.equal(backupStore.schemaVersion, 7)
+  assert.equal(backupStore.findings.length, 1)
+  assert.equal(backupStore.projects[0].id, 'p-v7')
+})
+
+test('schema v7 store continues when the pre-downgrade backup fails', () => {
+  const v7Root = makeTempRoot('hrv-v7-nobackup-')
+  process.env.DSH_HOME = join(v7Root, 'dsh')
+  process.env.DSH_HTTP_VISUAL_DIR = join(v7Root, 'data')
+  mkdirSync(process.env.DSH_HTTP_VISUAL_DIR, { recursive: true })
+
+  const legacy = store.emptyStore()
+  legacy.schemaVersion = 7
+  legacy.revision = 24
+  legacy.projects = [{
+    id: 'p-v7b',
+    key: 'c:/workspace/v7b',
+    path: 'C:/workspace/v7b',
+    name: 'v7 备份失败',
+    alias: null,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    lastSeenAt: '2026-01-01T00:00:00.000Z',
+    rev: 1,
+  }]
+  legacy.findings = [{ id: 'fd-v7b', projectId: 'p-v7b', title: '旧发现' }]
+  mkdirSync(store.storeFile() + '.v7.bak', { recursive: true })
+  writeFileSync(store.storeFile(), JSON.stringify(legacy), 'utf8')
+
+  store.resetStoreForTests()
+  const migrated = store.loadStore()
+  assert.equal(migrated.schemaVersion, 6)
+  assert.equal(migrated.projects.length, 1)
+  assert.equal(migrated.findings, undefined)
+  assert.equal(store.takeNotices().some((notice) => notice.code === 'migrated_v7_no_backup'), true)
 })

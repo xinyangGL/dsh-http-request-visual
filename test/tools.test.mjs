@@ -4,17 +4,20 @@ import http from 'node:http'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { makeTempRoot } from './helpers.mjs'
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-http-visual-tools-'))
+const root = makeTempRoot('dsh-http-visual-tools-')
 process.env.DSH_HTTP_VISUAL_DIR = path.join(root, 'data')
 process.env.DSH_HOME = path.join(root, 'home')
 const workspace = path.join(root, 'workspace')
 fs.mkdirSync(workspace, { recursive: true })
 
 const lastBody = { body: '', contentType: '' }
+const lastRequest = { authorization: '' }
 let targetHits = 0
 const target = http.createServer((req, res) => {
   targetHits += 1
+  lastRequest.authorization = req.headers.authorization || ''
   if (req.url.startsWith('/large')) {
     res.writeHead(200, { 'content-type': 'text/plain' })
     res.end('y'.repeat(8000))
@@ -62,6 +65,29 @@ const ctx = {
 mod.apply(ctx)
 const exec = { agent: { session: { header: { id: 'sess_tools' } } } }
 
+// Thin adapters for request management now folded into http_visual_assets.
+function legacySave() {
+  return {
+    execute: async (args, e = exec) => {
+      const { project, mode, ...fields } = args
+      const input = { ...fields }
+      if (mode !== undefined) input.mode = mode
+      const assets = tools.get('http_visual_assets')
+      if (project) await assets.execute({ project, action: 'overview' }, e)
+      return assets.execute({ project, kind: 'request', action: 'save', input }, e)
+    },
+  }
+}
+
+function legacyList() {
+  return {
+    execute: (args, e = exec) => {
+      const { project, query, detail, ...rest } = args
+      return tools.get('http_visual_assets').execute({ project, kind: 'request', action: 'list', q: query, ...rest }, e)
+    },
+  }
+}
+
 after(() => {
   target.closeAllConnections()
   target.close()
@@ -69,78 +95,96 @@ after(() => {
 })
 
 test('save creates, upserts and reports duplicate keys', async () => {
-  const save = tools.get('http_visual_save')
-  const created = await save.execute({
+  const assets = tools.get('http_visual_assets')
+  const registered = await assets.execute({ project: workspace, action: 'overview' }, exec)
+  assert.equal(registered.ok, true)
+  const created = await assets.execute({
     project: workspace,
-    name: 'Tool smoke request',
-    method: 'GET',
-    url: targetBase + '/json',
-    key: 'tool-smoke',
-    tags: ['smoke', 'auth'],
-    status: 'draft',
-    purpose: 'tool test',
-    expectation: '200',
-    notes: [{ kind: 'gotcha', text: 'needs a token' }],
-    assertions: [{ type: 'status', op: 'eq', expected: '200' }],
+    kind: 'request',
+    action: 'save',
+    input: {
+      name: 'Tool smoke request',
+      method: 'GET',
+      url: targetBase + '/json',
+      key: 'tool-smoke',
+      tags: ['smoke', 'auth'],
+      status: 'draft',
+      purpose: 'tool test',
+      expectation: '200',
+      notes: [{ kind: 'gotcha', text: 'needs a token' }],
+      assertions: [{ type: 'status', op: 'eq', expected: '200' }],
+    },
   }, exec)
-  assert.equal(created.ok, true)
+  assert.equal(created.ok, true, JSON.stringify(created))
   assert.equal(created.created, true)
   assert.equal(created.request.key, 'tool-smoke')
   assert.deepEqual(created.request.tags, ['smoke', 'auth'])
   assert.equal(created.request.status, 'draft')
   assert.equal(created.request.notes[0].text, 'needs a token')
 
-  const updated = await save.execute({
+  const updated = await assets.execute({
     project: workspace,
-    key: 'tool-smoke',
-    mode: 'upsert',
-    name: 'Tool smoke request v2',
-    tags: ['smoke'],
-    status: 'active',
+    kind: 'request',
+    action: 'save',
+    input: {
+      key: 'tool-smoke',
+      mode: 'upsert',
+      name: 'Tool smoke request v2',
+      tags: ['smoke'],
+      status: 'active',
+    },
   }, exec)
-  assert.equal(updated.ok, true)
+  assert.equal(updated.ok, true, JSON.stringify(updated))
   assert.equal(updated.created, false)
   assert.equal(updated.request.id, created.request.id)
   assert.equal(updated.request.name, 'Tool smoke request v2')
   assert.deepEqual(updated.request.tags, ['smoke'])
   assert.equal(updated.request.status, 'active')
 
-  const duplicate = await save.execute({
+  const duplicate = await assets.execute({
     project: workspace,
-    key: 'tool-smoke',
-    mode: 'create',
-    name: 'Another request',
-    url: targetBase + '/json',
+    kind: 'request',
+    action: 'save',
+    input: {
+      key: 'tool-smoke',
+      mode: 'create',
+      name: 'Another request',
+      url: targetBase + '/json',
+    },
   }, exec)
   assert.equal(duplicate.ok, false)
   assert.equal(duplicate.code, 'duplicate_key')
 })
 
 test('list filters by tag and status and stays brief', async () => {
-  const list = tools.get('http_visual_list')
-  const byTag = await list.execute({ project: workspace, tag: 'smoke', detail: 'brief' }, exec)
+  const assets = tools.get('http_visual_assets')
+  const byTag = await assets.execute({ project: workspace, kind: 'request', action: 'list', tag: 'smoke' }, exec)
   assert.equal(byTag.ok, true)
   assert.equal(byTag.total, 1)
   assert.equal(byTag.requests[0].key, 'tool-smoke')
   assert.equal(byTag.requests[0].stats.runs, 0)
 
-  const byDraft = await list.execute({ project: workspace, status: 'draft' }, exec)
+  const byDraft = await assets.execute({ project: workspace, kind: 'request', action: 'list', status: 'draft' }, exec)
   assert.equal(byDraft.ok, true)
   assert.equal(byDraft.total, 0)
 
-  const stale = await list.execute({ project: workspace, stale: true }, exec)
+  const stale = await assets.execute({ project: workspace, kind: 'request', action: 'list', stale: true }, exec)
   assert.equal(stale.ok, true)
   assert.equal(stale.total, 1)
 })
 
 test('context and test tools use the same assets and run engine', async () => {
-  const saved = await tools.get('http_visual_save').execute({
+  const saved = await tools.get('http_visual_assets').execute({
     project: workspace,
-    key: 'tool-run',
-    name: 'Tool run request',
-    method: 'GET',
-    url: targetBase + '/json',
-    tags: ['run'],
+    kind: 'request',
+    action: 'save',
+    input: {
+      key: 'tool-run',
+      name: 'Tool run request',
+      method: 'GET',
+      url: targetBase + '/json',
+      tags: ['run'],
+    },
   }, exec)
   assert.equal(saved.ok, true)
 
@@ -174,36 +218,39 @@ test('context and test tools use the same assets and run engine', async () => {
   })
   const suiteId = createdSuite.suite.id
 
-  const context = await tools.get('http_visual_context').execute({ project: workspace }, exec)
+  const context = await tools.get('http_visual_assets').execute({ project: workspace, action: 'overview' }, exec)
   assert.equal(context.ok, true)
   assert.equal(context.counts.requests, 2)
   assert.equal(context.counts.cases, 1)
   assert.equal(context.counts.suites, 1)
-  assert.match(context.text, /Tool smoke request/)
-  assert.match(context.text, /Tool case/)
-  assert.match(context.text, /Tool suite/)
+  assert.match(context.summary, /Tool smoke request/)
+  assert.match(context.summary, /Tool case/)
+  assert.match(context.summary, /Tool suite/)
+  assert.equal(context.text, undefined)
 
-  const testTool = tools.get('http_visual_test')
+  const testTool = tools.get('http_visual_run')
   const neverRun = await createSuite({
     projectRef: workspace,
     input: { key: 'never-run', name: 'Never run suite', steps: [{ caseId, enabled: true }] },
   })
-  const noHistory = await testTool.execute({ project: workspace, suite: neverRun.suite.id, select: 'failed' }, exec)
+  const noHistory = await testTool.execute({ project: workspace, target: 'suite', ref: neverRun.suite.id, select: 'failed' }, exec)
   assert.equal(noHistory.ok, false)
   assert.equal(noHistory.code, 'no_failed_history')
-  const run = await testTool.execute({ project: workspace, suite: suiteId, verbosity: 'summary' }, exec)
+  const run = await testTool.execute({ project: workspace, target: 'suite', ref: suiteId, verbosity: 'summary' }, exec)
   assert.equal(run.ok, true)
   assert.equal(run.status, 'passed')
   assert.equal(run.counts.total, 1)
   assert.equal(run.counts.passed, 1)
   assert.equal(run.failedStep, null)
-  assert.equal(run.run.steps, undefined)
+  assert.equal(run.run.steps.length, 1)
+  assert.equal(run.run.steps[0].request, undefined)
+  assert.equal(run.run.steps[0].response, undefined)
 
-  const noFailed = await testTool.execute({ project: workspace, suite: suiteId, select: 'failed' }, exec)
+  const noFailed = await testTool.execute({ project: workspace, target: 'suite', ref: suiteId, select: 'failed' }, exec)
   assert.equal(noFailed.ok, false)
   assert.equal(noFailed.code, 'no_failed_steps')
 
-  const failures = await testTool.execute({ project: workspace, suite: suiteId, verbosity: 'full' }, exec)
+  const failures = await testTool.execute({ project: workspace, target: 'suite', ref: suiteId, verbosity: 'full' }, exec)
   assert.equal(failures.ok, true)
   assert.equal(failures.run.steps.length, 1)
   assert.equal(failures.run.steps[0].response.status, 200)
@@ -239,7 +286,8 @@ test('context and test tools use the same assets and run engine', async () => {
   })
   const selected = await testTool.execute({
     project: workspace,
-    suite: selectSuite.suite.id,
+    target: 'suite',
+    ref: selectSuite.suite.id,
     select: 'case',
     caseId,
     verbosity: 'full',
@@ -252,8 +300,9 @@ test('context and test tools use the same assets and run engine', async () => {
 })
 
 test('flow save accepts inline request objects and reuses them', async () => {
-  const flowTool = tools.get('http_visual_flow')
-  const listTool = tools.get('http_visual_list')
+  const assets = tools.get('http_visual_assets')
+  const runTool = tools.get('http_visual_run')
+  const listTool = legacyList()
   const inline = {
     key: 'inline-flow-key',
     name: 'Inline flow request',
@@ -261,11 +310,11 @@ test('flow save accepts inline request objects and reuses them', async () => {
     url: targetBase + '/json?inline=1',
     assertions: [{ type: 'status', op: 'eq', expected: '200' }],
   }
-  const first = await flowTool.execute({
+  const first = await assets.execute({
     project: workspace,
+    kind: 'flow',
     action: 'save',
-    name: 'Inline flow',
-    steps: [{ request: inline, name: '第一步' }],
+    input: { name: 'Inline flow', steps: [{ request: inline, name: '第一步' }] },
   }, exec)
   assert.equal(first.ok, true)
   assert.match(first.flow.steps[0].requestId, /^r_/)
@@ -276,19 +325,20 @@ test('flow save accepts inline request objects and reuses them', async () => {
   assert.ok(foundInline)
   assert.equal(foundInline.key, 'inline-flow-key')
 
-  const second = await flowTool.execute({
+  const second = await assets.execute({
     project: workspace,
+    kind: 'flow',
     action: 'save',
-    flow: first.flow.id,
-    steps: [{ request: inline }],
+    id: first.flow.id,
+    input: { name: 'Inline flow', steps: [{ request: inline }] },
   }, exec)
-  assert.equal(second.ok, true)
+  assert.equal(second.ok, true, JSON.stringify(second))
   assert.equal(second.flow.steps[0].requestId, requestId)
   const after = await listTool.execute({ project: workspace }, exec)
   assert.equal(after.total, before.total)
 
-  const run = await flowTool.execute({ project: workspace, flow: first.flow.id }, exec)
-  assert.equal(run.ok, true)
+  const run = await runTool.execute({ project: workspace, target: 'flow', ref: first.flow.id }, exec)
+  assert.equal(run.ok, true, JSON.stringify(run))
   assert.equal(run.verbosity, 'summary')
   assert.equal(run.run.status, 'passed')
   assert.equal(run.run.steps[0].requestId, requestId)
@@ -297,15 +347,15 @@ test('flow save accepts inline request objects and reuses them', async () => {
   assert.equal(run.run.steps[0].request, undefined)
   assert.match(run.summary, /✓ GET .+ → 200/)
 
-  const fullRun = await flowTool.execute({ project: workspace, flow: first.flow.id, verbosity: 'full' }, exec)
+  const fullRun = await runTool.execute({ project: workspace, target: 'flow', ref: first.flow.id, verbosity: 'full' }, exec)
   assert.equal(fullRun.verbosity, 'full')
   assert.equal(fullRun.run.steps[0].response.status, 200)
 
-  const missing = await flowTool.execute({
+  const missing = await assets.execute({
     project: workspace,
+    kind: 'flow',
     action: 'save',
-    name: 'Inline flow missing url',
-    steps: [{ request: { method: 'GET' } }],
+    input: { name: 'Inline flow missing url', steps: [{ request: { method: 'GET' } }] },
   }, exec)
   assert.equal(missing.ok, false)
   assert.equal(missing.code, 'request_url_required')
@@ -415,7 +465,7 @@ test('send accepts object bodies and rejects unknown body types', async () => {
   assert.equal(badAssertion.code, 'invalid_arguments')
   assert.match(badAssertion.error, /不支持的断言操作符/)
 
-  const badSave = await tools.get('http_visual_save').execute({
+  const badSave = await legacySave().execute({
     project: workspace,
     name: 'Bad assertion request',
     url: targetBase + '/json',
@@ -433,7 +483,7 @@ test('send accepts object bodies and rejects unknown body types', async () => {
   assert.equal(badStatusOp.code, 'invalid_arguments')
   assert.match(badStatusOp.error, /status 断言不支持操作符/)
 
-  const badTimeOp = await tools.get('http_visual_save').execute({
+  const badTimeOp = await legacySave().execute({
     project: workspace,
     name: 'Bad time assertion',
     url: targetBase + '/json',
@@ -444,19 +494,36 @@ test('send accepts object bodies and rejects unknown body types', async () => {
   assert.match(badTimeOp.error, /time 断言不支持操作符/)
 })
 
+test('inline send without a name gets a readable title instead of an untitled row', async () => {
+  const send = tools.get('http_visual_send')
+  const history = tools.get('http_visual_history')
+  const host = targetBase.replace(/^http:\/\//, '')
+  const plain = await send.execute({ project: workspace, method: 'GET', url: targetBase + '/json?token=secret123' }, exec)
+  assert.equal(plain.ok, true)
+  const entry = await history.execute({ project: workspace, action: 'get', id: plain.historyId }, exec)
+  assert.equal(entry.ok, true)
+  assert.equal(entry.entry.request.name, 'GET ' + host + '/json')
+  assert.doesNotMatch(entry.entry.request.name, /secret123/)
+
+  const named = await send.execute({ project: workspace, name: '评价探针-echo', method: 'GET', url: targetBase + '/json' }, exec)
+  assert.equal(named.ok, true)
+  const namedEntry = await history.execute({ project: workspace, action: 'get', id: named.historyId }, exec)
+  assert.equal(namedEntry.entry.request.name, '评价探针-echo')
+})
+
 test('list reports totals and select guards missing ids', async () => {
-  const list = tools.get('http_visual_list')
+  const list = legacyList()
   const limited = await list.execute({ project: workspace, limit: 1 }, exec)
   assert.equal(limited.ok, true)
   assert.ok(limited.total >= 2)
   assert.equal(limited.requests.length, 1)
   assert.equal(limited.truncated, true)
 
-  const testTool = tools.get('http_visual_test')
-  const missingCase = await testTool.execute({ project: workspace, suite: 'any-suite', select: 'case' }, exec)
+  const testTool = tools.get('http_visual_run')
+  const missingCase = await testTool.execute({ project: workspace, target: 'suite', ref: 'any-suite', select: 'case' }, exec)
   assert.equal(missingCase.ok, false)
   assert.equal(missingCase.code, 'case_id_required')
-  const missingTag = await testTool.execute({ project: workspace, suite: 'any-suite', select: 'tag' }, exec)
+  const missingTag = await testTool.execute({ project: workspace, target: 'suite', ref: 'any-suite', select: 'tag' }, exec)
   assert.equal(missingTag.ok, false)
   assert.equal(missingTag.code, 'tag_required')
 })
@@ -464,18 +531,18 @@ test('list reports totals and select guards missing ids', async () => {
 test('context registers a new workspace on first use', async () => {
   const fresh = path.join(root, 'fresh-workspace')
   fs.mkdirSync(fresh, { recursive: true })
-  const contextTool = tools.get('http_visual_context')
-  const first = await contextTool.execute({ project: fresh }, exec)
+  const contextTool = tools.get('http_visual_assets')
+  const first = await contextTool.execute({ project: fresh, action: 'overview' }, exec)
   assert.equal(first.ok, true)
   assert.match(first.project.id, /^p_/)
   assert.match(first.project.path.replace(/\\/g, '/'), /fresh-workspace$/)
   assert.equal(first.counts.requests, 0)
 
-  const second = await contextTool.execute({ project: fresh }, exec)
+  const second = await contextTool.execute({ project: fresh, action: 'overview' }, exec)
   assert.equal(second.ok, true)
   assert.equal(second.project.id, first.project.id)
 
-  const missing = await contextTool.execute({ project: 'no-such-project-key' }, exec)
+  const missing = await contextTool.execute({ project: 'no-such-project-key', action: 'overview' }, exec)
   assert.equal(missing.ok, false)
   assert.equal(missing.code, 'project_not_found')
 })
@@ -509,8 +576,8 @@ test('failed sends put the status, error and response preview in the summary', a
 })
 
 test('asset tools create, update, run and delete cases and suites', async () => {
-  const save = tools.get('http_visual_save')
-  const testTool = tools.get('http_visual_test')
+  const save = legacySave()
+  const testTool = tools.get('http_visual_run')
   const assets = tools.get('http_visual_assets')
   const historyTool = tools.get('http_visual_history')
   const saved = await save.execute({
@@ -574,11 +641,11 @@ test('asset tools create, update, run and delete cases and suites', async () => 
   assert.equal(updatedSuite.ok, true)
   assert.equal(updatedSuite.suite.name, 'Agent suite v2')
 
-  const runSuite = await testTool.execute({ project: workspace, action: 'run', suite: suiteId }, exec)
+  const runSuite = await testTool.execute({ project: workspace, target: 'suite', ref: suiteId }, exec)
   assert.equal(runSuite.ok, true)
   assert.match(runSuite.runId, /^run_/)
 
-  const runCase = await testTool.execute({ project: workspace, action: 'run', case: caseId }, exec)
+  const runCase = await testTool.execute({ project: workspace, target: 'case', ref: caseId }, exec)
   assert.equal(runCase.ok, true)
   assert.match(runCase.runId, /^run_/)
 
@@ -625,12 +692,12 @@ test('asset tools create, update, run and delete cases and suites', async () => 
 })
 
 test('flow and test tools refuse ambiguous or cross-project scopes', async () => {
-  const save = tools.get('http_visual_save')
-  const flowTool = tools.get('http_visual_flow')
-  const testTool = tools.get('http_visual_test')
+  const save = legacySave()
+  const runTool = tools.get('http_visual_run')
   const assets = tools.get('http_visual_assets')
   const sendTool = tools.get('http_visual_send')
   const otherWorkspace = path.join(root, 'scope-other')
+  await assets.execute({ project: otherWorkspace, action: 'overview' }, exec)
   const other = await save.execute({
     project: otherWorkspace,
     name: 'Scope other request',
@@ -651,31 +718,31 @@ test('flow and test tools refuse ambiguous or cross-project scopes', async () =>
   assert.equal(dryCross.ok, false)
   assert.equal(dryCross.code, 'request_project_mismatch')
 
-  const bothTargets = await testTool.execute({ project: workspace, action: 'run', case: 'case-a', suite: 'suite-b' }, exec)
-  assert.equal(bothTargets.ok, false)
-  assert.equal(bothTargets.code, 'invalid_arguments')
+  const missingRef = await runTool.execute({ project: workspace, target: 'case' }, exec)
+  assert.equal(missingRef.ok, false)
+  assert.equal(missingRef.code, 'ref_required')
 
-  const crossFlow = await flowTool.execute({
+  const crossFlow = await assets.execute({
     project: workspace,
+    kind: 'flow',
     action: 'save',
-    name: 'Cross-project flow',
-    steps: [{ requestId: other.request.id }],
+    input: { name: 'Cross-project flow', steps: [{ requestId: other.request.id }] },
   }, exec)
   assert.equal(crossFlow.ok, false)
   assert.equal(crossFlow.code, 'request_project_mismatch')
 
-  const unscopedFlow = await flowTool.execute({
+  const unscopedFlow = await assets.execute({
+    kind: 'flow',
     action: 'save',
-    name: 'Unscoped flow',
-    steps: [{ requestId: other.request.id }],
+    input: { name: 'Unscoped flow', steps: [{ requestId: other.request.id }] },
   }, exec)
   assert.equal(unscopedFlow.ok, false)
   assert.equal(unscopedFlow.code, 'project_required')
 
-  const typo = await testTool.execute({ action: 'list', project: 'missing-scope-project' }, exec)
+  const typo = await runTool.execute({ action: 'list', project: 'missing-scope-project' }, exec)
   assert.equal(typo.ok, false)
   assert.equal(typo.code, 'project_not_found')
-  const allReport = await testTool.execute({ action: 'report', project: 'all', runId: 'run_unused' }, exec)
+  const allReport = await runTool.execute({ action: 'report', project: 'all', runId: 'run_unused' }, exec)
   assert.equal(allReport.ok, false)
   assert.equal(allReport.code, 'project_required')
 
@@ -686,9 +753,9 @@ test('flow and test tools refuse ambiguous or cross-project scopes', async () =>
     input: { name: 'Other scope suite', steps: [{ requestId: other.request.id }] },
   }, exec)
   assert.equal(suite.ok, true)
-  const runOther = await testTool.execute({ project: otherWorkspace, action: 'run', suite: suite.suite.id }, exec)
+  const runOther = await runTool.execute({ project: otherWorkspace, target: 'suite', ref: suite.suite.id }, exec)
   assert.equal(runOther.ok, true)
-  const crossReport = await testTool.execute({ project: workspace, action: 'report', runId: runOther.runId }, exec)
+  const crossReport = await runTool.execute({ project: workspace, action: 'report', runId: runOther.runId }, exec)
   assert.equal(crossReport.ok, false)
   assert.equal(crossReport.code, 'run_project_mismatch')
 })
@@ -1073,15 +1140,293 @@ test('agent tools replay evidence, guard scope and hand off deprecated actions',
   assert.equal(fromHistory.historyId, first.historyId)
   assert.ok(String(fromHistory.request.id).startsWith('r_'))
 
-  const deprecated = await tools.get('http_visual_test').execute({ project: workspace, action: 'replay', historyId: first.historyId }, exec)
-  assert.equal(deprecated.ok, false)
-  assert.equal(deprecated.code, 'deprecated_action')
-  assert.match(deprecated.error, /不再执行/)
-  assert.match(deprecated.error, /http_visual_send historyId/)
-  assert.equal(deprecated.result, undefined)
+  assert.deepEqual([...tools.keys()].sort(), ['http_visual_assets', 'http_visual_history', 'http_visual_run', 'http_visual_send'])
+  const removed = await tools.get('http_visual_run').execute({ project: workspace, action: 'replay', historyId: first.historyId }, exec)
+  assert.equal(removed.ok, false)
+  assert.equal(removed.code, 'invalid_arguments')
 
   const bare = await history.execute({ action: 'list' }, exec)
   assert.equal(bare.ok, false)
   assert.equal(bare.code, 'project_required')
 })
 
+test('send reuses saved requests by requestRef and upserts save=true in place', async () => {
+  const send = tools.get('http_visual_send')
+  const save = legacySave()
+  const assets = tools.get('http_visual_assets')
+  const named = path.join(root, 'named-backend')
+
+  // Save a named request with a stable key and a secret header.
+  const created = await save.execute({
+    project: named,
+    name: 'Login token',
+    key: 'login-token',
+    method: 'GET',
+    url: targetBase + '/json?from=saved',
+    headers: [{ key: 'Authorization', value: 'Bearer secret-token' }],
+    purpose: 'exchange credentials for a token',
+    expectation: '200 and ok=true',
+    notes: [{ kind: 'gotcha', text: 'token expires quickly' }],
+    assertions: [{ type: 'status', op: 'eq', expected: '200' }],
+  }, exec)
+  assert.equal(created.ok, true, JSON.stringify(created))
+  const savedId = created.request.id
+  assert.match(savedId, /^r_/)
+  assert.equal(created.request.headers.find((row) => row.key === 'Authorization').value, '***')
+
+  // By key: the stored url, headers and assertions are used.
+  let hits = targetHits
+  const byKey = await send.execute({ project: named, requestRef: 'login-token' }, exec)
+  assert.equal(byKey.ok, true, JSON.stringify(byKey))
+  assert.equal(targetHits, hits + 1)
+  assert.equal(byKey.result.request.url, targetBase + '/json?from=saved')
+  assert.equal(lastRequest.authorization, 'Bearer secret-token')
+
+  // By name, case-insensitively.
+  hits = targetHits
+  const byName = await send.execute({ project: named, requestRef: 'LOGIN TOKEN' }, exec)
+  assert.equal(byName.ok, true, JSON.stringify(byName))
+  assert.equal(targetHits, hits + 1)
+
+  // Per-call overrides only affect that call; the stored request stays intact.
+  lastBody.body = ''
+  lastRequest.authorization = ''
+  const override = await send.execute({
+    project: named,
+    requestRef: 'login-token',
+    method: 'POST',
+    url: targetBase + '/echo-body?over=1',
+    body: { hello: 'ref' },
+    headers: { 'X-Call': 'override' },
+  }, exec)
+  assert.equal(override.ok, true, JSON.stringify(override))
+  assert.deepEqual(JSON.parse(lastBody.body), { hello: 'ref' })
+  assert.equal(lastRequest.authorization, '')
+  const stored = loadStore().requests.find((item) => item.id === savedId)
+  assert.equal(stored.method, 'GET')
+  assert.equal(stored.url, targetBase + '/json?from=saved')
+  assert.equal(stored.headers.find((row) => row.key === 'Authorization').value, 'Bearer secret-token')
+  assert.equal(stored.rev, 1)
+
+  // Dry run resolves the ref without touching the network or history.
+  hits = targetHits
+  const dry = await send.execute({ project: named, requestRef: 'login-token', dryRun: true, url: targetBase + '/json?dry=ref' }, exec)
+  assert.equal(dry.ok, true, JSON.stringify(dry))
+  assert.equal(dry.dryRun, true)
+  assert.equal(dry.historyId, null)
+  assert.equal(dry.savedRequest, null)
+  assert.equal(dry.result.response, null)
+  assert.match(dry.summary, /Dry run/)
+  assert.match(dry.summary, /dry=ref/)
+  assert.equal(targetHits, hits)
+
+  // Saving after a ref-send updates that same record (including a rename).
+  const savedAgain = await send.execute({ project: named, requestRef: 'login token', save: true, saveName: 'Login token', purpose: 'documented' }, exec)
+  assert.equal(savedAgain.ok, true, JSON.stringify(savedAgain))
+  assert.equal(savedAgain.savedRequest.id, savedId)
+  assert.equal(savedAgain.savedRequest.rev, 2)
+  assert.equal(savedAgain.savedRequest.purpose, 'documented')
+  assert.equal(savedAgain.savedRequest.url, targetBase + '/json?from=saved')
+  assert.equal(savedAgain.savedRequest.headers.find((row) => row.key === 'Authorization').value, '***')
+  assert.match(savedAgain.summary, new RegExp('已保存: ' + savedId))
+  const rawAfterSave = loadStore().requests.find((item) => item.id === savedId)
+  assert.equal(rawAfterSave.headers.find((row) => row.key === 'Authorization').value, 'Bearer secret-token')
+  assert.equal(loadStore().requests.filter((item) => item.id === savedId).length, 1)
+
+  const renamed = await send.execute({ project: named, requestRef: 'login token', save: true, saveName: 'Login token v2' }, exec)
+  assert.equal(renamed.ok, true, JSON.stringify(renamed))
+  assert.equal(renamed.savedRequest.id, savedId)
+  assert.equal(renamed.savedRequest.name, 'Login token v2')
+  assert.equal(renamed.savedRequest.rev, 3)
+  assert.equal(loadStore().requests.filter((item) => item.id === savedId).length, 1)
+  assert.equal(loadStore().requests.filter((item) => item.projectId === created.project.id).length, 1)
+
+  // Validation guards.
+  const both = await send.execute({ project: named, requestRef: 'login-token', requestId: savedId, url: targetBase + '/json' }, exec)
+  assert.equal(both.ok, false)
+  assert.equal(both.code, 'invalid_arguments')
+  const replayRef = await send.execute({ project: named, requestRef: 'login-token', historyId: byKey.historyId }, exec)
+  assert.equal(replayRef.ok, false)
+  assert.equal(replayRef.code, 'invalid_arguments')
+  const unknown = await send.execute({ project: named, requestRef: 'no-such-handle', url: targetBase + '/json' }, exec)
+  assert.equal(unknown.ok, false)
+  assert.equal(unknown.code, 'request_not_found')
+  const allScope = await send.execute({ project: 'all', requestRef: 'login-token' }, exec)
+  assert.equal(allScope.ok, false)
+  assert.equal(allScope.code, 'project_required')
+  const unscoped = await send.execute({ requestRef: 'login-token' }, exec)
+  assert.equal(unscoped.ok, false)
+  assert.equal(unscoped.code, 'project_required')
+
+  // A ref that only exists in another project is never sent.
+  const foreignProject = path.join(root, 'named-foreign')
+  const foreignSaved = await save.execute({ project: foreignProject, name: 'Foreign request', key: 'foreign-key', url: targetBase + '/json?foreign=1' }, exec)
+  assert.equal(foreignSaved.ok, true, JSON.stringify(foreignSaved))
+  hits = targetHits
+  const foreign = await send.execute({ project: named, requestRef: 'foreign-key', url: targetBase + '/json' }, exec)
+  assert.equal(foreign.ok, false)
+  assert.equal(foreign.code, 'request_project_mismatch')
+  assert.equal(foreign.details.requestId, foreignSaved.request.id)
+  assert.equal(targetHits, hits)
+
+  // Assets can read the request back by key or case-insensitive name.
+  const byKeyAsset = await assets.execute({ project: named, kind: 'request', action: 'get', id: 'login-token' }, exec)
+  assert.equal(byKeyAsset.ok, true, JSON.stringify(byKeyAsset))
+  assert.equal(byKeyAsset.request.id, savedId)
+  assert.match(byKeyAsset.summary, /key=login-token/)
+  const byCaseName = await assets.execute({ project: named, kind: 'request', action: 'get', id: 'login token v2' }, exec)
+  assert.equal(byCaseName.ok, true, JSON.stringify(byCaseName))
+  assert.equal(byCaseName.request.id, savedId)
+  const listed = await assets.execute({ project: named, kind: 'request' }, exec)
+  assert.equal(listed.ok, true)
+  assert.match(listed.summary, /r_\w+ key=login-token/)
+  const missingAsset = await assets.execute({ project: named, kind: 'request', action: 'get', id: 'ghost' }, exec)
+  assert.equal(missingAsset.ok, false)
+  assert.equal(missingAsset.code, 'request_not_found')
+  const foreignAsset = await assets.execute({ project: named, kind: 'request', action: 'get', id: 'foreign-key' }, exec)
+  assert.equal(foreignAsset.ok, false)
+  assert.equal(foreignAsset.code, 'asset_project_mismatch')
+})
+
+test('send save=true creates once and reuses by name (no duplicate copies)', async () => {
+  const send = tools.get('http_visual_send')
+  const project = path.join(root, 'save-named')
+
+  const first = await send.execute({ project, method: 'GET', url: targetBase + '/json?savefirst=1', name: 'Fetch profile', save: true }, exec)
+  assert.equal(first.ok, true, JSON.stringify(first))
+  assert.ok(first.savedRequest)
+  const id = first.savedRequest.id
+  assert.match(id, /^r_/)
+  assert.equal(first.savedRequest.rev, 1)
+  assert.match(first.summary, new RegExp('已保存: ' + id))
+  let rows = loadStore().requests.filter((row) => row.projectId === first.project.id)
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].url, targetBase + '/json?savefirst=1')
+  const initialHistoryCount = loadStore().history.filter((row) => row.projectId === first.project.id).length
+  assert.equal(initialHistoryCount, 1)
+  const firstHistoryId = first.historyId
+
+  // The same name again (different case) updates the same record.
+  const second = await send.execute({ project, method: 'GET', url: targetBase + '/json?savesecond=2', name: 'fetch profile', save: true }, exec)
+  assert.equal(second.ok, true, JSON.stringify(second))
+  assert.equal(second.savedRequest.id, id)
+  assert.equal(second.savedRequest.rev, 2)
+  assert.equal(second.savedRequest.url, targetBase + '/json?savesecond=2')
+  rows = loadStore().requests.filter((row) => row.projectId === second.project.id)
+  assert.equal(rows.length, 1)
+
+  // saveName alone names the call and the stored request.
+  const bySaveName = await send.execute({ project, method: 'GET', url: targetBase + '/json?savename=3', saveName: 'Fetch profile', save: true }, exec)
+  assert.equal(bySaveName.ok, true, JSON.stringify(bySaveName))
+  assert.equal(bySaveName.savedRequest.id, id)
+  assert.equal(bySaveName.savedRequest.rev, 3)
+  assert.equal(bySaveName.savedRequest.url, targetBase + '/json?savename=3')
+  rows = loadStore().requests.filter((row) => row.projectId === bySaveName.project.id)
+  assert.equal(rows.length, 1)
+
+  // A new name adds exactly one record; a second identical save reuses it.
+  const third = await send.execute({ project, method: 'GET', url: targetBase + '/json?other=1', name: 'Fetch orders', save: true }, exec)
+  assert.equal(third.ok, true, JSON.stringify(third))
+  assert.notEqual(third.savedRequest.id, id)
+  assert.equal(third.savedRequest.rev, 1)
+  rows = loadStore().requests.filter((row) => row.projectId === third.project.id)
+  assert.equal(rows.length, 2)
+  const thirdAgain = await send.execute({ project, url: targetBase + '/json?other=2', name: 'Fetch orders', save: true }, exec)
+  assert.equal(thirdAgain.ok, true, JSON.stringify(thirdAgain))
+  assert.equal(thirdAgain.savedRequest.id, third.savedRequest.id)
+  assert.equal(thirdAgain.savedRequest.rev, 2)
+  rows = loadStore().requests.filter((row) => row.projectId === third.project.id)
+  assert.equal(rows.length, 2)
+  assert.equal(new Set(rows.map((row) => row.id)).size, 2)
+
+  // Sending the saved id with save:true updates it in place (no new row).
+  const p = await send.execute({ project, requestId: id, save: true, saveName: 'Fetch profile', purpose: 'profile lookup' }, exec)
+  assert.equal(p.ok, true, JSON.stringify(p))
+  assert.equal(p.savedRequest.id, id)
+  assert.equal(p.savedRequest.purpose, 'profile lookup')
+  assert.equal(p.savedRequest.rev, 4)
+  rows = loadStore().requests.filter((row) => row.projectId === p.project.id)
+  assert.equal(rows.length, 2)
+  assert.equal(rows.filter((row) => row.id === id).length, 1)
+
+  // Each call still records its own history entry.
+  const historyRows = loadStore().history.filter((row) => row.projectId === first.project.id)
+  assert.equal(historyRows.length, 6)
+  assert.ok(historyRows.some((row) => row.id === firstHistoryId))
+  assert.equal(historyRows.filter((row) => row.id === firstHistoryId).length, 1)
+})
+
+test('save upsert patches only given fields and guards key/name collisions', async () => {
+  const save = legacySave()
+  const assets = tools.get('http_visual_assets')
+  const project = path.join(root, 'patch-upsert')
+  const created = await save.execute({
+    project,
+    name: 'Patch base', key: 'patch-base', method: 'POST', url: targetBase + '/echo-body?orig=1',
+    headers: { Authorization: 'Bearer raw-upsert-token', 'X-Trace': 'abc' },
+    body: { type: 'json', raw: '{"orig":true}' },
+    tags: ['orig'], status: 'draft', purpose: 'original purpose', expectation: '200',
+    description: 'original description',
+    notes: [{ kind: 'gotcha', text: 'needs auth' }],
+    assertions: [{ type: 'status', op: 'eq', expected: '200' }],
+  }, exec)
+  assert.equal(created.ok, true, JSON.stringify(created))
+  const id = created.request.id
+  const rawBefore = loadStore().requests.find((item) => item.id === id)
+  assert.equal(rawBefore.headers.find((row) => row.key === 'Authorization').value, 'Bearer raw-upsert-token')
+
+  // Upsert by key with only tags/name/status: every other stored field survives.
+  const updated = await save.execute({ project, key: 'patch-base', name: 'Patch base v2', tags: ['renamed'], status: 'active' }, exec)
+  assert.equal(updated.ok, true, JSON.stringify(updated))
+  assert.equal(updated.created, false)
+  assert.equal(updated.request.id, id)
+  assert.equal(updated.request.name, 'Patch base v2')
+  assert.deepEqual(updated.request.tags, ['renamed'])
+  assert.equal(updated.request.status, 'active')
+  assert.equal(updated.request.method, 'POST')
+  assert.equal(updated.request.url, targetBase + '/echo-body?orig=1')
+  assert.equal(updated.request.purpose, 'original purpose')
+  assert.equal(updated.request.expectation, '200')
+  assert.equal(updated.request.description, 'original description')
+  assert.equal(updated.request.body.raw, '{"orig":true}')
+  assert.equal(updated.request.notes[0].text, 'needs auth')
+  assert.equal(updated.request.assertions.length, 1)
+  assert.equal(updated.request.headers.find((row) => row.key === 'X-Trace').value, 'abc')
+  assert.equal(updated.request.headers.find((row) => row.key === 'Authorization').value, '***')
+  const rawAfter = loadStore().requests.find((item) => item.id === id)
+  assert.equal(rawAfter.headers.find((row) => row.key === 'Authorization').value, 'Bearer raw-upsert-token')
+  assert.equal(rawAfter.rev, 2)
+
+  // Upsert by name (case-insensitive, no key given) also lands on the same row.
+  const byName = await save.execute({ project, name: 'PATCH BASE V2', tags: ['by-name'] }, exec)
+  assert.equal(byName.ok, true, JSON.stringify(byName))
+  assert.equal(byName.created, false)
+  assert.equal(byName.request.id, id)
+  assert.deepEqual(byName.request.tags, ['by-name'])
+  assert.equal(byName.request.url, targetBase + '/echo-body?orig=1')
+  assert.equal(byName.request.purpose, 'original purpose')
+  const firstName = byName.request.name
+  assert.equal(firstName.toLowerCase(), 'patch base v2')
+
+  // mode=update also edits only the given fields.
+  const deprecated = await save.execute({ project, key: 'patch-base', mode: 'update', status: 'deprecated' }, exec)
+  assert.equal(deprecated.ok, true, JSON.stringify(deprecated))
+  assert.equal(deprecated.request.status, 'deprecated')
+  assert.equal(deprecated.request.url, targetBase + '/echo-body?orig=1')
+  assert.deepEqual(deprecated.request.tags, ['by-name'])
+  assert.equal(deprecated.request.rev, 4)
+
+  const second = await save.execute({ project, name: 'Patch second', key: 'patch-second', url: targetBase + '/json?second=1' }, exec)
+  assert.equal(second.ok, true, JSON.stringify(second))
+
+  // Renaming the second onto the first's key or name is rejected.
+  const keyClash = await assets.execute({ project, kind: 'request', action: 'update', id: second.request.id, input: { key: 'patch-base' } }, exec)
+  assert.equal(keyClash.ok, false)
+  assert.equal(keyClash.code, 'duplicate_key')
+  const nameClash = await assets.execute({ project, kind: 'request', action: 'update', id: second.request.id, input: { name: firstName.toUpperCase() } }, exec)
+  assert.equal(nameClash.ok, false)
+  assert.equal(nameClash.code, 'duplicate_name')
+  const untouched = loadStore().requests.find((item) => item.id === second.request.id)
+  assert.equal(untouched.key, 'patch-second')
+  assert.equal(untouched.name, 'Patch second')
+})

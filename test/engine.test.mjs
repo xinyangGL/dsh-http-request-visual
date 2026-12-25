@@ -7,7 +7,7 @@ const engine = await import('../src/host/engine.js')
 const assertions = await import('../src/host/assertions.js')
 const util = await import('../src/host/util.js')
 
-const stats = { json: 0, echo: 0, slow: 0 }
+const stats = { json: 0, echo: 0, slow: 0, echoMethods: [] }
 
 test('json paths support wildcards and recursive descent', () => {
   const root = { items: [{ id: 'a' }, { id: 'b' }], deep: { id: 'c' }, list: [1, 2] }
@@ -89,6 +89,18 @@ test('status and time assertions honor their operator subsets', () => {
 })
 
 const crossHeaders = { authorization: '' }
+function redirectAfterDrain(req, res, status, location) {
+  let sent = false
+  const send = () => {
+    if (sent) return
+    sent = true
+    res.writeHead(status, { location })
+    res.end()
+  }
+  req.on('data', () => {})
+  req.on('end', send)
+  req.on('error', send)
+}
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1')
   if (url.pathname === '/json') {
@@ -99,6 +111,7 @@ const server = http.createServer((req, res) => {
   }
   if (url.pathname === '/echo') {
     stats.echo += 1
+    stats.echoMethods.push(req.method)
     const chunks = []
     req.on('data', (chunk) => chunks.push(chunk))
     req.on('end', () => {
@@ -107,29 +120,33 @@ const server = http.createServer((req, res) => {
     })
     return
   }
+  if (url.pathname === '/redirect303-echo') {
+    redirectAfterDrain(req, res, 303, '/echo')
+    return
+  }
+  const redirectStatus = /^\/redirect(301|302|307|308)$/.exec(url.pathname)
+  if (redirectStatus !== null) {
+    redirectAfterDrain(req, res, Number(redirectStatus[1]), '/echo')
+    return
+  }
   if (url.pathname === '/redirect303') {
-    res.writeHead(303, { location: '/json' })
-    res.end()
+    redirectAfterDrain(req, res, 303, '/json')
     return
   }
   if (url.pathname === '/hop-secret') {
-    res.writeHead(302, { location: '/json?token=redirect-secret' })
-    res.end()
+    redirectAfterDrain(req, res, 302, '/json?token=redirect-secret')
     return
   }
   if (url.pathname === '/redirect307') {
-    res.writeHead(307, { location: '/echo' })
-    res.end()
+    redirectAfterDrain(req, res, 307, '/echo')
     return
   }
   if (url.pathname === '/redirect-private') {
-    res.writeHead(302, { location: 'http://169.254.169.254/latest/meta-data/' })
-    res.end()
+    redirectAfterDrain(req, res, 302, 'http://169.254.169.254/latest/meta-data/')
     return
   }
   if (url.pathname === '/redirect-cross') {
-    res.writeHead(302, { location: 'http://127.0.0.1:' + crossServer.address().port + '/capture' })
-    res.end()
+    redirectAfterDrain(req, res, 302, 'http://127.0.0.1:' + crossServer.address().port + '/capture')
     return
   }
   if (url.pathname === '/slow') {
@@ -343,6 +360,35 @@ test('307 redirect preserves method and body', async () => {
   assert.equal(echoed.method, 'POST')
   assert.equal(echoed.body, '{"b":2}')
   assert.match(echoed.contentType, /application\/json/)
+})
+
+test('301/302/303/307/308 redirect methods match Fetch and curl', async () => {
+  const jsonBody = { type: 'json', raw: '{"keep":true}', rawLanguage: 'json', urlencoded: [], formdata: [], binaryBase64: '' }
+  for (const status of [301, 302]) {
+    const post = await send({ method: 'POST', url: base + '/redirect' + status, body: jsonBody, headers: [{ key: 'Content-Type', value: 'application/json', enabled: true }] })
+    assert.equal(post.response.status, 201)
+    assert.equal(JSON.parse(post.response.bodyText).method, 'GET')
+    assert.equal(JSON.parse(post.response.bodyText).body, '')
+    for (const method of ['PUT', 'PATCH', 'DELETE']) {
+      const kept = await send({ method, url: base + '/redirect' + status, body: jsonBody, headers: [{ key: 'Content-Type', value: 'application/json', enabled: true }] })
+      assert.ok(kept.response, method + ' ' + status + ': ' + JSON.stringify(kept).slice(0, 1000))
+      assert.equal(kept.response.status, 201, method + ' ' + status + ': ' + JSON.stringify(kept.response).slice(0, 500))
+      assert.equal(JSON.parse(kept.response.bodyText).method, method)
+      assert.equal(JSON.parse(kept.response.bodyText).body, '{"keep":true}')
+    }
+  }
+  for (const status of [307, 308]) {
+    const post = await send({ method: 'POST', url: base + '/redirect' + status, body: jsonBody, headers: [{ key: 'Content-Type', value: 'application/json', enabled: true }] })
+    assert.equal(post.response.status, 201)
+    assert.equal(JSON.parse(post.response.bodyText).method, 'POST')
+    assert.equal(JSON.parse(post.response.bodyText).body, '{"keep":true}')
+  }
+  await send({ method: 'HEAD', url: base + '/redirect303-echo' })
+  assert.equal(stats.echoMethods[stats.echoMethods.length - 1], 'HEAD')
+  const put303 = await send({ method: 'PUT', url: base + '/redirect303-echo', body: jsonBody, headers: [{ key: 'Content-Type', value: 'application/json', enabled: true }] })
+  assert.equal(JSON.parse(put303.response.bodyText).method, 'GET')
+  const post303 = await send({ method: 'POST', url: base + '/redirect303-echo', body: jsonBody })
+  assert.equal(JSON.parse(post303.response.bodyText).method, 'GET')
 })
 
 test('timeout is reported as a timeout result', async () => {

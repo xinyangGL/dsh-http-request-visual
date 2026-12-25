@@ -121,7 +121,7 @@ export function ResponsePanel({ app }) {
               h('td', { className: 'hv-mono' }, String(row.value)))))),
           res && Array.isArray(res.redirects) && res.redirects.length > 0
             ? h('div', null,
-              h('div', { className: 'hv-subhead' }, 'Redirects'),
+              h('div', { className: 'hv-subhead' }, t('redirects')),
               res.redirects.map((redirect, index) => h('div', { key: index, className: 'hv-redirect' }, '→ ' + redirect.status + ' ' + redirect.to)))
             : null)
         : null,

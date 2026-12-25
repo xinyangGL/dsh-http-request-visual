@@ -1,7 +1,7 @@
 {
   "name": "dsh-http-request-visual",
-  "version": "0.14.32",
-  "description": "Visual HTTP API testing workbench for DeepSeek Harness: spaces, environments, named requests, assertions, replayable flows, case data rows, memory suggestions, a headless suite runner with JSON/JUnit/HTML reports, a native right-sidebar live activity panel for agent calls, and eight agent-callable tools including read-only evidence lookup, asset management, session evidence reports and a deterministic workspace export for CI.",
+  "version": "0.15.0",
+  "description": "Visual HTTP API workbench for DeepSeek Harness: reusable requests, environments, assertions, ordered flows, case data rows, a headless suite runner with JSON/JUnit/HTML reports, a native right-sidebar live panel, and four structured agent tools.",
   "type": "module",
   "license": "MIT",
   "repository": {
@@ -22,7 +22,8 @@
   },
   "bin": {
     "dsh-http-visual-run-suite": "bin/run-suite.mjs",
-    "dsh-http-visual-export-workspace": "bin/export-workspace.mjs"
+    "dsh-http-visual-export-workspace": "bin/export-workspace.mjs",
+    "dsh-http-visual-export-contract": "bin/export-contract.mjs"
   },
   "files": [
     "src/",
@@ -39,10 +40,9 @@
     "README.md",
     "README.en.md",
     "CHANGELOG.md",
-    "docs/",
+    "docs/*.md",
     "examples/",
     "scripts/",
-    "test/",
     "build.mjs"
   ],
   "engines": {
@@ -67,7 +67,7 @@
   },
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test test/store.test.mjs test/engine.test.mjs test/routes.test.mjs test/client.test.mjs test/flow.test.mjs test/tools.test.mjs test/cli.test.mjs test/report.test.mjs test/live.test.mjs test/live-bridge.test.mjs test/sse.test.mjs test/event-stream.test.mjs test/contract.test.mjs",
+    "test": "node --test",
     "smoke": "node test/smoke.mjs",
     "e2e": "node scripts/e2e.mjs",
     "test:fixture": "node scripts/host-fixture.mjs",

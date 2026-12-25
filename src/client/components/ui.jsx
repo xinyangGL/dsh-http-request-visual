@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useRef } from 'react'
 import { t } from '../i18n.js'
 
 const h = React.createElement
@@ -69,19 +69,42 @@ export function StatusBadge({ status }) {
 }
 
 export function Modal({ title, subtitle, onClose, children, footer, width = 720 }) {
+  const dialogRef = useRef(null)
   useEffect(() => {
+    const previous = document.activeElement
     const onKey = (event) => {
-      if (event.key === 'Escape') onClose()
+      if (event.key === 'Escape') {
+        onClose()
+        return
+      }
+      if (event.key !== 'Tab' || !dialogRef.current) return
+      const focusable = dialogRef.current.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')
+      const list = Array.from(focusable).filter((item) => item.disabled !== true && item.offsetParent !== null)
+      if (list.length === 0) return
+      const first = list[0]
+      const last = list[list.length - 1]
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      }
     }
     document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
+    const firstField = dialogRef.current ? dialogRef.current.querySelector('input, select, textarea, button') : null
+    if (firstField) firstField.focus()
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      if (previous && typeof previous.focus === 'function') previous.focus()
+    }
   }, [onClose])
   return h(
     'div',
     { className: 'hv-modal-backdrop', onMouseDown: (event) => { if (event.target === event.currentTarget) onClose() } },
     h(
       'div',
-      { className: 'hv-modal', style: { width }, role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+      { ref: dialogRef, className: 'hv-modal', style: { width }, role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
       h(
         'div',
         { className: 'hv-modal-head' },
@@ -166,7 +189,7 @@ export function RowsEditor({ rows, columns, onChange, emptyText, addLabel }) {
       ? h('div', { className: 'hv-rows-empty' }, emptyText || t('noRequests'))
       : list.map((row, index) => h(
         'div',
-        { key: index, className: 'hv-rows-row', style: { gridTemplateColumns: gridFor(columns) } },
+        { key: row.id || row.key || 'row-' + index, className: 'hv-rows-row', style: { gridTemplateColumns: gridFor(columns) } },
         columns.map((column) => h(
           'span',
           { key: column.key, className: 'hv-rows-cell' + (column.wide ? ' hv-rows-cell-wide' : '') },

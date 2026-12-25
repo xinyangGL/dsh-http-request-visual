@@ -16,7 +16,7 @@
 git clone https://github.com/xinyangGL/dsh-http-request-visual.git
 cd dsh-http-request-visual
 npm ci
-npm test          # 13 个测试文件、215 项
+npm test          # 自动发现 test/*.test.mjs
 ```
 
 ---
@@ -24,7 +24,8 @@ npm test          # 13 个测试文件、215 项
 ## 目录结构
 
 ```
-src/host/          宿主半：路由、发送引擎、store、流程、报告、输出契约
+src/host/          宿主半：入口、路由、发送引擎、store、流程、报告、输出契约
+src/host/tools/    四个 agent 工具的 schema 与格式化（send/assets/run/history/shared）
 src/client/        客户端半源码（构建产物 client.js 入库）
 client.js          构建产物，CI 会校验「重新构建后无 diff」
 bin/               CLI：run-suite / export-workspace
@@ -42,7 +43,7 @@ Host 半只使用 node: 内置模块，**不要引入运行时依赖**；客户�
 
 ```bash
 npm test              # 全量单元/集成测试
-npm run test:fixture  # 宿主夹具：8 accepted / 19 rejected / 30 values（无需 DSH）
+npm run test:fixture  # 宿主夹具：4 accepted / 19 rejected / 30 values（无需 DSH）
 npm run test:host     # 真实 DSH 宿主逐字比对（需 DSH_TOOLS_ENTRY）
 npm run smoke         # 冒烟
 npm run build         # 重新生成 client.js，必须与入库版本一致
@@ -77,7 +78,7 @@ npm run test:host
 - 一个提交只做一件事；修复与重构分开。
 - 提交信息用祈使句，说明「改了什么、为什么」，例如：
   `fix: wrap ownKeys trap errors as invalid_tool_output`
-- 涉及版本的提交沿用发布风格：`fix: ship 0.14.32 with host frame parity`。
+- 行为、工具面或文档改动请在 `CHANGELOG.md` 顶部用一条概括的变更说明；不把逐版本修复流水账写进 README 与设计文档。
 - 不要提交：`node_modules/`、`*.tgz`、临时目录（`.tmp-*` 已在 `.gitignore`）。
 
 ---
@@ -85,11 +86,11 @@ npm run test:host
 ## 发布流程
 
 1. 更新 `package.json` 与 `src/host/version.js` 的版本号（两处必须一致）。
-2. 更新 `CHANGELOG.md`（新增版本小节）、`docs/ROADMAP.md`，以及 README 里引用的版本/测试数/bundle 哈希。
-3. `npm run build`，确认 `client.js` 变化符合预期。
-4. 跑完整矩阵：`npm test`、`npm run test:fixture`、`npm run smoke`、`npm run e2e`（生成 `docs/e2e/<version>.json`）。
-5. `npm pack`，校验包内文件数与 HEAD 一致。
-6. 提交并打 tag：`git tag -a v<version> -m "<version>"`，推送 `master` 与 tags。
+2. 在 `CHANGELOG.md` 顶部写当前版本的变更说明（含破坏性迁移表）；README 只写当前版本号，不写测试数量或 bundle 哈希；不要恢复逐版本市场/路线图长文。
+3. `npm run build`，确认 `client.js` 变化符合预期且与源码一致。
+4. 跑完整矩阵：`npm test`、`npm run test:fixture`、`npm run smoke`、`npm run build`。真实宿主 E2E（`scripts/e2e.mjs`）需要本机 DSH，只在环境具备时手动运行并记录宿主版本；不要把旧结果写成当前验收。
+5. `npm pack`，校验包内文件与仓库一致。
+6. 提交并打 tag：`git tag -a v<version> -m "<version>"`，推送默认分支与 tags。
 
 ---
 

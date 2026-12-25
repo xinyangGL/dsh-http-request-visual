@@ -11,25 +11,21 @@ import {
   copyFileSync,
   existsSync,
   fsyncSync,
-  ftruncateSync,
-  linkSync,
-  lstatSync,
   mkdirSync,
   openSync,
   readFileSync,
-  readdirSync,
   renameSync,
   statSync,
   unlinkSync,
-  writeFileSync,
   writeSync,
   promises as fsp,
 } from 'node:fs'
-import { createHash, randomUUID } from 'node:crypto'
-import { basename, dirname, join } from 'node:path'
+import { createHash } from 'node:crypto'
+import { dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import {
   clone,
+  defaultRequestName,
   isObject,
   isSensitiveName,
   newId,
@@ -47,24 +43,29 @@ import {
   uniqueName,
 } from './util.js'
 import { assertionSensitive } from './redaction.js'
+import { StoreError } from './errors.js'
+import {
+  LOCK_HEARTBEAT_MS,
+  acquireCommitGuardSync,
+  acquireStoreLock,
+  acquireStoreLockSync,
+  ownsLock,
+  releaseCommitGuard,
+  releaseStoreLock,
+  touchStoreLock,
+} from './lock.js'
+
+export { StoreError } from './errors.js'
 
 export const SCHEMA_VERSION = 6
 export const HISTORY_LIMIT = 200
 export const RESPONSE_SAMPLE_BYTES = 4096
 export const MAX_STORE_BYTES = 8 * 1024 * 1024
 export const HARD_STORE_BYTES = 16 * 1024 * 1024
+export const MAX_CONTRACT_CHARS = 20000
 const MIN_HISTORY = 50
 const MIN_RUNS = 20
 
-export class StoreError extends Error {
-  constructor(code, message, status = 400, details = null) {
-    super(message)
-    this.name = 'StoreError'
-    this.code = code
-    this.status = status
-    this.details = details
-  }
-}
 
 export function dshHomeDir() {
   return process.env.DSH_HOME || join(homedir(), '.dsh')
@@ -218,18 +219,31 @@ export function normalizeNotes(input) {
   return out
 }
 
+// Long-form Markdown contract for one saved request. Notes stay short and
+// structured; this field is the place for response tables, error codes and
+// examples that a reader (or agent) needs when developing against the API.
+export function normalizeContract(value) {
+  const text = str(value, '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
+  if (text.length > MAX_CONTRACT_CHARS) {
+    throw new StoreError('contract_too_long', '接口契约最多 ' + MAX_CONTRACT_CHARS + ' 字符', 400, { max: MAX_CONTRACT_CHARS })
+  }
+  return text
+}
+
 export function normalizeRequest(input, defaults = {}) {
   const source = isObject(input) ? input : {}
   const projectId = str(source.projectId, str(defaults.projectId, ''))
   if (projectId === '') throw new StoreError('missing_project', 'request.projectId is required')
+  const method = normalizeMethod(source.method)
+  const name = str(source.name, str(defaults.name, '')).trim() || defaultRequestName(method, source.url)
   return {
     id: str(source.id, '') || newId('r'),
     projectId,
     collectionId: source.collectionId === null || source.collectionId === undefined || source.collectionId === ''
       ? null
       : String(source.collectionId),
-    name: str(source.name, str(defaults.name, '未命名请求')).trim() || '未命名请求',
-    method: normalizeMethod(source.method),
+    name,
+    method,
     url: str(source.url, ''),
     params: normalizeRows(source.params),
     headers: normalizeRows(source.headers),
@@ -240,13 +254,14 @@ export function normalizeRequest(input, defaults = {}) {
     description: str(source.description, ''),
     purpose: str(source.purpose, ''),
     expectation: str(source.expectation, ''),
+    contract: normalizeContract(source.contract),
     key: str(source.key, '').trim().slice(0, 64),
     tags: normalizeTags(source.tags),
     status: ['active', 'draft', 'deprecated'].includes(source.status) ? source.status : 'active',
     notes: normalizeNotes(source.notes),
     lastVerifiedAt: str(source.lastVerifiedAt, ''),
-    visibility: source.visibility === 'private' ? 'private' : 'shared',
-    ownerSessionId: source.visibility === 'private' ? str(source.ownerSessionId, str(defaults.ownerSessionId, '')) : '',
+    visibility: source.visibility === 'shared' ? 'shared' : 'private',
+    ownerSessionId: source.visibility === 'shared' ? '' : str(source.ownerSessionId, str(defaults.ownerSessionId, '')),
     order: typeof source.order === 'number' ? source.order : (defaults.order || 0),
     createdAt: str(source.createdAt, nowIso()),
     updatedAt: nowIso(),
@@ -1072,6 +1087,15 @@ function normalizeHistoryResponse(input) {
   }
 }
 
+// History snapshots never carry the long-form contract. normalizeRequest adds
+// an empty default, so strip it explicitly on load to keep old/new snapshots
+// byte-shape consistent and prevent documentation text from persisting there.
+function historyRequestSnapshot(input, projectId) {
+  const normalized = normalizeRequest({ ...input, projectId })
+  delete normalized.contract
+  return normalized
+}
+
 // Stores written before 0.14.13 have no assertion ids. Normalization mints
 // random ids, but they must be written back before the next load or every read
 // (and every CLI export) would mint a different set.
@@ -1097,6 +1121,7 @@ function hasUnidentifiedAssertions(store) {
     ...(Array.isArray(store.suites) ? store.suites : [])]
     .some((item) => isObject(item) && hasUnidentifiedStepAssertions(item.steps))
 }
+
 
 function normalizeStore(input) {
   const source = isObject(input) ? input : {}
@@ -1153,7 +1178,7 @@ function normalizeStore(input) {
       verdict: ['passed', 'failed'].includes(item.verdict) ? item.verdict : (item.ok === true ? 'passed' : 'failed'),
       expectedHttpFailure: item.expectedHttpFailure === true,
       error: item.error === undefined ? null : item.error,
-      request: isObject(item.request) ? normalizeRequest({ ...item.request, projectId: item.projectId }) : null,
+      request: isObject(item.request) ? historyRequestSnapshot(item.request, item.projectId) : null,
       response: normalizeHistoryResponse(item.response),
       timings: isObject(item.timings) ? { ...item.timings } : null,
       captureBytes: Number.isInteger(item.captureBytes) ? item.captureBytes : 0,
@@ -1202,7 +1227,7 @@ function normalizeStore(input) {
 function legacyHistoryRequest(item, projectId) {
   const request = isObject(item.request) ? item.request : {}
   const body = isObject(request.body) ? request.body : {}
-  return normalizeRequest({
+  const normalized = normalizeRequest({
     projectId,
     name: str(request.name, 'v1 请求'),
     method: request.method,
@@ -1220,6 +1245,8 @@ function legacyHistoryRequest(item, projectId) {
     description: str(request.description, ''),
     createdAt: str(item.at, nowIso()),
   })
+  delete normalized.contract
+  return normalized
 }
 
 export function migrateLegacy(sourceFile = legacyStoreFile()) {
@@ -1407,13 +1434,28 @@ function readStoreFile(file) {
   if (!isObject(parsed)) throw new Error('store root is not an object')
   const needsAssertionIds = hasUnidentifiedAssertions(parsed)
   if (parsed.schemaVersion === SCHEMA_VERSION) return { store: normalizeStore(parsed), needsAssertionIds }
+  if (parsed.schemaVersion === 7) {
+    let backedUp = true
+    try {
+      copyFileSync(file, file + '.v7.bak')
+    } catch {
+      backedUp = false
+    }
+    noteNotice({
+      code: backedUp ? 'migrated_v7' : 'migrated_v7_no_backup',
+      message: backedUp
+        ? 'store 已从 schema v7 降级到 v6（v7 附加数据已移除）'
+        : 'store 已从 schema v7 降级到 v6（v7 附加数据已移除；旧文件备份失败）',
+    })
+    return { store: normalizeStore(parsed), needsAssertionIds }
+  }
   if (parsed.schemaVersion === 5) {
     try {
       copyFileSync(file, file + '.v5.bak')
     } catch {
       /* backup is best effort */
     }
-    noteNotice({ code: 'migrated_v5', message: 'store 已升级到 schema v6（新增历史工具溯源与响应指纹）' })
+    noteNotice({ code: 'migrated_v5', message: 'store 已升级到 schema v6' })
     return { store: normalizeStore(parsed), needsAssertionIds }
   }
   if (parsed.schemaVersion === 4) {
@@ -1422,7 +1464,7 @@ function readStoreFile(file) {
     } catch {
       /* backup is best effort */
     }
-    noteNotice({ code: 'migrated_v4', message: 'store 已升级到 schema v6（新增用例、套件、接口记忆与历史溯源）' })
+    noteNotice({ code: 'migrated_v4', message: 'store 已升级到 schema v6' })
     return { store: normalizeStore(parsed), needsAssertionIds }
   }
   if (parsed.schemaVersion === 3) {
@@ -1431,11 +1473,11 @@ function readStoreFile(file) {
     } catch {
       /* backup is best effort */
     }
-    noteNotice({ code: 'migrated_v3', message: 'store 已升级到 schema v6（新增用例、套件、接口记忆与历史溯源）' })
+    noteNotice({ code: 'migrated_v3', message: 'store 已升级到 schema v6' })
     return { store: normalizeStore(parsed), needsAssertionIds }
   }
   if (parsed.schemaVersion === 2) {
-    noteNotice({ code: 'migrated_v2', message: 'store 已升级到 schema v6（新增用例、套件、接口记忆与历史溯源）' })
+    noteNotice({ code: 'migrated_v2', message: 'store 已升级到 schema v6' })
     return { store: normalizeStore(parsed), needsAssertionIds }
   }
   if (parsed.version === 1 && parsed.schemaVersion === undefined) {
@@ -1457,7 +1499,7 @@ function writeAtomicSync(file, text) {
   let commit = null
   try {
     if (beforeWriteRenameHook) beforeWriteRenameHook(file)
-    commit = acquireCommitGuardSync()
+    commit = acquireCommitGuardSync(lockFile())
     assertActiveLockOwned()
     renameSync(tmp, file)
   } catch (error) {
@@ -1492,7 +1534,7 @@ async function writeAtomic(file, text) {
     // The commit guard serializes the ownership check and the rename with
     // stale takeover and release. Without it, another process could move the
     // lock after the check and this writer would still overwrite its revision.
-    const commit = acquireCommitGuardSync()
+    const commit = acquireCommitGuardSync(lockFile())
     try {
       assertActiveLockOwned()
       renameSync(tmp, file)
@@ -1525,17 +1567,12 @@ let loadAttempted = false
 let lastLoadError = null
 const listeners = new Set()
 let writeChain = Promise.resolve()
-let activeLock = null
-let lockLstat = lstatSync
-let lockRead = readFileSync
-let beforeTakeoverHook = null
-let beforeReleaseRenameHook = null
 let beforeWriteRenameHook = null
-let afterRestoreLinkHook = null
-const LOCK_RETRY_MS = 50
-const LOCK_TIMEOUT_MS = 5000
-const LOCK_STALE_MS = 30000
-const LOCK_HEARTBEAT_MS = 10000
+
+function lockFile() {
+  return storeFile() + '.lock'
+}
+let activeLock = null
 
 // A takeover can move a lock aside while the owner is still writing. The
 // final pre-rename check narrows that window: if another writer now owns the
@@ -1567,437 +1604,6 @@ function cacheFresh(file, mtime) {
   return mtime === cacheMtime
 }
 
-function lockFile() {
-  return storeFile() + '.lock'
-}
-
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms))
-}
-
-// The desktop host and bin/run-suite.mjs are separate processes. The in-process
-// writeChain below only serializes one of them, so every mutation also takes a
-// small file lock and reloads the store after acquiring it. The lock carries a
-// token so a process can only release its own lock; a crashed writer is
-// recovered by the stale timeout instead of blocking the store forever.
-// readable=false means the lock content could not be inspected at all (for
-// example EACCES). Such a lock may still belong to a live writer, so it is
-// never treated as stale; readable=true covers empty or invalid JSON left by a
-// crashed writer, which can be recovered after the stale timeout.
-function inspectLock(file) {
-  try {
-    return { parsed: JSON.parse(lockRead(file, 'utf8')), readable: true }
-  } catch (error) {
-    if (error instanceof SyntaxError) return { parsed: null, readable: true }
-    return { parsed: null, readable: false }
-  }
-}
-
-function readLock(file) {
-  return inspectLock(file).parsed
-}
-
-function ownsLock(file, token) {
-  const parsed = readLock(file)
-  return parsed !== null && parsed.token === token
-}
-
-function isProcessAlive(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return false
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (error) {
-    return Boolean(error && error.code === 'EPERM')
-  }
-}
-
-function lockSnapshot(file) {
-  let stat = null
-  try {
-    stat = lockLstat(file)
-  } catch {
-    /* an unreadable lock has no trustworthy inode or age */
-  }
-  const inspected = inspectLock(file)
-  const parsed = inspected.parsed
-  const pid = Number(parsed && parsed.pid)
-  const age = stat ? Date.now() - stat.mtimeMs : Number.POSITIVE_INFINITY
-  const liveOwner = parsed !== null && Number.isInteger(pid) && pid > 0 && isProcessAlive(pid)
-  const directory = Boolean(stat && stat.isDirectory())
-  return {
-    token: parsed && typeof parsed.token === 'string' ? parsed.token : null,
-    ino: stat ? stat.ino : null,
-    dev: stat ? stat.dev : null,
-    stale: inspected.readable && !directory && !liveOwner && Number.isFinite(age) && age > LOCK_STALE_MS,
-    removable: Boolean(stat) && !directory,
-  }
-}
-
-// A release marker is written before an owner's lock is swept away. Restore
-// checks it both before and after linkSync, so a delayed takeover restore can
-// never put a finished writer's token back on the main path and block the store
-// forever. Markers only appear in the rare moved-aside race and are tiny.
-function releasedMarker(file, token) {
-  return file + '.released.' + token
-}
-
-function markLockReleased(file, token) {
-  if (!token) return
-  try {
-    writeFileSync(releasedMarker(file, token), token + '\n', { flag: 'wx', mode: 0o600 })
-  } catch {
-    /* best effort: the following sweep may still remove every artifact */
-  }
-}
-
-function isLockReleased(file, token) {
-  if (!token) return false
-  try {
-    return lstatSync(releasedMarker(file, token)).isFile()
-  } catch {
-    return false
-  }
-}
-
-function restoreQuarantine(file, quarantine) {
-  // Only ever link back to a free path. A rename fallback races with a new
-  // owner creating the lock and could overwrite it; leaving the quarantine in
-  // place is the fail-closed outcome and its owner's release will clean it.
-  if (existsSync(file)) return
-  const inspected = inspectLock(quarantine)
-  const parsed = inspected.parsed
-  const token = parsed && typeof parsed.token === 'string' ? parsed.token : ''
-  // A replacement lock always carries a token. An unreadable or tokenless
-  // quarantine is not safe to restore, and a released token must stay gone.
-  if (!token || isLockReleased(file, token)) {
-    try { unlinkSync(quarantine) } catch { /* already gone */ }
-    return
-  }
-  let linked = null
-  try {
-    linkSync(quarantine, file)
-    linked = lstatSync(file)
-  } catch {
-    return
-  }
-  if (afterRestoreLinkHook) afterRestoreLinkHook(file, quarantine)
-  let current = null
-  try { current = lstatSync(file) } catch { current = null }
-  const sameInode = linked !== null && current !== null
-    && String(linked.ino) === String(current.ino)
-    && String(linked.dev) === String(current.dev)
-  if (!sameInode) {
-    // A replacement owner created a new lock after our link. Never unlink that
-    // path; remove only the quarantine copy, whose owner can still release it.
-    try { unlinkSync(quarantine) } catch { /* already gone */ }
-    return
-  }
-  // Re-check after linking: release may have written the marker while linkSync
-  // was in flight. If so, the restored path is a finished writer, not an owner.
-  if (isLockReleased(file, token)) {
-    try { unlinkSync(file) } catch { /* already gone */ }
-  }
-  try { unlinkSync(quarantine) } catch { /* already gone */ }
-}
-
-function sameLockSnapshot(snapshot, file) {
-  let stat = null
-  try {
-    stat = lockLstat(file)
-  } catch {
-    return false
-  }
-  if (snapshot.ino !== null && stat.ino !== null && String(snapshot.ino) !== String(stat.ino)) return false
-  if (snapshot.dev !== null && stat.dev !== null && String(snapshot.dev) !== String(stat.dev)) return false
-  const inspected = inspectLock(file)
-  const parsed = inspected.parsed
-  if (!inspected.readable) return false
-  if (snapshot.token !== null) return parsed !== null && parsed.token === snapshot.token
-  // The snapshot had no usable token. Accept only the same unreadable-or-tokenless
-  // state; an in-place write of a fresh live token must win and trigger restore.
-  return parsed === null || typeof parsed.token !== 'string'
-}
-
-// A stale lock is moved atomically before it is inspected again. If another
-// process replaced it between the snapshot and the rename, the moved file no
-// longer matches and is put back; this process then waits instead of deleting
-// a lock that another writer now owns.
-function takeOverStaleLock(file, snapshot, options = {}) {
-  if (!snapshot.removable) return false
-  const commit = options.guard === false ? null : acquireCommitGuardSync()
-  try {
-    // Re-inspect immediately before the rename. Without this, a lock created by
-    // another writer after our stale snapshot would be moved aside as if it were
-    // the old stale lock, opening a window for a third writer to acquire.
-    if (!sameLockSnapshot(snapshot, file)) return false
-    const quarantine = file + '.stale.' + randomUUID()
-    try {
-      renameSync(file, quarantine)
-    } catch {
-      return false
-    }
-    if (!sameLockSnapshot(snapshot, quarantine)) {
-      restoreQuarantine(file, quarantine)
-      return false
-    }
-    try {
-      unlinkSync(quarantine)
-      return true
-    } catch {
-      restoreQuarantine(file, quarantine)
-      return false
-    }
-  } finally {
-    releaseCommitGuard(commit)
-  }
-}
-
-async function acquireStoreLock(options = {}) {
-  const file = lockFile()
-  const token = randomUUID()
-  const started = Date.now()
-  const timeoutMs = Number.isFinite(options.timeoutMs) && options.timeoutMs >= 0
-    ? options.timeoutMs
-    : LOCK_TIMEOUT_MS
-  mkdirSync(dirname(file), { recursive: true })
-  for (;;) {
-    try {
-      const fd = openSync(file, 'wx', 0o600)
-      try {
-        writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now(), token }) + '\n')
-      } finally {
-        closeSync(fd)
-      }
-      return { file, token }
-    } catch (error) {
-      if (!error || (error.code !== 'EEXIST' && error.code !== 'EISDIR')) throw error
-      const snapshot = lockSnapshot(file)
-      if (snapshot.stale) {
-        if (beforeTakeoverHook) await beforeTakeoverHook(file, snapshot, 'async')
-        if (takeOverStaleLock(file, snapshot)) continue
-      }
-      if (Date.now() - started >= timeoutMs) {
-        throw new StoreError('store_busy', 'store 正被另一个进程写入，请稍后重试', 409, { retryAfterMs: LOCK_RETRY_MS })
-      }
-      await sleep(LOCK_RETRY_MS)
-    }
-  }
-}
-
-function commitGuardFile() {
-  return lockFile() + '.commit'
-}
-
-function releaseCommitGuard(guard) {
-  if (!guard) return
-  try {
-    if (ownsLock(guard.file, guard.token)) unlinkSync(guard.file)
-    else removeOwnLockArtifacts(guard.file, guard.token)
-  } catch {
-    /* best effort: a stale guard is recovered by the takeover path */
-  }
-}
-
-// Commit guard: a second, very short-lived lock around the ownership check and
-// the store rename. Every lock mutation that could move store.json.lock also
-// takes this guard, so a live writer cannot be overtaken between the check and
-// the commit; a crashed guard holder is recovered after the stale timeout.
-function acquireCommitGuardSync() {
-  const file = commitGuardFile()
-  const token = randomUUID()
-  const started = Date.now()
-  mkdirSync(dirname(file), { recursive: true })
-  for (;;) {
-    try {
-      const fd = openSync(file, 'wx', 0o600)
-      try {
-        writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now(), token, kind: 'commit' }) + '\n')
-      } finally {
-        closeSync(fd)
-      }
-      return { file, token }
-    } catch (error) {
-      if (!error || (error.code !== 'EEXIST' && error.code !== 'EISDIR')) throw error
-      const snapshot = lockSnapshot(file)
-      if (snapshot.stale && takeOverStaleLock(file, snapshot, { guard: false })) continue
-      if (Date.now() - started >= 2000) {
-        throw new StoreError('store_busy', 'store 提交保护锁正被占用，请稍后重试', 409, { retryAfterMs: 10 })
-      }
-      sleepSync(10)
-    }
-  }
-}
-
-function touchStoreLock(lock) {
-  if (!ownsLock(lock.file, lock.token)) return
-  let fd = null
-  try {
-    fd = openSync(lock.file, 'r+')
-    const current = readFileSync(fd, 'utf8')
-    let currentLock = null
-    try {
-      currentLock = JSON.parse(current)
-    } catch {
-      currentLock = null
-    }
-    if (currentLock === null || currentLock.token !== lock.token) return
-    const payload = Buffer.from(JSON.stringify({ pid: process.pid, at: Date.now(), token: lock.token }) + '\n', 'utf8')
-    // readFileSync(fd) left the descriptor at EOF. Write at position 0 and
-    // truncate afterwards; otherwise a same-length heartbeat keeps the old
-    // bytes and a different-length one corrupts the JSON.
-    writeSync(fd, payload, 0, payload.length, 0)
-    ftruncateSync(fd, payload.length)
-  } catch {
-    /* a heartbeat write is best effort */
-  } finally {
-    if (fd !== null) {
-      try {
-        closeSync(fd)
-      } catch {
-        /* ignore */
-      }
-    }
-  }
-}
-
-// A stale takeover may have moved this lock (and a later same-snapshot check
-// may put it back) between release's ownership check and its rename. The token
-// is unique to this writer, so after its work is finished it is safe to remove
-// every artifact still carrying that token; otherwise a restored copy would
-// look like a live owner forever and block the store.
-function removeOwnLockArtifacts(file, token) {
-  const dir = dirname(file)
-  const prefix = basename(file) + '.'
-  // A takeover restore can hard-link a quarantine copy back to the main path
-  // after the first read. Repeat the whole path+directory sweep until it stops
-  // finding our token, so a copy restored during the sweep is not left behind.
-  for (let pass = 0; pass < 4; pass += 1) {
-    let removed = false
-    try {
-      const parsed = readLock(file)
-      if (parsed !== null && parsed.token === token) {
-        unlinkSync(file)
-        removed = true
-      }
-    } catch {
-      /* best effort */
-    }
-    let names = []
-    try {
-      names = readdirSync(dir)
-    } catch {
-      return
-    }
-    for (const name of names) {
-      if (!name.startsWith(prefix)) continue
-      const candidate = join(dir, name)
-      let parsed = null
-      try {
-        parsed = readLock(candidate)
-      } catch {
-        continue
-      }
-      if (parsed !== null && parsed.token === token) {
-        try {
-          unlinkSync(candidate)
-          removed = true
-        } catch {
-          /* another owner may already have removed it */
-        }
-      }
-    }
-    if (!removed && pass > 0) break
-  }
-}
-
-function releaseStoreLock(lock) {
-  if (lock === null || lock === undefined) return
-  if (!ownsLock(lock.file, lock.token)) {
-    // A stale takeover may have moved this lock aside. Its owner is finished, so
-    // leaving a copy behind would make a later restore look like a live writer.
-    markLockReleased(lock.file, lock.token)
-    removeOwnLockArtifacts(lock.file, lock.token)
-    return
-  }
-  let commit = null
-  try {
-    commit = acquireCommitGuardSync()
-  } catch {
-    // Do not move a lock without the commit guard. Marking ourselves released
-    // and sweeping our token is the fail-closed cleanup.
-    markLockReleased(lock.file, lock.token)
-    removeOwnLockArtifacts(lock.file, lock.token)
-    return
-  }
-  try {
-    if (beforeReleaseRenameHook) beforeReleaseRenameHook(lock.file, lock.token)
-    const quarantine = lock.file + '.release.' + randomUUID()
-    try {
-      renameSync(lock.file, quarantine)
-      const parsed = readLock(quarantine)
-      if (parsed !== null && parsed.token === lock.token) {
-        try {
-          unlinkSync(quarantine)
-        } catch {
-          /* the sweep below removes a copy carrying this token */
-        }
-      } else {
-        // We moved somebody else's lock. Mark ourselves released before putting
-        // it back, so a delayed restore of our own token cannot resurrect it.
-        markLockReleased(lock.file, lock.token)
-        restoreQuarantine(lock.file, quarantine)
-      }
-    } catch {
-      // The path was moved aside by a stale takeover before our rename. Record
-      // the release so its restore refuses to link this finished token back.
-      markLockReleased(lock.file, lock.token)
-    }
-    removeOwnLockArtifacts(lock.file, lock.token)
-  } finally {
-    releaseCommitGuard(commit)
-  }
-}
-
-function sleepSync(ms) {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
-}
-
-// loadStore() also migrates legacy assertion ids. That migration is a full
-// document write, so it must take the same cross-process lock as mutate();
-// otherwise a read path could replace a concurrent PATCH with its stale clone,
-// or two exports could mint different ids. Read paths are synchronous, hence
-// this blocking variant. A caller already holding the lock (mutate) must not
-// acquire it again; loadStore() detects activeLock first.
-function acquireStoreLockSync(options = {}) {
-  const file = lockFile()
-  const token = randomUUID()
-  const started = Date.now()
-  const timeoutMs = Number.isFinite(options.timeoutMs) && options.timeoutMs >= 0
-    ? options.timeoutMs
-    : LOCK_TIMEOUT_MS
-  mkdirSync(dirname(file), { recursive: true })
-  for (;;) {
-    try {
-      const fd = openSync(file, 'wx', 0o600)
-      try {
-        writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now(), token }) + '\n')
-      } finally {
-        closeSync(fd)
-      }
-      return { file, token }
-    } catch (error) {
-      if (!error || (error.code !== 'EEXIST' && error.code !== 'EISDIR')) throw error
-      const snapshot = lockSnapshot(file)
-      if (snapshot.stale && takeOverStaleLock(file, snapshot)) continue
-      if (Date.now() - started >= timeoutMs) {
-        throw new StoreError('store_busy', 'store 正被另一个进程写入，请稍后重试', 409, { retryAfterMs: LOCK_RETRY_MS })
-      }
-      sleepSync(LOCK_RETRY_MS)
-    }
-  }
-}
-
 // Serialize a synchronous load-path write with mutate(). A caller that already
 // holds the process lock (mutate) must not lock again; the active token proves
 // that the current process owns it.
@@ -2008,7 +1614,7 @@ function withStoreLockSync(work) {
     }
     return work()
   }
-  const lock = acquireStoreLockSync()
+  const lock = acquireStoreLockSync(lockFile())
   activeLock = lock
   try {
     return work()
@@ -2155,7 +1761,7 @@ export async function saveStore(store) {
     rememberCache(store)
     return store
   }
-  const lock = await acquireStoreLock()
+  const lock = await acquireStoreLock(lockFile())
   activeLock = lock
   try {
     await persist(store)
@@ -2215,7 +1821,7 @@ export function trimStoreForSize(store, maxBytes = MAX_STORE_BYTES, options = {}
 
 export function mutate(worker, meta = {}) {
   const run = async () => {
-    const lock = await acquireStoreLock({ timeoutMs: meta.lockTimeoutMs })
+    const lock = await acquireStoreLock(lockFile(), { timeoutMs: meta.lockTimeoutMs })
     const heartbeat = setInterval(() => touchStoreLock(lock), LOCK_HEARTBEAT_MS)
     if (typeof heartbeat.unref === 'function') heartbeat.unref()
     activeLock = lock
@@ -2349,28 +1955,16 @@ export function appendHistory(store, entry) {
   return record
 }
 
-export function setLockLstatForTests(probe) {
-  lockLstat = typeof probe === 'function' ? probe : lstatSync
-}
-
-export function setLockReadForTests(probe) {
-  lockRead = typeof probe === 'function' ? probe : readFileSync
-}
-
-export function setLockBeforeTakeoverForTests(hook) {
-  beforeTakeoverHook = typeof hook === 'function' ? hook : null
-}
-
-export function setLockBeforeReleaseForTests(hook) {
-  beforeReleaseRenameHook = typeof hook === 'function' ? hook : null
-}
+export {
+  setLockAfterRestoreLinkForTests,
+  setLockBeforeReleaseForTests,
+  setLockBeforeTakeoverForTests,
+  setLockLstatForTests,
+  setLockReadForTests,
+} from './lock.js'
 
 export function setLockBeforeWriteRenameForTests(hook) {
   beforeWriteRenameHook = typeof hook === 'function' ? hook : null
-}
-
-export function setLockAfterRestoreLinkForTests(hook) {
-  afterRestoreLinkHook = typeof hook === 'function' ? hook : null
 }
 
 export function resetStoreForTests(nextStore) {

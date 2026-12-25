@@ -110,6 +110,21 @@ export function bootstrapInfo(cwd) {
   }
 }
 
+function haystack(values) {
+  return values
+    .filter((value) => value !== null && value !== undefined)
+    .map((value) => String(value).toLowerCase())
+    .join('\n')
+}
+
+function capLimit(limit, fallback) {
+  const value = Number(limit)
+  // limit=0 means "all matches" for callers that need a true total before
+  // applying their own display limit.
+  if (value === 0) return Number.MAX_SAFE_INTEGER
+  return Math.min(Math.max(Number.isFinite(value) && value > 0 ? Math.trunc(value) : fallback, 1), 500)
+}
+
 export function listRequests(projectId, query = '', limit = 100) {
   const store = loadStore()
   const needle = String(query || '').trim().toLowerCase()
@@ -119,11 +134,18 @@ export function listRequests(projectId, query = '', limit = 100) {
     list = list.filter((request) => request.projectId === project.id)
   }
   if (needle !== '') {
-    list = list.filter((request) => (
-      request.name.toLowerCase().includes(needle)
-      || request.url.toLowerCase().includes(needle)
-      || request.method.toLowerCase().includes(needle)
-    ))
+    list = list.filter((request) => haystack([
+      request.id,
+      request.name,
+      request.key,
+      request.method,
+      request.url,
+      request.purpose,
+      request.expectation,
+      request.contract,
+      ...(Array.isArray(request.tags) ? request.tags : []),
+      ...(Array.isArray(request.notes) ? request.notes.map((note) => note && note.text) : []),
+    ]).includes(needle))
   }
   list = list.slice().sort((a, b) => {
     const ca = a.collectionId || ''
@@ -131,7 +153,7 @@ export function listRequests(projectId, query = '', limit = 100) {
     if (ca !== cb) return ca.localeCompare(cb)
     return (a.order || 0) - (b.order || 0)
   })
-  return list.slice(0, limit).map((request) => publicRequest(request, store))
+  return list.slice(0, capLimit(limit, 100)).map((request) => publicRequest(request, store))
 }
 
 function fingerprintRequest(request, context = {}) {
@@ -309,6 +331,12 @@ function rejectMaskedAssertions(value, extraSensitive, field = 'assertions') {
 
 function buildHistory(projectId, request, requestId, result, source, sessionId, callId, meta = {}) {
   const trace = result.trace || null
+  const rawRequest = result.historyRequest || request
+  let storedRequest = rawRequest
+  if (rawRequest && typeof rawRequest === 'object' && Object.hasOwn(rawRequest, 'contract')) {
+    storedRequest = { ...rawRequest }
+    delete storedRequest.contract
+  }
   return {
     tool: meta.tool || '',
     runId: meta.runId || '',
@@ -331,7 +359,7 @@ function buildHistory(projectId, request, requestId, result, source, sessionId, 
     verdict: result.verdict || (result.ok === true ? 'passed' : 'failed'),
     expectedHttpFailure: result.expectedHttpFailure === true,
     error: result.error || null,
-    request: result.historyRequest || request,
+    request: storedRequest,
     response: historyResponseSample(result, meta.captureBodyBytes ?? RESPONSE_SAMPLE_BYTES, meta.sensitiveHeaders || []),
     timings: result.timing ? { ...result.timing } : null,
     captureBytes: meta.captureBodyBytes ?? RESPONSE_SAMPLE_BYTES,
@@ -387,46 +415,8 @@ async function performDryRun(options) {
   return { result: publicSendResult(result, store, project), project: clone(project), callId: null, historyId: null, revision: store.revision, savedRequest: null, dryRun: true }
 }
 
-export async function performSend(options) {
-  const idemKey = typeof options.idempotencyKey === 'string' ? options.idempotencyKey.trim() : ''
-  if (idemKey !== '' && options.idemLockHeld !== true) {
-    const lockKey = 'idem:' + idemKey.slice(0, 128)
-    const previous = idempotencyInFlight.get(lockKey)
-    if (previous !== undefined) {
-      await previous.catch(() => {})
-      return performSend({ ...options, idemLockHeld: true })
-    }
-    const gate = mutateIdempotencyGate()
-    idempotencyInFlight.set(lockKey, gate)
-    try {
-      return await performSend({ ...options, idemLockHeld: true })
-    } finally {
-      idempotencyInFlight.delete(lockKey)
-      gate.release()
-    }
-  }
-  const {
-    requestId,
-    request: requestInput,
-    projectRef,
-    cwd,
-    environment,
-    variables,
-    timeoutMs,
-    followRedirects,
-    verifyTls,
-    allowPrivateNetwork,
-    source,
-    sessionId,
-    save,
-    signal,
-    dryRun,
-    idempotencyKey,
-    tool,
-    runId,
-    parentHistoryId,
-  } = options
-  if (dryRun === true) return performDryRun(options)
+async function resolveSendTarget(options) {
+  const { requestId, request: requestInput, projectRef, cwd } = options
   let request
   let project
   if (requestId) {
@@ -468,19 +458,12 @@ export async function performSend(options) {
     project = ensured.project
     request = normalizeRequest({ ...requestInput, projectId: project.id })
   }
-  const store = loadStore()
-  const captureBodyBytes = project.settings && Number.isFinite(Number(project.settings.captureBodyBytes))
-    ? Number(project.settings.captureBodyBytes)
-    : RESPONSE_SAMPLE_BYTES
-  const resolvedEnvironment = environment || activeEnvironmentId(store, project.id) || ''
-  const resolvedEnvironmentFingerprint = environmentFingerprint(store, resolvedEnvironment)
-  const requestFingerprint = fingerprintRequest(request, {
-    environmentId: resolvedEnvironment,
-    environment: resolvedEnvironmentFingerprint,
-    variables,
-  })
-  const previousFingerprint = legacyFingerprint(request)
-  const previousV2Fingerprint = v2Fingerprint(request, { environmentId: resolvedEnvironment, variables })
+  return { request, project }
+}
+
+function findIdempotentReplay(store, project, params) {
+  const { idempotencyKey, requestFingerprint, previousFingerprint, previousV2Fingerprint, resolvedEnvironmentFingerprint } = params
+  if (typeof idempotencyKey !== 'string' || idempotencyKey === '') return null
   // 0.14.0 fingerprints did not include the environment revision. Accept them
   // only while that environment has not changed; otherwise the reused evidence
   // could describe a different secret value.
@@ -499,7 +482,6 @@ export async function performSend(options) {
     if (recordedRev === null || recordedRev === undefined) return true
     return Number(recordedRev) !== resolvedEnvironmentFingerprint.rev
   }
-  if (typeof idempotencyKey === 'string' && idempotencyKey !== '') {
     const key = idempotencyKey.slice(0, 128)
     const existing = store.history
       .filter((item) => item.projectId === project.id && item.idempotencyKey === key)
@@ -555,7 +537,71 @@ export async function performSend(options) {
         idempotent: true,
       }
     }
+  return null
+}
+
+export async function performSend(options) {
+  const idemKey = typeof options.idempotencyKey === 'string' ? options.idempotencyKey.trim() : ''
+  if (idemKey !== '' && options.idemLockHeld !== true) {
+    const lockKey = 'idem:' + idemKey.slice(0, 128)
+    const previous = idempotencyInFlight.get(lockKey)
+    if (previous !== undefined) {
+      await previous.catch(() => {})
+      return performSend({ ...options, idemLockHeld: true })
+    }
+    const gate = mutateIdempotencyGate()
+    idempotencyInFlight.set(lockKey, gate)
+    try {
+      return await performSend({ ...options, idemLockHeld: true })
+    } finally {
+      idempotencyInFlight.delete(lockKey)
+      gate.release()
+    }
   }
+  const {
+    requestId,
+    request: requestInput,
+    projectRef,
+    cwd,
+    environment,
+    variables,
+    timeoutMs,
+    followRedirects,
+    verifyTls,
+    allowPrivateNetwork,
+    source,
+    sessionId,
+    save,
+    signal,
+    dryRun,
+    idempotencyKey,
+    tool,
+    runId,
+    parentHistoryId,
+  } = options
+  if (dryRun === true) return performDryRun(options)
+  const { request, project } = await resolveSendTarget(options)
+  const store = loadStore()
+  const captureBodyBytes = project.settings && Number.isFinite(Number(project.settings.captureBodyBytes))
+    ? Number(project.settings.captureBodyBytes)
+    : RESPONSE_SAMPLE_BYTES
+  const resolvedEnvironment = environment || activeEnvironmentId(store, project.id) || ''
+  const resolvedEnvironmentFingerprint = environmentFingerprint(store, resolvedEnvironment)
+  const requestFingerprint = fingerprintRequest(request, {
+    environmentId: resolvedEnvironment,
+    environment: resolvedEnvironmentFingerprint,
+    variables,
+  })
+  const previousFingerprint = legacyFingerprint(request)
+  const previousV2Fingerprint = v2Fingerprint(request, { environmentId: resolvedEnvironment, variables })
+  const replay = findIdempotentReplay(store, project, {
+    idempotencyKey,
+    requestFingerprint,
+    previousFingerprint,
+    previousV2Fingerprint,
+    resolvedEnvironmentFingerprint,
+  })
+  if (replay !== null) return replay
   const live = source === 'agent'
   const liveStartedAt = Date.now()
   // Every send gets one evidence id. The live start/end frames, the stored
@@ -656,16 +702,35 @@ export async function performSend(options) {
   let savedRevision = recorded.revision
   if (save) {
     const saveOptions = save === true ? {} : save
-    const saved = await createRequest({
+    const saveInput = {
+      ...request,
+      ...saveOptions,
+      name: saveOptions.name || request.name || request.method + ' ' + request.url,
+    }
+    if (requestId) {
+      // The caller reused one named request. Saving after the send updates
+      // that request in place, so a rename via saveName/saveOptions.name
+      // never leaves a second copy behind (and never a duplicate id).
+      const updated = await updateRequest(requestId, saveInput)
+      savedRequest = updated.request
+      savedRevision = updated.revision
+      return {
+        result: publicSendResult(result, store, project),
+        project,
+        callId,
+        historyId: recorded.historyId,
+        revision: savedRevision,
+        savedRequest,
+      }
+    }
+    // Saving after a send is an upsert: a same-key or same-name request in
+    // this project is updated in place instead of growing a ' (2)' copy, so
+    // agents can save on every call and still land on one reusable request.
+    const saved = await saveRequest({
       projectRef: project.id,
-      input: {
-        ...request,
-        ...saveOptions,
-        name: saveOptions.name || request.name || request.method + ' ' + request.url,
-      },
+      input: saveInput,
       sessionId,
-      onDuplicate: 'rename',
-      source: source === 'agent' ? 'agent' : 'panel',
+      mode: 'upsert',
     })
     savedRequest = saved.request
     savedRevision = saved.revision
@@ -824,6 +889,16 @@ export async function updateRequest(id, patch) {
       projectId: existing.projectId,
       createdAt: existing.createdAt,
     })
+    if (normalized.key !== '') {
+      const keyClash = draft.requests.find((item) => (
+        item.id !== existing.id
+        && item.projectId === existing.projectId
+        && item.key === normalized.key
+      ))
+      if (keyClash !== undefined) {
+        throw new StoreError('duplicate_key', '项目内已存在相同 key 的请求: ' + normalized.key, 409, { id: keyClash.id, key: normalized.key })
+      }
+    }
     normalized.rev = existing.rev + 1
     normalized.updatedAt = nowIso()
     const index = draft.requests.findIndex((item) => item.id === id)
@@ -968,18 +1043,27 @@ export async function updateEnvironment(id, patch) {
     const environment = findEnvironment(draft, id)
     if (environment === null) throw new StoreError('environment_not_found', '环境不存在: ' + id, 404)
     if (patch.name !== undefined) environment.name = str(patch.name, environment.name)
+    const warnings = []
     if (Array.isArray(patch.variables)) {
       environment.variables = normalizeVariableRows(patch.variables.map((variable) => {
         if (variable.masked === true && (variable.value === '' || variable.value === undefined || variable.value === '***')) {
-          const previous = environment.variables.find((item) => item.key === variable.key)
-          return previous === undefined ? variable : { ...variable, value: previous.value }
+          const lookupKey = variable.originalKey === undefined || variable.originalKey === ''
+            ? variable.key
+            : variable.originalKey
+          const previous = environment.variables.find((item) => item.key === lookupKey)
+          if (previous === undefined) {
+            warnings.push('secret_value_missing')
+            return variable
+          }
+          if (lookupKey !== variable.key) warnings.push('secret_renamed')
+          return { ...variable, value: previous.value }
         }
         return variable
       }))
     }
     environment.updatedAt = nowIso()
     environment.rev += 1
-    return { environment: publicEnvironment(clone(environment)), revision: draft.revision }
+    return { environment: publicEnvironment(clone(environment)), revision: draft.revision, warnings }
   }, { domains: ['environments'] })
 }
 
@@ -1078,7 +1162,7 @@ export async function replayHistory(id, input = {}) {
     allowPrivateNetwork: input.allowPrivateNetwork,
     source: input.source || 'panel',
     sessionId: input.sessionId || entry.sessionId || '',
-    tool: input.tool || 'http_visual_test',
+    tool: input.tool || 'http_visual_run',
     parentHistoryId: entry.id,
   })
   return {
@@ -1265,16 +1349,14 @@ export function listCases(projectId, query = '', limit = 200) {
   let list = (store.cases || []).filter((item) => project === null || item.projectId === project.id)
   if (needle !== '') {
     list = list.filter((item) => (
-      item.name.toLowerCase().includes(needle)
-      || item.key.toLowerCase().includes(needle)
-      || item.tags.some((tag) => tag.includes(needle))
+      haystack([item.id, item.name, item.key, item.description, ...(Array.isArray(item.tags) ? item.tags : [])]).includes(needle)
       || item.requestId === query
     ))
   }
   return list
     .slice()
     .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
-    .slice(0, Math.min(Math.max(Number(limit) || 200, 1), 500))
+    .slice(0, capLimit(limit, 200))
     .map((item) => publicCase(item, store))
 }
 
@@ -1406,12 +1488,12 @@ export function listSuites(projectId, query = '', limit = 200) {
   const needle = String(query || '').trim().toLowerCase()
   let list = (store.suites || []).filter((item) => project === null || item.projectId === project.id)
   if (needle !== '') {
-    list = list.filter((item) => item.name.toLowerCase().includes(needle) || item.key.toLowerCase().includes(needle) || item.tags.some((tag) => tag.includes(needle)))
+    list = list.filter((item) => haystack([item.id, item.name, item.key, item.description, ...(Array.isArray(item.tags) ? item.tags : [])]).includes(needle))
   }
   return list
     .slice()
     .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
-    .slice(0, Math.min(Math.max(Number(limit) || 200, 1), 500))
+    .slice(0, capLimit(limit, 200))
     .map((item) => publicSuite(item, store))
 }
 
@@ -1495,6 +1577,11 @@ export async function deleteSuite(id) {
 
 export async function saveRequest(options) {
   const { projectRef, cwd, input, sessionId = '', mode = 'upsert' } = options
+  // An upsert that matched an existing request may send a partial `patch`
+  // (only the fields the caller set). `input` still carries the full shape
+  // used when the upsert has to create a new record, so defaults filled in
+  // for a create never overwrite the stored url/body/tags/purpose of an edit.
+  const patchInput = isObject(options.patch) ? options.patch : null
   return mutate((draft) => {
     const project = resolveProjectForWrite(draft, projectRef, cwd)
     const raw = isObject(input) ? input : {}
@@ -1517,7 +1604,8 @@ export async function saveRequest(options) {
       throw new StoreError('request_not_found', '请求不存在: ' + (key || name), 404)
     }
     if (existing !== null) {
-      const merged = preserveMasked(existing, raw, sensitiveHeadersFor(draft, existing.projectId))
+      const edit = patchInput !== null ? patchInput : raw
+      const merged = preserveMasked(existing, edit, sensitiveHeadersFor(draft, existing.projectId))
       const normalized = normalizeRequest({
         ...merged,
         id: existing.id,
@@ -1525,6 +1613,24 @@ export async function saveRequest(options) {
         createdAt: existing.createdAt,
         key: key || existing.key,
       })
+      const duplicate = draft.requests.find((item) => (
+        item.id !== existing.id
+        && item.projectId === existing.projectId
+        && item.name.toLowerCase() === normalized.name.toLowerCase()
+      ))
+      if (duplicate !== undefined) {
+        throw new StoreError('duplicate_name', '项目内已存在同名请求: ' + normalized.name, 409, { id: duplicate.id })
+      }
+      if (normalized.key !== '') {
+        const keyClash = draft.requests.find((item) => (
+          item.id !== existing.id
+          && item.projectId === existing.projectId
+          && item.key === normalized.key
+        ))
+        if (keyClash !== undefined) {
+          throw new StoreError('duplicate_key', '项目内已存在相同 key 的请求: ' + normalized.key, 409, { id: keyClash.id, key: normalized.key })
+        }
+      }
       normalized.rev = existing.rev + 1
       const index = draft.requests.findIndex((item) => item.id === existing.id)
       draft.requests[index] = normalized
@@ -1539,7 +1645,16 @@ export async function saveRequest(options) {
     if (masked !== '') {
       throw new StoreError('save_masked_snapshot', '请求模板中的 ' + masked + ' 已脱敏，不能保存为可发送请求；请改用 assets action=promote 并传 historyId，或补充真实变量后重新发送', 409, { field: masked })
     }
-    const normalized = normalizeRequest({ ...raw, projectId: project.id, ownerSessionId: sessionId || '' })
+    // A create is always a fresh record. Incoming id/rev/createdAt may come
+    // from a sent payload (resolveSendTarget normalizes inline requests);
+    // keeping them would alias an existing saved request or duplicate an id.
+    const fresh = { ...raw, projectId: project.id, ownerSessionId: sessionId || '' }
+    fresh.id = undefined
+    fresh.rev = 1
+    fresh.createdAt = nowIso()
+    fresh.order = undefined
+    fresh.lastVerifiedAt = str(raw.lastVerifiedAt, '')
+    const normalized = normalizeRequest(fresh)
     if (byName !== null && normalized.key !== '') {
       normalized.name = uniqueName(draft, project.id, normalized.name)
     }

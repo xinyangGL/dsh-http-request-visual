@@ -244,7 +244,10 @@ function extractValue(extractor, result) {
   return { ok: true, value: typeof value === 'string' ? value : JSON.stringify(value) }
 }
 
-function abortedStep(step, index, request, label) {
+function abortedStep(step, index, request, label, info = null) {
+  const code = info && info.code ? info.code : 'cancelled'
+  const message = info && info.message ? info.message : '运行已取消'
+  const reason = info && info.reason ? info.reason : 'cancelled'
   return {
     index,
     stepId: step.id,
@@ -257,14 +260,14 @@ function abortedStep(step, index, request, label) {
     skipped: false,
     cancelled: true,
     notRun: false,
-    reason: 'cancelled',
+    reason,
     ok: false,
     status: null,
     ms: 0,
     size: 0,
     assertions: { passed: 0, total: 0, results: [] },
     extract: {},
-    error: { code: 'cancelled', message: '运行已取消' },
+    error: { code, message },
     warnings: [],
     request: null,
     response: null,
@@ -344,6 +347,23 @@ function liveAssertions(value) {
   }
 }
 
+// Live events cross the panel/agent boundary with sanitized assertion rows:
+// liveAssertions() strips assertion results, so the failure detail that mirrors
+// them must be stripped too. engine.js puts the same rows into
+// error.details.failedAssertions with the raw response value in `actual`, which
+// would leak a response body through run.step / run.end even though the
+// assertion results themselves are already empty.
+function dropFailureDetails(error) {
+  if (!isObject(error)) return error
+  const out = { ...error }
+  if (isObject(out.details) && Array.isArray(out.details.failedAssertions)) {
+    const { failedAssertions, ...rest } = out.details
+    out.details = Object.keys(rest).length === 0 ? undefined : rest
+    if (out.details === undefined) delete out.details
+  }
+  return out
+}
+
 function eventStep(step, store = null) {
   const safe = publicRun({ variables: {}, steps: [step] }, store).steps[0]
   safe.url = redactUrl(safe.url)
@@ -357,6 +377,7 @@ function eventStep(step, store = null) {
   }
   if (safe.response) safe.response = { ...safe.response, bodyText: '', bodyPreview: '', bodyBase64: undefined }
   safe.assertions = liveAssertions(safe.assertions)
+  safe.error = dropFailureDetails(safe.error)
   return safe
 }
 
@@ -376,6 +397,7 @@ function eventRun(run, store = null) {
       }
       if (copy.response) copy.response = { ...copy.response, bodyText: '', bodyPreview: '', bodyBase64: undefined }
       copy.assertions = liveAssertions(copy.assertions)
+      copy.error = dropFailureDetails(copy.error)
       return copy
     }),
   }
@@ -547,7 +569,19 @@ async function executeFlow(options) {
     suiteId = '',
     suiteName = '',
     suiteSelection = '',
+    // Undefined means "unset": the network policy falls back to the loopback
+    // default. Passing false here would mean the stricter 'public' policy, which
+    // also blocks 127.0.0.1 and would break every local test target.
+    allowPrivateNetwork,
+    verifyTls = true,
+    dryRun = false,
+    deadline = null,
   } = options
+  // A wall-clock deadline and an explicit cancel share the same AbortController.
+  // The immutable deadline marker lets the finished run tell them apart.
+  const abortInfo = () => (deadline !== null && deadline.hit === true
+    ? { code: 'run_deadline_exceeded', message: '运行超过总时限 ' + deadline.ms + ' ms，已中止', reason: 'deadline_exceeded' }
+    : { code: 'cancelled', message: '运行已取消', reason: 'cancelled' })
   const stop = stopOnFailure === undefined ? flow.stopOnFailure !== false : stopOnFailure !== false
   const runVariables = variablesToObject(variables)
   const collected = collectVariables(store, project.id, environment)
@@ -594,7 +628,7 @@ async function executeFlow(options) {
     if (signal && signal.aborted) {
       aborted = true
       failed = true
-      pushStep(abortedStep(step, index, request, label))
+      pushStep(abortedStep(step, index, request, label, abortInfo()))
       break
     }
     if (step.enabled === false) {
@@ -645,7 +679,7 @@ async function executeFlow(options) {
       // sending a request whose signal is already aborted.
       aborted = true
       failed = true
-      pushStep(abortedStep(step, index, request, label))
+      pushStep(abortedStep(step, index, request, label, abortInfo()))
       break
     }
     const stepStarted = Date.now()
@@ -670,10 +704,11 @@ async function executeFlow(options) {
           overrides,
           timeoutMs: step.timeoutMs === null ? undefined : step.timeoutMs,
           followRedirects: step.followRedirects === null ? undefined : step.followRedirects,
-          verifyTls: step.verifyTls === null ? undefined : step.verifyTls,
-          allowPrivateNetwork: step.allowPrivateNetwork === null ? undefined : step.allowPrivateNetwork,
+          verifyTls: step.verifyTls === null ? verifyTls : step.verifyTls,
+          allowPrivateNetwork: step.allowPrivateNetwork === null ? allowPrivateNetwork : step.allowPrivateNetwork,
           cookieJar,
-          signal,
+          signal: dryRun === true ? undefined : signal,
+          dryRun,
         })
         if (attempt >= attemptLimit) break
         if (signal && signal.aborted) break
@@ -698,7 +733,7 @@ async function executeFlow(options) {
       // cancelled instead of a failure and stop the run.
       aborted = true
       failed = true
-      const cancelledStep = abortedStep(step, index, request, label)
+      const cancelledStep = abortedStep(step, index, request, label, abortInfo())
       cancelledStep.ms = (result.timing && result.timing.ms) || 0
       cancelledStep.request = result.request || null
       cancelledStep.startedAt = stepStartedAt
@@ -708,6 +743,7 @@ async function executeFlow(options) {
     }
     const extract = {}
     let extractFailed = false
+    const missingExtracts = []
     for (const extractor of step.extract) {
       const outcome = extractValue(extractor, result)
       if (outcome.ok) {
@@ -721,16 +757,34 @@ async function executeFlow(options) {
         continue
       }
       extract[extractor.variable] = { ok: false, error: outcome.error, from: extractor.from, required: extractor.required !== false }
-      if (extractor.required !== false) extractFailed = true
+      if (extractor.required !== false) {
+        extractFailed = true
+        missingExtracts.push(extractor.variable)
+      }
     }
     const assertions = isObject(result.assertions) ? result.assertions : { passed: 0, total: 0, results: [] }
     const assertionsOk = assertions.total === 0 || assertions.passed === assertions.total
     const stepOk = result.ok === true && assertionsOk && !extractFailed
     let error = null
     if (!stepOk) {
-      if (extractFailed) error = { code: 'extract_failed', message: '必需变量提取失败' }
-      else if (!assertionsOk) error = { code: 'assertion_failed', message: '断言未通过 (' + assertions.passed + '/' + assertions.total + ')' }
-      else error = result.error || { code: result.code || 'request_failed', message: result.message || '' }
+      // Report the request's own failure first. When a step never got a
+      // response (missing variable, DNS, refused connection) extraction has
+      // nothing to read, and blaming the extractor used to hide the real cause.
+      if (result.ok !== true) {
+        error = result.error || {
+          code: str(result.code, '') || (!assertionsOk ? 'assertion_failed' : 'request_failed'),
+          message: str(result.message, '') || (!assertionsOk ? '断言未通过 (' + assertions.passed + '/' + assertions.total + ')' : ''),
+        }
+      } else if (extractFailed) {
+        error = {
+          code: 'extract_failed',
+          message: '必需变量提取失败' + (missingExtracts.length > 0 ? ': ' + missingExtracts.join(', ') : ''),
+        }
+      } else if (!assertionsOk) {
+        error = { code: 'assertion_failed', message: '断言未通过 (' + assertions.passed + '/' + assertions.total + ')' }
+      } else {
+        error = { code: result.code || 'request_failed', message: result.message || '' }
+      }
     }
     pushStep({
       index,
@@ -764,7 +818,8 @@ async function executeFlow(options) {
       if (stop) break
     }
   }
-  const notRunReason = aborted ? 'cancelled' : (failed && stop ? 'stop_on_failure' : '')
+  const stopped = aborted ? abortInfo() : null
+  const notRunReason = stopped !== null ? stopped.reason : (failed && stop ? 'stop_on_failure' : '')
   if (notRunReason !== '') {
     for (let index = steps.length; index < flow.steps.length; index += 1) {
       const step = flow.steps[index]
@@ -789,13 +844,14 @@ async function executeFlow(options) {
     environmentId: collected.selectedId,
     environmentName: collected.selectedName || '',
     stopOnFailure: stop,
+    dryRun: dryRun === true,
     variables: runVariables,
     startedAt,
     finishedAt,
     ms: Date.now() - startedMs,
     steps,
-    error: aborted
-      ? { code: 'cancelled', message: '运行已取消' }
+    error: stopped !== null
+      ? { code: stopped.code, message: stopped.message }
       : (failed ? { code: 'flow_failed', message: '流程存在失败步骤' } : null),
   }
   return { run, totals: runTotals(steps, flow.steps.length) }
@@ -816,7 +872,15 @@ export async function startRun(options = {}) {
     source = 'panel',
     sessionId = '',
     signal,
+    allowPrivateNetwork,
+    verifyTls = true,
+    dryRun = false,
+    maxRunMs = null,
   } = options
+  if (maxRunMs !== null && maxRunMs !== undefined && (!Number.isInteger(maxRunMs) || maxRunMs < 1000 || maxRunMs > 600000)) {
+    throw new StoreError('invalid_arguments', 'maxRunMs 必须是 1000 到 600000 之间的整数毫秒', 400)
+  }
+  const runLimitMs = maxRunMs === undefined || maxRunMs === null ? null : maxRunMs
   const store = loadStore()
   const flow = isObject(providedFlow) ? providedFlow : findFlow(store, requestedFlowId)
   if (flow === null) throw new StoreError('flow_not_found', '流程不存在: ' + requestedFlowId, 404)
@@ -851,14 +915,27 @@ export async function startRun(options = {}) {
     steps: plan,
     error: null,
   }
-  const saved = await mutate((draft) => {
-    draft.flowRuns.push(clone(initial))
-    return { revision: draft.revision }
-  }, { domains: ['flowRuns'], projectId: project.id })
+  // A dry run resolves each step and reports what it would send, but it never
+  // writes a run row, never marks requests verified and never touches history.
+  const saved = dryRun === true
+    ? { revision: null }
+    : await mutate((draft) => {
+      draft.flowRuns.push(clone(initial))
+      return { revision: draft.revision }
+    }, { domains: ['flowRuns'], projectId: project.id })
   const controller = new AbortController()
   if (signal) {
     if (signal.aborted) controller.abort()
     else signal.addEventListener('abort', () => controller.abort(), { once: true })
+  }
+  const deadline = { hit: false, ms: runLimitMs }
+  let deadlineTimer = null
+  if (runLimitMs !== null && dryRun !== true) {
+    deadlineTimer = setTimeout(() => {
+      deadline.hit = true
+      controller.abort()
+    }, runLimitMs)
+    if (typeof deadlineTimer.unref === 'function') deadlineTimer.unref()
   }
   const entry = {
     runId,
@@ -875,7 +952,7 @@ export async function startRun(options = {}) {
   }
   activeRuns.set(runId, entry)
   activeByFlow.set(flow.id, entry)
-  publishRunEvent(entry, 'run.start', { run: eventRun(initial, store), total: plan.length })
+  if (dryRun !== true) publishRunEvent(entry, 'run.start', { run: eventRun(initial, store), total: plan.length })
   const onEvent = (type, payload) => {
     if (payload && payload.step && Number.isInteger(payload.step.index)) {
       entry.run.steps[payload.step.index] = payload.step
@@ -883,7 +960,7 @@ export async function startRun(options = {}) {
       entry.run.status = 'running'
     }
     if (payload && payload.variables) entry.run.variables = payload.variables
-    publishRunEvent(entry, type, payload)
+    if (dryRun !== true) publishRunEvent(entry, type, payload)
   }
   const done = (async () => {
     try {
@@ -905,9 +982,21 @@ export async function startRun(options = {}) {
         suiteId,
         suiteName,
         suiteSelection,
+        allowPrivateNetwork,
+        verifyTls,
+        dryRun,
+        deadline,
       })
       const final = out.run
-      const savedFinal = await mutate((draft) => {
+      if (deadlineTimer !== null) {
+        clearTimeout(deadlineTimer)
+        deadlineTimer = null
+      }
+      let savedFinal
+      if (dryRun === true) {
+        savedFinal = { run: publicRun(clone(final), store), revision: null }
+      } else {
+        savedFinal = await mutate((draft) => {
         const index = draft.flowRuns.findIndex((run) => run.id === runId)
         if (index >= 0) draft.flowRuns[index] = final
         else draft.flowRuns.push(final)
@@ -947,15 +1036,18 @@ export async function startRun(options = {}) {
           }
         }
         return { run: publicRun(clone(final), draft), revision: draft.revision }
-      }, { domains: ['flowRuns', 'requests', 'cases', 'suites'], projectId: project.id })
+        }, { domains: ['flowRuns', 'requests', 'cases', 'suites'], projectId: project.id })
+      }
       entry.run = final
-      publishRunEvent(entry, 'run.end', {
-        run: eventRun(final, store),
-        totals: out.totals,
-        status: final.status,
-        revision: savedFinal.revision,
-        persisted: true,
-      })
+      if (dryRun !== true) {
+        publishRunEvent(entry, 'run.end', {
+          run: eventRun(final, store),
+          totals: out.totals,
+          status: final.status,
+          revision: savedFinal.revision,
+          persisted: true,
+        })
+      }
       return { run: savedFinal.run, flow: publicFlow(flow, store), project: clone(project), revision: savedFinal.revision, totals: out.totals }
     } catch (error) {
       const failedRun = {
@@ -965,25 +1057,28 @@ export async function startRun(options = {}) {
         ms: Date.now() - startedMs,
         error: { code: 'internal_error', message: String(error && error.message ? error.message : error) },
       }
-      try {
-        await mutate((draft) => {
-          const index = draft.flowRuns.findIndex((run) => run.id === runId)
-          if (index >= 0) draft.flowRuns[index] = failedRun
-          else draft.flowRuns.push(failedRun)
-          return { revision: draft.revision }
-        }, { domains: ['flowRuns'], projectId: project.id })
-      } catch {
-        /* keep the original error */
+      if (dryRun !== true) {
+        try {
+          await mutate((draft) => {
+            const index = draft.flowRuns.findIndex((run) => run.id === runId)
+            if (index >= 0) draft.flowRuns[index] = failedRun
+            else draft.flowRuns.push(failedRun)
+            return { revision: draft.revision }
+          }, { domains: ['flowRuns'], projectId: project.id })
+        } catch {
+          /* keep the original error */
+        }
+        publishRunEvent(entry, 'run.end', {
+          run: eventRun(failedRun, store),
+          totals: runTotals(failedRun.steps, flow.steps.length),
+          status: 'failed',
+          error: failedRun.error,
+          persisted: false,
+        })
       }
-      publishRunEvent(entry, 'run.end', {
-        run: eventRun(failedRun, store),
-        totals: runTotals(failedRun.steps, flow.steps.length),
-        status: 'failed',
-        error: failedRun.error,
-        persisted: false,
-      })
       throw error
     } finally {
+      if (deadlineTimer !== null) clearTimeout(deadlineTimer)
       activeRuns.delete(runId)
       activeByFlow.delete(flow.id)
       entry.finishedMs = Date.now()

@@ -1,0 +1,5 @@
+# Only the public docs are shipped; screenshots, e2e manifests and tests stay in the repo.
+docs/e2e/
+docs/assets/
+docs/**/*.png
+test/

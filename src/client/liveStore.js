@@ -63,6 +63,16 @@ function formatUrl(value) {
   }
 }
 
+// The host now generates a readable fallback title, but older rows and live
+// frames may still arrive without a name. Show "METHOD /path" instead of a
+// generic "HTTP" placeholder so every activity row is identifiable.
+function liveRequestName(payload, url) {
+  const name = typeof payload.name === 'string' ? payload.name.trim() : ''
+  if (name !== '' && name !== '未命名请求') return name
+  const method = String(payload.method || 'GET').toUpperCase()
+  return url === '' ? method : method + ' ' + url
+}
+
 function errorText(value) {
   if (value === null || value === undefined) return ''
   if (typeof value === 'string') return value
@@ -219,7 +229,7 @@ export function ingestLive(payload) {
     kind: 'request',
     key,
     id: payload.id,
-    name: payload.name || 'HTTP',
+    name: liveRequestName(payload, formatUrl(payload.url)),
     method: String(payload.method || 'GET').toUpperCase(),
     url: formatUrl(payload.url),
     projectId: payload.projectId || '',

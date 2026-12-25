@@ -4,8 +4,9 @@ import http from 'node:http'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { makeTempRoot } from './helpers.mjs'
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-http-visual-flow-'))
+const root = makeTempRoot('dsh-http-visual-flow-')
 process.env.DSH_HTTP_VISUAL_DIR = path.join(root, 'data')
 process.env.DSH_HOME = path.join(root, 'home')
 const workspace = path.join(root, 'workspace')
@@ -1069,7 +1070,7 @@ test('flow routes validate project and flow ids', async () => {
   assert.equal(wrongMethod.status, 405)
 })
 
-test('http_visual_flow tool saves, lists and runs a flow by project path', async () => {
+test('assets flow save, list and http_visual_run run a flow by project path', async () => {
   const { apply } = await import('../src/host/index.js')
   const registry = new Map()
   apply({
@@ -1086,36 +1087,38 @@ test('http_visual_flow tool saves, lists and runs a flow by project path', async
       },
     },
   })
-  const tool = registry.get('http_visual_flow')
-  assert.ok(tool)
+  const assets = registry.get('http_visual_assets')
+  const runTool = registry.get('http_visual_run')
+  assert.ok(assets && runTool)
 
   const exec = { agent: { session: { header: { id: 'sess-flow-tool', cwd: workspace } } } }
-  const saved = await tool.execute({
+  const saved = await assets.execute({
     action: 'save',
+    kind: 'flow',
     project: workspace,
-    name: '工具流程',
-    steps: [
-      { request: 'token', extract: [{ variable: 'token', from: 'json', path: 'token' }] },
-      { request: 'secure' },
-    ],
+    input: {
+      name: '工具流程',
+      steps: [
+        { request: 'token', extract: [{ variable: 'token', from: 'json', path: 'token' }] },
+        { request: 'secure' },
+      ],
+    },
   }, exec)
-  assert.equal(saved.ok, true)
+  assert.equal(saved.ok, true, JSON.stringify(saved))
   assert.equal(saved.flow.steps.length, 2)
   assert.equal(saved.flow.steps[0].requestId, tokenRequest.id)
   assert.equal(saved.flow.steps[1].requestId, secureRequest.id)
 
-  const listed = await tool.execute({ action: 'list', project: workspace }, exec)
+  const listed = await assets.execute({ action: 'list', kind: 'flow', project: workspace }, exec)
   assert.equal(listed.ok, true)
   assert.match(listed.summary, /工具流程/)
 
-  const ran = await tool.execute({ action: 'run', project: workspace, flow: saved.flow.id }, exec)
+  const ran = await runTool.execute({ target: 'flow', ref: saved.flow.id, project: workspace }, exec)
   assert.equal(ran.ok, true)
   assert.equal(ran.run.status, 'passed')
-  assert.equal(ran.run.source, 'agent')
   assert.match(ran.summary, /通过/)
 
-  const missing = await tool.execute({ action: 'run', project: 'no-such-project-xyz', flow: 'x' }, exec)
+  const missing = await runTool.execute({ target: 'flow', ref: 'x', project: 'no-such-project-xyz' }, exec)
   assert.equal(missing.ok, false)
   assert.equal(missing.code, 'project_not_found')
-
 })

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Real-host E2E for dsh-http-request-visual.
 //
-// Starts a disposable DSH web host, exercises the HTTP routes and the eight
+// Starts a disposable DSH web host, exercises the HTTP routes and the four
 // agent tools, validates every tool schema and representative value with the
 // real @deepseek-ai/dsh-tools validator, and writes a JSON evidence file.
 //
@@ -82,9 +82,24 @@ try {
   process.exit(2)
 }
 
+async function removePath(target) {
+  let lastError = null
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    try {
+      fs.rmSync(target, { recursive: true, force: true, maxRetries: 2, retryDelay: 100 })
+      return
+    } catch (error) {
+      lastError = error
+      if (!['EBUSY', 'EPERM', 'ENOTEMPTY'].includes(error.code)) throw error
+      await new Promise((resolve) => setTimeout(resolve, 250))
+    }
+  }
+  throw lastError
+}
+
 for (const dir of [dataDir, toolData, workspace, toolWorkspace, toolHome, dshHome]) {
   assertInsideWork(work, dir)
-  fs.rmSync(dir, { recursive: true, force: true })
+  await removePath(dir)
   fs.mkdirSync(dir, { recursive: true })
 }
 
@@ -149,6 +164,7 @@ async function api(pathname, options = {}) {
     ...options,
     headers: {
       'x-dsh-http-visual': '1',
+      ...(authCookie === '' ? {} : { cookie: authCookie }),
       ...(options.body === undefined ? {} : { 'content-type': 'application/json' }),
       ...(options.headers || {}),
     },
@@ -161,6 +177,22 @@ async function api(pathname, options = {}) {
 
 let host = null
 let hostLog = ''
+let authCookie = ''
+async function establishAuth() {
+  // DSH 0.3+ prints a browser bootstrap URL with a one-time token. Older
+  // hosts printed a bare URL and need no cookie. Visit the token URL with
+  // redirects disabled and forward the resulting auth cookie on every API
+  // call so the runner works on both host generations.
+  const match = hostLog.match(/dsh web: (http:\/\/[^\s]+\?token=[^\s]+)/)
+  if (match === null) return
+  const response = await fetch(match[1], { redirect: 'manual' })
+  const cookies = typeof response.headers.getSetCookie === 'function'
+    ? response.headers.getSetCookie()
+    : [response.headers.get('set-cookie')].filter(Boolean)
+  authCookie = cookies.map((value) => String(value).split(';')[0]).filter(Boolean).join('; ')
+  if (response.body && typeof response.body.cancel === 'function') await response.body.cancel().catch(() => {})
+  if (authCookie === '') throw new Error('host token URL did not establish an auth cookie')
+}
 function waitForHost() {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('host start timeout: ' + hostLog.slice(-2000))), 90000)
@@ -197,6 +229,7 @@ try {
     windowsHide: true,
   })
   await waitForHost()
+  await establishAuth()
 
   let health = null
   for (let attempt = 0; attempt < 75; attempt += 1) {
@@ -230,6 +263,88 @@ try {
   check('projectCreated', typeof project.id, 'string')
   evidence.projectId = project.id
   evidence.demo = { projectId: project.id, targetBaseUrl: targetBase, workspace: portable(workspace) }
+
+  // Contract-first flow on the real host: create a draft with a Markdown
+  // contract (CRLF + BOM normalization), link a case, export Markdown and
+  // verify the document and workspace JSON stay deterministic and redacted.
+  const contractText = '\uFEFF#### 成功响应（200）\r\n\r\n| 字段 | 类型 |\r\n| --- | --- |\r\n| ok | boolean |\r\n\r\nAuthorization: Bearer e2e-contract-secret-123456'
+  const contractRequest = await api('/api/dsh-http-visual/requests', {
+    method: 'POST',
+    body: JSON.stringify({
+      projectId: project.id,
+      name: 'E2E contract draft',
+      key: 'e2e-contract-draft',
+      method: 'POST',
+      url: targetBase + '/ok?contract=1&token=e2e-url-secret-123456',
+      status: 'draft',
+      purpose: 'E2E 契约用途',
+      expectation: '200 且返回 ok',
+      description: 'E2E 契约草案',
+      headers: [
+        { key: 'Content-Type', value: 'application/json', enabled: true },
+        { key: 'Authorization', value: 'Bearer e2e-header-secret-123456', enabled: true },
+      ],
+      body: { type: 'json', raw: JSON.stringify({ password: 'e2e-body-secret-123456', ok: true }) },
+      notes: [{ kind: 'convention', text: 'E2E 契约备注' }],
+      contract: contractText,
+    }),
+  })
+  check('contractCreateStatus', contractRequest.status, 200)
+  const contractRequestId = contractRequest.body?.request?.id
+  check('contractCreateNormalized', contractRequest.body?.request?.contract, contractText.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n'))
+  check('contractCreateDraft', contractRequest.body?.request?.status, 'draft')
+  evidence.contractRequestId = contractRequestId
+
+  const contractCase = await api('/api/dsh-http-visual/cases', {
+    method: 'POST',
+    body: JSON.stringify({
+      projectId: project.id,
+      key: 'e2e-contract-case',
+      name: 'E2E 契约用例',
+      requestId: contractRequestId,
+      tags: ['smoke'],
+      assertions: [{ type: 'status', op: 'eq', expected: '200' }],
+    }),
+  })
+  check('contractCaseStatus', contractCase.status, 200)
+  check('contractCaseId', typeof contractCase.body?.case?.id, 'string')
+
+  const deprecatedContract = await api('/api/dsh-http-visual/requests', {
+    method: 'POST',
+    body: JSON.stringify({
+      projectId: project.id,
+      name: 'E2E deprecated contract',
+      key: 'e2e-deprecated-contract',
+      method: 'GET',
+      url: targetBase + '/old',
+      status: 'deprecated',
+      contract: 'DEPRECATED_CONTRACT_BODY',
+    }),
+  })
+  check('deprecatedContractCreate', deprecatedContract.status, 200)
+
+  const exportHeaders = authCookie === '' ? {} : { cookie: authCookie }
+  const contractExport = await fetch(baseUrl + '/api/dsh-http-visual/contract/export?projectId=' + encodeURIComponent(project.id), { headers: exportHeaders })
+  const contractMarkdown = await contractExport.text()
+  check('contractExportStatus', contractExport.status, 200)
+  check('contractExportContentType', (contractExport.headers.get('content-type') || '').startsWith('text/markdown'), true)
+  check('contractExportDisposition', contractExport.headers.get('content-disposition'), 'attachment; filename="api-contract.md"')
+  check('contractExportTitle', contractMarkdown.includes('接口契约') && contractMarkdown.includes('### E2E contract draft'), true)
+  check('contractExportDraftLabel', contractMarkdown.includes('状态：草稿') && contractMarkdown.includes('- **用途**：E2E 契约用途'), true)
+  check('contractExportContractBody', contractMarkdown.includes('#### 成功响应（200）') && contractMarkdown.includes('| ok | boolean |'), true)
+  check('contractExportNote', contractMarkdown.includes('- **约定**：E2E 契约备注'), true)
+  check('contractExportLinkedCase', contractMarkdown.includes('E2E 契约用例') && contractMarkdown.includes('`e2e-contract-case`') && contractMarkdown.includes('断言：1 条'), true)
+  check('contractExportOmitsDeprecated', !contractMarkdown.includes('E2E deprecated contract') && !contractMarkdown.includes('DEPRECATED_CONTRACT_BODY'), true)
+  check('contractExportRedacted', ['e2e-url-secret-123456', 'e2e-header-secret-123456', 'e2e-body-secret-123456', 'e2e-contract-secret-123456'].every((secret) => !contractMarkdown.includes(secret)), true)
+  const contractExportAgain = await fetch(baseUrl + '/api/dsh-http-visual/contract/export?projectId=' + encodeURIComponent(project.id), { headers: exportHeaders })
+  check('contractExportDeterministic', await contractExportAgain.text(), contractMarkdown)
+  evidence.contractMarkdownBytes = Buffer.byteLength(contractMarkdown)
+
+  const contractWorkspace = await api('/api/dsh-http-visual/workspace/export?projectId=' + encodeURIComponent(project.id))
+  const exportedContractRequest = contractWorkspace.body?.requests?.find((item) => item.id === contractRequestId)
+  check('contractWorkspaceStatus', contractWorkspace.status, 200)
+  check('contractWorkspaceHasContract', typeof exportedContractRequest?.contract === 'string' && exportedContractRequest.contract.includes('#### 成功响应（200）'), true)
+  check('contractWorkspaceRedacted', typeof exportedContractRequest?.contract === 'string' && !exportedContractRequest.contract.includes('e2e-contract-secret-123456'), true)
 
   const httpSend = await api('/api/dsh-http-visual/send', {
     method: 'POST',
@@ -287,7 +402,7 @@ try {
     tools: { register(tool) { tools.set(tool.name, tool); return () => {} } },
     inject() {},
   })
-  check('toolCount', tools.size, 8)
+  check('toolCount', tools.size, 4)
   const exec = { agent: { session: { header: { id: 'sess_e2e_' + version.replace(/\./g, '_') } } } }
   for (const [name, tool] of tools) {
     try {
@@ -340,33 +455,80 @@ try {
   check('toolFailureCode', toolFail.code, 'assertion_failed')
   evidence.failureHistoryId = toolFail.historyId
 
+  // Contract field through the real agent tools and schema validator.
+  const toolContractText = '#### 成功响应\n\n| 字段 | 类型 |\n| --- | --- |\n| ok | boolean |'
+  const toolContractSave = await tools.get('http_visual_assets').execute({
+    project: toolWorkspace,
+    kind: 'request',
+    action: 'save',
+    input: {
+      name: 'E2E tool contract',
+      key: 'e2e-tool-contract',
+      method: 'GET',
+      url: targetBase + '/ok?toolcontract=1',
+      status: 'draft',
+      purpose: 'E2E 工具契约',
+      expectation: '200 且返回 ok',
+      notes: [{ kind: 'convention', text: 'E2E tool note' }],
+      contract: toolContractText,
+    },
+  }, exec)
+  contract.assertLossless(toolContractSave)
+  check('toolContractSaveOk', toolContractSave.ok, true)
+  check('toolContractSaveValue', toolContractSave.request?.contract, toolContractText)
+  check('toolContractSaveSchemaErrors', hostSchema.validateJsonSchemaValue(tools.get('http_visual_assets').output.schema, toolContractSave, '').length, 0)
+  evidence.toolContractId = toolContractSave.request?.id
+
+  const toolContractGet = await tools.get('http_visual_assets').execute({ project: toolWorkspace, kind: 'request', action: 'get', id: toolContractSave.request.id }, exec)
+  contract.assertLossless(toolContractGet)
+  check('toolContractGetOk', toolContractGet.ok, true)
+  check('toolContractGetValue', toolContractGet.request?.contract, toolContractText)
+  check('toolContractGetSchemaErrors', hostSchema.validateJsonSchemaValue(tools.get('http_visual_assets').output.schema, toolContractGet, '').length, 0)
+
+  const toolContractList = await tools.get('http_visual_assets').execute({ project: toolWorkspace, kind: 'request', action: 'list', q: 'E2E tool contract' }, exec)
+  contract.assertLossless(toolContractList)
+  const toolContractSummary = (toolContractList.requests || []).find((item) => item.id === toolContractSave.request.id)
+  check('toolContractListOk', toolContractList.ok, true)
+  check('toolContractListOmitsBody', toolContractSummary !== undefined && !Object.hasOwn(toolContractSummary, 'contract'), true)
+  check('toolContractListSchemaErrors', hostSchema.validateJsonSchemaValue(tools.get('http_visual_assets').output.schema, toolContractList, '').length, 0)
+
+  const toolContractSend = await tools.get('http_visual_send').execute({ project: toolWorkspace, requestRef: 'e2e-tool-contract', select: 'summary' }, exec)
+  contract.assertLossless(toolContractSend)
+  check('toolContractSendOk', toolContractSend.ok, true)
+  check('toolContractSendHistoryId', typeof toolContractSend.historyId, 'string')
+  check('toolContractSendSchemaErrors', hostSchema.validateJsonSchemaValue(tools.get('http_visual_send').output.schema, toolContractSend, '').length, 0)
+  evidence.toolContractHistoryId = toolContractSend.historyId
+
   const toolHistory = await tools.get('http_visual_history').execute({ project: 'all', limit: 5 }, exec)
   contract.assertLossless(toolHistory)
   const historySchemaErrors = hostSchema.validateJsonSchemaValue(tools.get('http_visual_history').output.schema, toolHistory, '')
   check('toolHistoryAllProjectId', toolHistory.projectId, null)
   check('toolHistorySchemaErrors', historySchemaErrors.length, 0)
 
-  const flowSave = await tools.get('http_visual_flow').execute({
+  const flowSave = await tools.get('http_visual_assets').execute({
+    kind: 'flow',
     action: 'save',
     project: toolWorkspace,
-    name: 'E2E ' + version,
-    steps: [
-      {
-        request: { method: 'GET', url: targetBase + '/ok?flow=1' },
-        extract: [{ variable: 'token', from: 'json', path: '$.token' }],
-      },
-      {
-        request: { method: 'GET', url: targetBase + '/ok?flow={{token}}' },
-        assertions: [{ type: 'status', op: 'eq', expected: '200' }],
-      },
-    ],
+    input: {
+      name: 'E2E ' + version,
+      steps: [
+        {
+          request: { method: 'GET', url: targetBase + '/ok?flow=1' },
+          extract: [{ variable: 'token', from: 'json', path: '$.token' }],
+        },
+        {
+          request: { method: 'GET', url: targetBase + '/ok?flow={{token}}' },
+          assertions: [{ type: 'status', op: 'eq', expected: '200' }],
+        },
+      ],
+    },
   }, exec)
   contract.assertLossless(flowSave)
   check('flowSaveId', typeof flowSave.flow?.id, 'string')
   check('flowSaveSteps', Array.isArray(flowSave.flow?.steps) && flowSave.flow.steps.length === 2, true)
-  const flowRun = await tools.get('http_visual_flow').execute({ action: 'run', project: toolWorkspace, flow: flowSave.flow.id, verbosity: 'summary' }, exec)
+  const flowRun = await tools.get('http_visual_run').execute({ target: 'flow', ref: flowSave.flow.id, project: toolWorkspace, verbosity: 'summary' }, exec)
   contract.assertLossless(flowRun)
-  const flowSchemaErrors = hostSchema.validateJsonSchemaValue(tools.get('http_visual_flow').output.schema, flowRun, '')
+  const flowSchemaErrors = hostSchema.validateJsonSchemaValue(tools.get('http_visual_run').output.schema, flowRun, '')
   check('flowRunStatus', flowRun.run?.status, 'passed')
   check('flowRunSteps', flowRun.run?.steps?.length, 2)
   check('flowRunSchemaErrors', flowSchemaErrors.length, 0)
@@ -381,6 +543,23 @@ try {
   evidence.toolFlowRuns = storedValue.flowRuns.length
   evidence.toolRequests = storedValue.requests.length
   evidence.toolFlows = storedValue.flows.length
+  const toolContractStored = storedValue.requests.find((item) => item.id === toolContractSave.request.id)
+  check('toolContractStoredValue', toolContractStored?.contract, toolContractText)
+  const toolContractHistoryEntry = storedValue.history.find((item) => item.id === toolContractSend.historyId)
+  check('toolContractHistoryPersisted', toolContractHistoryEntry !== undefined, true)
+  check('toolContractHistoryOmitsContract', toolContractHistoryEntry !== undefined
+    && !Object.hasOwn(toolContractHistoryEntry.request || {}, 'contract')
+    && !JSON.stringify(toolContractHistoryEntry).includes('| ok | boolean |'), true)
+
+  const cliContract = spawnSync(node, [path.join(repo, 'bin/export-contract.mjs'), '--project', toolContractSave.project.id], {
+    cwd: repo,
+    env: { ...process.env, DSH_HTTP_VISUAL_DIR: toolData, DSH_HOME: toolHome },
+    encoding: 'utf8',
+  })
+  check('contractCliExit', cliContract.status, 0)
+  check('contractCliContainsRequest', cliContract.status === 0 && cliContract.stdout.includes('### E2E tool contract'), true)
+  check('contractCliContainsBody', cliContract.status === 0 && cliContract.stdout.includes('#### 成功响应') && cliContract.stdout.includes('| ok | boolean |'), true)
+  check('contractCliContainsNote', cliContract.status === 0 && cliContract.stdout.includes('- **约定**：E2E tool note'), true)
   function findNullKey(value, key, at = '$') {
     if (Array.isArray(value)) {
       for (let index = 0; index < value.length; index += 1) {
@@ -409,9 +588,9 @@ try {
   evidence.toolStoreBytes = fs.statSync(path.join(toolData, 'store.json')).size
   check('toolRevision', typeof evidence.toolRevision === 'number' && evidence.toolRevision > 0, true)
   check('toolProjects', evidence.toolProjects, 1)
-  check('toolHistory', evidence.toolHistory, 2)
+  check('toolHistory', evidence.toolHistory, 3)
   check('toolFlowRuns', evidence.toolFlowRuns, 1)
-  check('toolRequests', evidence.toolRequests, 2)
+  check('toolRequests', evidence.toolRequests, 3)
   check('toolFlows', evidence.toolFlows, 1)
   check('toolStoreBytes', typeof evidence.toolStoreBytes === 'number' && evidence.toolStoreBytes > 0, true)
   const allTrue = Object.values(checks).every(Boolean)
@@ -450,7 +629,13 @@ try {
       host.once('exit', resolve)
       setTimeout(resolve, 5000)
     })
-    try { host.kill('SIGKILL') } catch {}
+    if (process.platform === 'win32' && Number.isInteger(host.pid)) {
+      // Electron can leave child processes behind; kill the whole tree so
+      // none keeps the disposable host cwd open while we remove the workdir.
+      spawnSync('taskkill', ['/PID', String(host.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+    } else {
+      try { host.kill('SIGKILL') } catch {}
+    }
     await exited
   }
   target.closeAllConnections()
@@ -458,7 +643,8 @@ try {
   if (!keep) {
     try {
       if (!isMarkedWorkDir(work)) throw new Error('work directory no longer carries the E2E marker')
-      fs.rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      await removePath(work)
     } catch (error) {
       console.warn('warning: could not remove work directory ' + work + ': ' + error.message)
     }

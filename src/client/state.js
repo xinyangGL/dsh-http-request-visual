@@ -36,6 +36,10 @@ export function useApp() {
   const toastTimer = useRef(null)
   const dirtyRef = useRef(false)
   dirtyRef.current = dirty
+  const requestIdRef = useRef('')
+  requestIdRef.current = requestId
+  const draftCacheRef = useRef(new Map())
+  const sendAbortRef = useRef(null)
   const flowIdRef = useRef('')
   flowIdRef.current = flowId
   const modeRef = useRef('requests')
@@ -51,6 +55,17 @@ export function useApp() {
 
   useEffect(() => () => {
     if (toastTimer.current) clearTimeout(toastTimer.current)
+  }, [])
+
+  useEffect(() => {
+    const onBeforeUnload = (event) => {
+      if (!dirtyRef.current) return
+      event.preventDefault()
+      event.returnValue = ''
+      return ''
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
   }, [])
 
   const applySnapshot = useCallback((nextState, nextRevision) => {
@@ -111,13 +126,14 @@ export function useApp() {
     }
   }, [])
 
+
   const refresh = useCallback(async () => {
     try {
       const data = await api.state(revisionRef.current)
       if (data && data.notModified === true) return
       if (data && data.state) applySnapshot(data.state, data.revision)
     } catch (err) {
-      if (err && err.status === 403) setError(t('errorGeneric'))
+      if (err && (err.status === 403 || err.status === 401)) setError(err.message || t('errorGeneric'))
     }
   }, [applySnapshot])
 
@@ -282,6 +298,7 @@ export function useApp() {
     setRunning(false)
   }, [projectId, loadHistory, loadFlowRuns])
 
+
   useEffect(() => {
     let alive = true
     let timer = null
@@ -429,12 +446,15 @@ export function useApp() {
     if (!store) return
     const found = (store.requests || []).find((item) => item.id === id)
     if (!found) return
+    // Keep an unsaved draft per request instead of silently overwriting it.
+    if (requestIdRef.current && dirtyRef.current) draftCacheRef.current.set(requestIdRef.current, draft)
+    const cached = draftCacheRef.current.get(id)
     setMode('requests')
     setRequestId(id)
-    setDraft(fromServer(found))
-    setDirty(false)
+    setDraft(cached || fromServer(found))
+    setDirty(cached !== undefined)
     setResponse(null)
-  }, [store])
+  }, [store, draft])
 
   const loadFromHistory = useCallback((entry) => {
     const request = fromServer(entry.request || { projectId: entry.projectId })
@@ -474,6 +494,8 @@ export function useApp() {
       return
     }
     setSending(true)
+    const controller = typeof AbortController === 'function' ? new AbortController() : null
+    sendAbortRef.current = controller
     try {
       const payload = requestId
         ? {
@@ -483,7 +505,16 @@ export function useApp() {
             request: toServer(draft),
           }
         : { projectId: projectRef.current || undefined, cwd: project && project.path ? project.path : undefined, request: toServer(draft) }
-      const out = await api.send(payload)
+      let out
+      try {
+        out = await api.send(payload, controller ? { signal: controller.signal } : {})
+      } catch (sendError) {
+        if (!sendError || sendError.code !== 'store_busy') throw sendError
+        // The store is briefly locked by another writer; one retry rides it out.
+        notify(t('storeBusyRetry'), 'warn')
+        await new Promise((resolve) => setTimeout(resolve, 800))
+        out = await api.send(payload, controller ? { signal: controller.signal } : {})
+      }
       setResponse(out.result)
       if (out.savedRequest) {
         setRequestId(out.savedRequest.id)
@@ -496,11 +527,17 @@ export function useApp() {
         notify(String(out.result.message || out.result.code), 'warn')
       }
     } catch (err) {
-      notify(err && err.message ? err.message : t('errorGeneric'), 'error')
+      if (err && (err.name === 'AbortError' || err.code === 'ABORT_ERR')) notify(t('sendCancelled'), 'info')
+      else notify(err && err.message ? err.message : t('errorGeneric'), 'error')
     } finally {
+      if (sendAbortRef.current === controller) sendAbortRef.current = null
       setSending(false)
     }
   }, [draft, requestId, project, refresh, loadHistory, notify])
+
+  const cancelSend = useCallback(() => {
+    if (sendAbortRef.current) sendAbortRef.current.abort()
+  }, [])
 
   const save = useCallback(async () => {
     if (!draft.url || String(draft.url).trim() === '') {
@@ -511,6 +548,7 @@ export function useApp() {
       const input = toServer(draft)
       if (requestId && selectedRequest) {
         const updated = await api.updateRequest(requestId, { ...input, baseRev: selectedRequest.rev })
+        draftCacheRef.current.delete(requestId)
         setDraft(fromServer(updated.request))
         setDirty(false)
         notify(t('updated'))
@@ -672,6 +710,7 @@ export function useApp() {
     if (!projectRef.current) return
     try {
       if (id) await api.activateEnvironment(id, projectRef.current)
+      else await api.clearActiveEnvironment(projectRef.current)
       await refresh()
     } catch (err) {
       notify(err && err.message ? err.message : t('errorGeneric'), 'error')
@@ -679,7 +718,7 @@ export function useApp() {
   }, [refresh, notify])
 
   const selectMode = useCallback((next) => {
-    const normalized = ['flows', 'history', 'cases', 'suites', 'reports'].includes(next) ? next : 'requests'
+    const normalized = ['flows', 'history', 'cases', 'suites', 'reports', 'review'].includes(next) ? next : 'requests'
     setMode(normalized)
     if (normalized === 'cases' || normalized === 'suites' || normalized === 'reports') loadTestRuns(projectRef.current)
     if (normalized === 'flows' && mode !== 'flows') {
@@ -698,6 +737,7 @@ export function useApp() {
       }
     }
   }, [mode, flowId, loadFlowRuns, loadTestRuns, activeRun])
+
 
   const selectFlow = useCallback((id) => {
     if (!store) return
@@ -983,7 +1023,7 @@ export function useApp() {
       }
       const affected = Array.isArray(out && out.affectedSuites) ? out.affectedSuites : []
       if (affected.length > 0) {
-        const names = affected.map((item) => item.name || item.id).join('、')
+        const names = affected.map((item) => item.name || item.id).join(t('listSeparator'))
         const count = affected.reduce((total, item) => total + (Array.isArray(item.steps) ? item.steps.filter((step) => step.disabled === true).length : 0), 0)
         notify(t('caseDeletedAffected', { suites: names, count }), 'warn')
       } else {
@@ -1169,6 +1209,7 @@ export function useApp() {
       newRequest,
       updateDraft,
       send,
+      cancelSend,
       save,
       removeRequest,
       duplicateRequest,

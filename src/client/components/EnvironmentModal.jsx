@@ -19,7 +19,14 @@ export function EnvironmentModal({ app, open, onClose }) {
   useEffect(() => {
     if (!open) return
     const found = findEnv(environments, selectedId)
-    setDraft(found ? { ...found, variables: Array.isArray(found.variables) ? found.variables : [] } : blankEnvironment(app.projectId))
+    const variables = found && Array.isArray(found.variables)
+      ? found.variables.map((variable) => ({
+          ...variable,
+          originalKey: variable.key,
+          value: variable.masked === true ? '***' : variable.value,
+        }))
+      : []
+    setDraft(found ? { ...found, variables } : blankEnvironment(app.projectId))
   }, [open, selectedId, app.revision])
 
   if (!open) return null

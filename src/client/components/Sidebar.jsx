@@ -18,6 +18,15 @@ export function Sidebar({ app, onManageEnvironments, onCreateProject }) {
     return list.filter((item) => String(item.name).toLowerCase().includes(needle) || String(item.url).toLowerCase().includes(needle) || String(item.method).toLowerCase().includes(needle))
   }, [app.requests, search])
 
+  const history = useMemo(() => {
+    const needle = search.trim().toLowerCase()
+    const list = (app.history || []).map((entry, index) => ({ entry, index }))
+    if (needle === '') return list
+    return list.filter(({ entry }) => String(entry.method || '').toLowerCase().includes(needle)
+      || String(entry.url || '').toLowerCase().includes(needle)
+      || String(entry.status === undefined || entry.status === null ? '' : entry.status).includes(needle))
+  }, [app.history, search])
+
   const grouped = useMemo(() => {
     const map = new Map()
     map.set('__none__', [])
@@ -57,13 +66,13 @@ export function Sidebar({ app, onManageEnvironments, onCreateProject }) {
       { className: 'hv-sidebar-head' },
       h(
         'div',
-        { className: 'hv-segment hv-segment-six' },
-        h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'requests' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('requests') }, t('requests'), h('span', { className: 'hv-count' }, String(app.requests.length))),
-        h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'flows' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('flows') }, t('flows'), h('span', { className: 'hv-count' }, String(app.flows.length))),
-        h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'cases' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('cases') }, t('cases'), h('span', { className: 'hv-count' }, String((app.cases || []).length))),
-        h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'suites' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('suites') }, t('suites'), h('span', { className: 'hv-count' }, String((app.suites || []).length))),
-        h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'reports' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('reports') }, t('reports'), h('span', { className: 'hv-count' }, String((app.testRuns || []).length))),
-        h('button', { type: 'button', className: 'hv-segment-btn' + (mode === 'history' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('history') }, t('history'), h('span', { className: 'hv-count' }, String(app.history.length))),
+        { className: 'hv-segment hv-segment-six', role: 'tablist' },
+        h('button', { type: 'button', role: 'tab', 'aria-selected': mode === 'requests', className: 'hv-segment-btn' + (mode === 'requests' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('requests') }, t('requests'), h('span', { className: 'hv-count' }, String(app.requests.length))),
+        h('button', { type: 'button', role: 'tab', 'aria-selected': mode === 'flows', className: 'hv-segment-btn' + (mode === 'flows' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('flows') }, t('flows'), h('span', { className: 'hv-count' }, String(app.flows.length))),
+        h('button', { type: 'button', role: 'tab', 'aria-selected': mode === 'cases', className: 'hv-segment-btn' + (mode === 'cases' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('cases') }, t('cases'), h('span', { className: 'hv-count' }, String((app.cases || []).length))),
+        h('button', { type: 'button', role: 'tab', 'aria-selected': mode === 'suites', className: 'hv-segment-btn' + (mode === 'suites' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('suites') }, t('suites'), h('span', { className: 'hv-count' }, String((app.suites || []).length))),
+        h('button', { type: 'button', role: 'tab', 'aria-selected': mode === 'reports', className: 'hv-segment-btn' + (mode === 'reports' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('reports') }, t('reports'), h('span', { className: 'hv-count' }, String((app.testRuns || []).length))),
+        h('button', { type: 'button', role: 'tab', 'aria-selected': mode === 'history', className: 'hv-segment-btn' + (mode === 'history' ? ' hv-segment-active' : ''), onClick: () => app.actions.selectMode('history') }, t('history'), h('span', { className: 'hv-count' }, String(app.history.length))),
       ),
       h(
         'div',
@@ -143,7 +152,7 @@ export function Sidebar({ app, onManageEnvironments, onCreateProject }) {
               ? h(Empty, { icon: 'layers', title: t('noFlows'), text: t('noFlowsHint') })
               : app.flows.map((flow) => h(
                 'div',
-                { key: flow.id, className: 'hv-flow' + (flow.id === app.flowId ? ' hv-flow-active' : ''), onClick: () => app.actions.selectFlow(flow.id), role: 'button', tabIndex: 0 },
+                { key: flow.id, className: 'hv-flow' + (flow.id === app.flowId ? ' hv-flow-active' : ''), onClick: () => app.actions.selectFlow(flow.id), role: 'button', tabIndex: 0, onKeyDown: (event) => { if (event.target !== event.currentTarget) return; if (event.key !== 'Enter' && event.key !== ' ') return; event.preventDefault(); app.actions.selectFlow(flow.id) } },
                 h('div', { className: 'hv-flow-top' },
                   h('span', { className: 'hv-flow-name' }, flow.name),
                   h('span', { className: 'hv-count' }, t('stepCount', { n: flow.steps.length }))),
@@ -171,7 +180,7 @@ export function Sidebar({ app, onManageEnvironments, onCreateProject }) {
                   const request = (app.requests || []).find((item) => item.id === testCase.requestId)
                   return h(
                     'div',
-                    { key: testCase.id, className: 'hv-flow' + (testCase.id === app.caseId ? ' hv-flow-active' : ''), onClick: () => app.actions.selectCase(testCase.id), role: 'button', tabIndex: 0 },
+                    { key: testCase.id, className: 'hv-flow' + (testCase.id === app.caseId ? ' hv-flow-active' : ''), onClick: () => app.actions.selectCase(testCase.id), role: 'button', tabIndex: 0, onKeyDown: (event) => { if (event.target !== event.currentTarget) return; if (event.key !== 'Enter' && event.key !== ' ') return; event.preventDefault(); app.actions.selectCase(testCase.id) } },
                     h('div', { className: 'hv-flow-top' },
                       h('span', { className: 'hv-flow-name' }, testCase.name),
                       h('span', { className: 'hv-badge hv-badge-soft' }, t('status' + String(testCase.status || 'active').charAt(0).toUpperCase() + String(testCase.status || 'active').slice(1)))),
@@ -198,7 +207,7 @@ export function Sidebar({ app, onManageEnvironments, onCreateProject }) {
                   ? h(Empty, { icon: 'layers', title: t('noSuites'), text: t('noSuitesHint') })
                   : (app.suites || []).map((suite) => h(
                     'div',
-                    { key: suite.id, className: 'hv-flow' + (suite.id === app.suiteId ? ' hv-flow-active' : ''), onClick: () => app.actions.selectSuite(suite.id), role: 'button', tabIndex: 0 },
+                    { key: suite.id, className: 'hv-flow' + (suite.id === app.suiteId ? ' hv-flow-active' : ''), onClick: () => app.actions.selectSuite(suite.id), role: 'button', tabIndex: 0, onKeyDown: (event) => { if (event.target !== event.currentTarget) return; if (event.key !== 'Enter' && event.key !== ' ') return; event.preventDefault(); app.actions.selectSuite(suite.id) } },
                     h('div', { className: 'hv-flow-top' },
                       h('span', { className: 'hv-flow-name' }, suite.name),
                       h('span', { className: 'hv-count' }, t('stepCount', { n: (suite.steps || []).length }))),
@@ -227,9 +236,9 @@ export function Sidebar({ app, onManageEnvironments, onCreateProject }) {
           { className: 'hv-list' },
           app.history.length === 0
             ? h(Empty, { icon: 'history', title: t('noHistory'), text: t('historyHint') })
-            : app.history.map((entry) => h(
+            : history.map(({ entry, index }) => h(
               'div',
-              { key: entry.id, className: 'hv-history', onClick: () => app.actions.loadFromHistory(entry), role: 'button', tabIndex: 0 },
+              { key: entry.id || 'history-' + index, className: 'hv-history', onClick: () => app.actions.loadFromHistory(entry), role: 'button', tabIndex: 0, onKeyDown: (event) => { if (event.target !== event.currentTarget) return; if (event.key !== 'Enter' && event.key !== ' ') return; event.preventDefault(); app.actions.loadFromHistory(entry) } },
               h('div', { className: 'hv-history-top' },
                 h(MethodBadge, { method: entry.method }),
                 h(StatusBadge, { status: entry.status }),
@@ -246,9 +255,9 @@ export function Sidebar({ app, onManageEnvironments, onCreateProject }) {
       { className: 'hv-sidebar-foot' },
       h('button', { type: 'button', className: 'hv-ghost-btn', onClick: onManageEnvironments }, h(Icon, { name: 'settings', size: 14 }), t('environments')),
       mode === 'history' && app.history.length > 0
-        ? h('button', { type: 'button', className: 'hv-ghost-btn hv-danger-text', onClick: app.actions.clearHistory }, t('clearHistory'))
+        ? h('button', { type: 'button', className: 'hv-ghost-btn hv-danger-text', onClick: () => { if (window.confirm(t('clearHistoryConfirm'))) app.actions.clearHistory() } }, t('clearHistory'))
         : mode === 'flows' && app.flowId !== '' && app.flowRuns.length > 0
-          ? h('button', { type: 'button', className: 'hv-ghost-btn hv-danger-text', onClick: app.actions.clearFlowRuns }, t('clearRuns'))
+          ? h('button', { type: 'button', className: 'hv-ghost-btn hv-danger-text', onClick: () => { if (window.confirm(t('clearRunsConfirm'))) app.actions.clearFlowRuns() } }, t('clearRuns'))
           : null,
     ),
   )

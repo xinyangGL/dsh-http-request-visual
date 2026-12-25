@@ -181,7 +181,8 @@ export function ReportsView({ app }) {
           ],
           onChange: (event) => setKind(event.target.value),
         }),
-        h('button', { type: 'button', className: 'hv-ghost-btn', onClick: () => setReloadKey((key) => key + 1) }, h(Icon, { name: 'refresh', size: 13 }), t('refresh'))),
+        h('button', { type: 'button', className: 'hv-ghost-btn', onClick: () => setReloadKey((key) => key + 1) }, h(Icon, { name: 'refresh', size: 13 }), t('refresh')),
+      ),
     ),
     error ? h('div', { className: 'hv-test-error' }, error) : null,
     h(

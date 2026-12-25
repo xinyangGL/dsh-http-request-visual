@@ -26,6 +26,7 @@ export function emptyRequest(projectId) {
     description: '',
     purpose: '',
     expectation: '',
+    contract: '',
     visibility: 'private',
     key: '',
     tags: [],
@@ -50,12 +51,29 @@ export function fromServer(request) {
     headers: Array.isArray(request.headers) ? request.headers : [],
     variables: Array.isArray(request.variables) ? request.variables : [],
     assertions: Array.isArray(request.assertions) ? request.assertions : [],
+    contract: typeof request.contract === 'string' ? request.contract : '',
+  }
+}
+
+// Same readable fallback title the host stores for an unnamed request:
+// "METHOD host/path", never the query string (the likeliest place to carry a
+// token). Mirrors defaultRequestName in src/host/util.js.
+export function defaultRequestTitle(method, url) {
+  const verb = String(method || 'GET').trim().toUpperCase() || 'GET'
+  const text = String(url || '').trim()
+  if (text === '') return verb
+  try {
+    const parsed = new URL(text)
+    return verb + ' ' + parsed.host + parsed.pathname
+  } catch {
+    const base = text.split(/[?#]/)[0].replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
+    return verb + ' ' + (base || text)
   }
 }
 
 export function toServer(draft) {
   return {
-    name: draft.name || draft.method + ' ' + draft.url,
+    name: draft.name && String(draft.name).trim() !== '' ? String(draft.name).trim() : defaultRequestTitle(draft.method, draft.url),
     method: draft.method,
     url: draft.url,
     params: draft.params,
@@ -67,6 +85,7 @@ export function toServer(draft) {
     description: draft.description,
     purpose: draft.purpose,
     expectation: draft.expectation,
+    contract: draft.contract || '',
     visibility: draft.visibility,
     key: draft.key || '',
     tags: Array.isArray(draft.tags) ? draft.tags : [],

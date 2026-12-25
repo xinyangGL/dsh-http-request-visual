@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "接口台",
-    "description": "可视化 HTTP 接口测试台：按工作区分空间、按环境取变量、命名保存请求与断言，把接口串成可回放的流程；agent 调用时在 DSH 右侧栏实时展示请求与流程进度，并提供六个共用同一发送链路的工具。"
+    "description": "可视化 HTTP 接口测试台：按工作区分空间、按环境取变量、命名保存请求与断言，把接口串成可回放的流程；agent 调用时在 DSH 右侧栏实时展示请求与流程进度，并提供八个共用同一发送链路的工具。"
   },
   "nav": "接口台",
   "panelTitle": "接口台",
@@ -121,7 +121,14 @@
   "shared": "共享",
   "private": "私有",
   "name": "名称",
+  "namePlaceholder": "给接口起个名字，例如 登录获取 token（留空则自动用「方法 域名/路径」命名）",
   "description": "描述",
+  "metaDoc": "说明与契约",
+  "contract": "接口契约（Markdown）",
+  "contractPlaceholder": "写清响应字段、错误码和示例；支持 Markdown",
+  "contractHint": "最多 20000 字符；导出接口文档时原样附在本接口下。不要写真实密钥。",
+  "exportContract": "导出接口文档",
+  "exportContractTitle": "导出当前空间的 Markdown 接口契约",
   "currentDirectory": "当前目录",
   "orphanProject": "未归档",
   "storePath": "数据文件",
